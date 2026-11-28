@@ -20,7 +20,7 @@ use crate::{
 pub struct CloverGenerationOutput {
     pub prompt_tokens: Vec<u32>,
     pub generated_tokens: Vec<u32>,
-    pub pad_token_id: u32,
+    pub pad_token_id: Option<u32>,
 }
 
 impl CloverGenerationOutput {
@@ -87,7 +87,7 @@ pub struct CloverDiffusionExecutor<B: CloverGraphBackend> {
     options: CloverGenerationOptions,
     plan: CloverGenerationPlan,
     terminal_ids: Vec<u32>,
-    pad_token_id: u32,
+    pad_token_id: Option<u32>,
     penalties: CloverPenaltyState,
     rng: CloverRng,
     generated: Vec<u32>,
@@ -137,7 +137,7 @@ impl<B: CloverGraphBackend> CloverDiffusionExecutor<B> {
         }
         let plan = CloverGenerationPlan::new(graph.config(), &options)?;
         let terminal_ids = options.resolved_terminal_ids(graph.config())?;
-        let pad_token_id = options.resolved_pad_token_id(graph.config());
+        let pad_token_id = options.resolved_pad_token_id();
         let penalties = CloverPenaltyState::new(graph.config().vocab_size);
         let rng = CloverRng::new(options.seed);
         Ok(Self {
@@ -1032,7 +1032,7 @@ mod tests {
         );
         assert_eq!(mask_executor.generated_tokens(), &[1, 1]);
         assert_eq!(mask_executor.output().sequence(), vec![3, 1, 1]);
-        assert_eq!(mask_executor.output().pad_token_id, 2);
+        assert_eq!(mask_executor.output().pad_token_id, None);
 
         let backend = SyntheticBackend {
             hidden: 4,
