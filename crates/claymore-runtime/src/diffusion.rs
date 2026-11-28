@@ -1114,7 +1114,14 @@ impl DiffusionOrchestrator {
         metrics
     }
 
-    pub fn scheduler(&self) -> &Scheduler {
+    /// Borrow the dedicated diffusion scheduler. Test-only and crate-private on
+    /// purpose (M11.4 review P7): `Scheduler` hands out raw `TaskId`s of the
+    /// diffusion space, and those identifiers must never leave the runtime,
+    /// because the request-side API of `ScheduledRuntime` (`cancel_queued`,
+    /// `task`) accepts a raw `TaskId`. Public diffusion callers only ever see
+    /// `DiffusionTaskId`.
+    #[cfg(test)]
+    pub(crate) fn scheduler(&self) -> &Scheduler {
         &self.scheduler
     }
 }

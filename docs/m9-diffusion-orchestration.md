@@ -49,6 +49,12 @@ Le module `claymore_runtime::diffusion` expose :
     tant qu'elle échoue et `reclaim_closed_sessions` refuse alors de réclamer la session (le nettoyage
     d'un adaptateur doit donc être idempotent et retentable) ; vidée en ordre croissant d'identifiant
     de session.
+11. **Frontière d'identifiants** : l'API publique de la diffusion ne retourne et n'accepte que
+    `DiffusionSessionId`, `DiffusionTaskId` et `DiffusionExecutorKey`. Aucun `TaskId` brut du scheduler
+    de diffusion ne sort du runtime — l'accès au `Scheduler` dédié n'existe qu'en test interne — donc
+    un identifiant de tâche de diffusion ne peut pas être présenté à `ScheduledRuntime::cancel_queued`.
+    Les deux compteurs internes restent numériquement confondus (chacun démarre à 1) : les rendre
+    disjoints fait partie du graphe unifié (issue #37), pas de ce contrat.
 
 ## Exécution
 
