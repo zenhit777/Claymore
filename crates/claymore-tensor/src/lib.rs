@@ -14,7 +14,7 @@ mod clover_gdn_upstream_fixtures;
 pub mod contracts;
 pub mod diffusion;
 pub mod ops;
-pub use activations::{sigmoid, silu};
+pub use activations::{sigmoid, sigmoid_scalar, silu, silu_scalar};
 pub use aten_topk::top_k_largest;
 pub use bf16::Bf16;
 pub use clover_gdn::{
