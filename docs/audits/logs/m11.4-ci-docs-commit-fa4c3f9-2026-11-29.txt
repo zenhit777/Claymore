@@ -1,0 +1,12 @@
+# CI déclenchée par le commit documentaire fa4c3f91894d38f4592dea480778d8f42e2ff092
+# (le commit ne touche que docs/ ; le garde de formatage du HEAD 50b5213 reste donc ouvert)
+# fetched 2026-11-29T00:31:37+01:00
+run 46201930234 #1728 event=push head=fa4c3f918 status=completed conclusion=failure 2026-11-28T23:30:34Z→2026-11-28T23:31:30Z
+  job=Format, test, and lint conclusion=failure  échecs=[Check formatting]  skipped=9
+  job=Minimum supported Rust 1.86 conclusion=success  échecs=[]  skipped=0
+run 46201934530 #1729 event=pull_request head=fa4c3f918 status=completed conclusion=failure 2026-11-28T23:30:36Z→2026-11-28T23:31:26Z
+  job=Minimum supported Rust 1.86 conclusion=success  échecs=[]  skipped=0
+  job=Format, test, and lint conclusion=failure  échecs=[Check formatting]  skipped=9
+
+# PR #56 (API pulls/56) après push:
+head=fa4c3f91894d38f4592dea480778d8f42e2ff092 base=af5ea07967fa5260b37353a39ab3e3c34e576380 state=open draft=true mergeable_state=unstable
