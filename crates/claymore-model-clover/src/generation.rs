@@ -90,9 +90,10 @@ pub enum CloverInvalidTokenPolicy {
     Mask,
 }
 
-/// Explicit per-request generation controls. EOS/PAD are kept separate from
-/// the model config; an omitted EOS list falls back to config.eos_token_id,
-/// then stop_token_ids are unioned as in the pinned upstream implementation.
+/// Explicit per-request generation controls. EOS, STOP and PAD are request data;
+/// omitted EOS means no EOS IDs (STOP IDs remain independently applicable), and
+/// omitted PAD means no PAD token or PAD penalty ramp. The host supplies values
+/// from the pinned generation_config.json when chat semantics are required.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CloverGenerationOptions {
     pub max_new_tokens: usize,
@@ -166,7 +167,7 @@ impl CloverGenerationOptions {
             return Err(CloverGenerationError::InvalidTopP(self.top_p));
         }
         self.penalties.validate(config.vocab_size)?;
-        let terminal = self.resolved_terminal_ids(config)?;
+        let terminal = self.resolved_terminal_ids()?;
         if terminal.contains(&config.mask_token_id)
             || self.penalties.think_end_token_id == Some(config.mask_token_id)
         {
@@ -197,14 +198,8 @@ impl CloverGenerationOptions {
         Ok(())
     }
 
-    pub fn resolved_terminal_ids(
-        &self,
-        config: &CloverConfig,
-    ) -> Result<Vec<u32>, CloverGenerationError> {
-        let mut ids = self
-            .eos_token_ids
-            .clone()
-            .unwrap_or_else(|| vec![config.eos_token_id]);
+    pub fn resolved_terminal_ids(&self) -> Result<Vec<u32>, CloverGenerationError> {
+        let mut ids = self.eos_token_ids.clone().unwrap_or_default();
         ids.extend(self.stop_token_ids.iter().copied());
         ids.sort_unstable();
         ids.dedup();
@@ -619,11 +614,16 @@ mod tests {
             ..CloverGenerationOptions::greedy(4, 8)
         };
         assert_eq!(
-            options.resolved_terminal_ids(&config).unwrap(),
+            options.resolved_terminal_ids().unwrap(),
             vec![2, 3, 4]
         );
-        let fallback = CloverGenerationOptions::greedy(4, 7);
-        assert_eq!(fallback.resolved_terminal_ids(&config).unwrap(), vec![2]);
+        let omitted = CloverGenerationOptions::greedy(4, 7);
+        assert!(omitted.resolved_terminal_ids().unwrap().is_empty());
+        let explicit = CloverGenerationOptions {
+            eos_token_ids: Some(vec![2]),
+            ..CloverGenerationOptions::greedy(4, 7)
+        };
+        assert_eq!(explicit.resolved_terminal_ids().unwrap(), vec![2]);
     }
 
     #[test]
