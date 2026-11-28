@@ -31,8 +31,8 @@ L'audit observe également que le tokenizer rapide émet 248077 identifiants, al
 **Exclusions explicites et décisions ouvertes**
 
 - Le point proposé initialement sur l'utilisation de `[248046, 248044]` comme ensemble terminal est retiré de A2. C'est une décision de comportement du moteur, pas un contrat de métadonnées.
-- **A2-B — OUVERTE :** la sémantique de terminaison EOS sera décidée dans l'incrément qui implémente la boucle de génération (M11.4), après lecture du code de génération upstream épinglé. D'ici là, aucun ensemble terminal ne doit être codé en dur ; la liste de `generation_config.json` est une donnée d'entrée, pas une règle d'exécution.
-- **A2-B — OUVERTE :** le traitement des 243 lignes d'embedding excédentaires (masquage ou rejet à l'échantillonnage) n'est pas tranché. Le moteur ne doit pas supposer que tout identifiant de `[0, 248320)` est un jeton valide.
+- **A2-B — historique, désormais tranchée :** la sémantique EOS/STOP est fixée dans la décision finale ci-dessous.
+- **A2-B — historique, désormais tranchée :** les 243 lignes sont traitées selon les politiques explicites Reject/Mask définies dans la décision finale ci-dessous.
 - Les décisions de fin de bloc/EOS en cours de diffusion restent hors du périmètre de A2.
 
 **Périmètre**
