@@ -368,15 +368,14 @@ fn pad_token_id_is_explicit_and_the_mask_row_is_reserved() {
     let (_root, explicit) = run("pad-explicit", &config, vec![3, 4], opts);
     assert_eq!(explicit.output().pad_token_id, Some(5));
 
-    // Without an explicit PAD the documented fallback chain resolves to the
-    // first terminal id, never to an arbitrary row.
+    // Without an explicit PAD there is no PAD identity or length-ramp target.
     let (_root, fallback) = run(
         "pad-fallback",
         &config,
         vec![3, 4],
         options(2, 0.0, Some(vec![6])),
     );
-    assert_eq!(fallback.output().pad_token_id, Some(6));
+    assert_eq!(fallback.output().pad_token_id, None);
 
     // PAD must stay inside the model vocabulary; it is request metadata and is
     // never invented from an arbitrary row.
