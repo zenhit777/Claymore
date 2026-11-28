@@ -1,0 +1,10 @@
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running tests/m11_4_pinned_checkpoint.rs (target/release/build/claymore-model-clover/92e9b936ba234fd7/out/m11_4_pinned_checkpoint-92e9b936ba234fd7)
+
+running 1 test
+test pinned_checkpoint_preview_and_causal_forward_preserve_state_contracts ... artifact_sha256=not_requested (set CLAYMORE_M11_VERIFY_SHA=1)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 40.03s
+
+wall=40.05s user=37.23s sys=2.81s

@@ -1,0 +1,42 @@
+# GitHub Actions run 46200425677 — Rust CI (pull_request, run #1727) on HEAD 50b521397349d47369d774b7fb8a376fbe8b3ed2
+# https://github.com/zenhit777/Claymore/actions/runs/46200425677
+# fetched: 2026-11-29T00:19:18+01:00 via GET /repos/zenhit777/Claymore/actions/runs/46200425677/jobs
+
+job=Format, test, and lint  conclusion=failure  started=2026-11-28T23:12:04Z  completed=2026-11-28T23:12:24Z
+  step: Set up job -> success
+  step: Run actions/checkout@v4 -> success
+  step: Run dtolnay/rust-toolchain@stable -> success
+  step: Run Swatinem/rust-cache@v2 -> success
+  step: Check formatting -> failure
+  step: Run tests -> skipped
+  step: Report the runner libm divergence set against the pinned oracle -> skipped
+  step: Build link-only CUDA Driver stub for CPU fault-injection tests -> skipped
+  step: Test CUDA manager fault-injection boundary without a GPU -> skipped
+  step: Test CUDA crate unit tests without a GPU -> skipped
+  step: Check optional CUDA feature without linking or requiring a GPU -> skipped
+  step: Run Clippy -> skipped
+  step: Run Clippy with optional CUDA feature -> skipped
+  step: Post Run Swatinem/rust-cache@v2 -> skipped
+  step: Post Run actions/checkout@v4 -> success
+  step: Complete job -> success
+job=Minimum supported Rust 1.86  conclusion=success  started=2026-11-28T23:12:04Z  completed=2026-11-28T23:12:42Z
+  step: Set up job -> success
+  step: Run actions/checkout@v4 -> success
+  step: Run dtolnay/rust-toolchain@1.86.0 -> success
+  step: Run Swatinem/rust-cache@v2 -> success
+  step: Verify workspace on the declared MSRV -> success
+  step: Check CUDA feature and hardware test targets on the declared MSRV -> success
+  step: Run Clippy with optional CUDA feature on the declared MSRV -> success
+  step: Post Run Swatinem/rust-cache@v2 -> success
+  step: Post Run actions/checkout@v4 -> success
+  step: Complete job -> success
+
+## check-runs on commit 50b5213 (GET /commits/{sha}/check-runs) — fetched 2026-11-29T00:21:32+01:00
+Minimum supported Rust 1.86  status=completed  conclusion=success  https://github.com/zenhit777/Claymore/actions/runs/46200425677/job/141151140963
+Format, test, and lint  status=completed  conclusion=failure  https://github.com/zenhit777/Claymore/actions/runs/46200425677/job/141151140766
+Minimum supported Rust 1.86  status=completed  conclusion=success  https://github.com/zenhit777/Claymore/actions/runs/46200420892/job/141151126042
+Format, test, and lint  status=completed  conclusion=failure  https://github.com/zenhit777/Claymore/actions/runs/46200420892/job/141151125757
+
+## combined commit status: \(.state)
+state=pending, statuses=[] (aucun statut externe)
+## => seuls deux checks existent sur ce HEAD : 'Minimum supported Rust 1.86' (success) et 'Format, test, and lint' (failure), pour chacun des deux runs.

@@ -1,0 +1,53 @@
+# Job 'Format, test, and lint' — step 5 'Check formatting' (cargo fmt --all -- --check) — run 46200425677 (pull_request)
+﻿2026-11-28T23:12:21.8897801Z ##[group]Run cargo fmt --all -- --check
+[36;1mcargo fmt --all -- --check[0m
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_HOME: /home/runner/.cargo
+  CARGO_INCREMENTAL: 0
+  CACHE_ON_FAILURE: false
+##[endgroup]
+Diff in /home/runner/work/Claymore/Claymore/crates/claymore-model-clover/src/moe.rs:572:
+         })
+ }
+ 
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+##[error]Process completed with exit code 1.
+
+# ---- identical step in run 46200420892 (push, run #1726) ----
+﻿2026-11-28T23:12:15.3404415Z ##[group]Run cargo fmt --all -- --check
+[36;1mcargo fmt --all -- --check[0m
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_HOME: /home/runner/.cargo
+  CARGO_INCREMENTAL: 0
+  CACHE_ON_FAILURE: false
+##[endgroup]
+Diff in /home/runner/work/Claymore/Claymore/crates/claymore-model-clover/src/moe.rs:572:
+         })
+ }
+ 
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+##[error]Process completed with exit code 1.
+
+# ---- local reproduction on the same HEAD (CPU) ----
+$ cargo fmt --all --check
+Diff in /home/sjteb/projets/Claymore/crates/claymore-model-clover/src/moe.rs:572:
+         })
+ }
+ 
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+exit=1
+$ git rev-parse HEAD
+50b521397349d47369d774b7fb8a376fbe8b3ed2
