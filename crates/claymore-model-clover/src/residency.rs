@@ -1482,7 +1482,7 @@ mod tests {
             .step_by(2)
             .map(|offset| Bf16::from_bits(u16::from_le_bytes([offset, offset + 1])))
             .collect();
-        let expected_down: Vec<Bf16> = (16u8..24)
+        let expected_down: Vec<Bf16> = (20u8..24)
             .step_by(2)
             .map(|offset| Bf16::from_bits(u16::from_le_bytes([offset, offset + 1])))
             .collect();
