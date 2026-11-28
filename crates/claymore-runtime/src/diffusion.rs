@@ -319,6 +319,8 @@ pub struct DiffusionSessionSnapshot {
     pub id: DiffusionSessionId,
     pub state: DiffusionSessionState,
     pub total_steps: usize,
+    /// Number of terminally completed plan steps, including steps reported as Skipped.
+    /// This is distinct from execution metrics, which count only work actually executed.
     pub completed_steps: usize,
     pub current_step: Option<DiffusionStep>,
     pub error: Option<String>,
