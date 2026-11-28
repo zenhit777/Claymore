@@ -1,0 +1,46 @@
+=== M11.4 A3 — environment capture 2026-11-28T22:56:38Z UTC ===
+
+## git
+branch: feat/m11-4-clover-lowconfidence
+HEAD: c9b0ede00f1fd375d9e364070283e0da9f04791b
+upstream: c9b0ede00f1fd375d9e364070283e0da9f04791b
+HEAD subject: docs(m11): record final documentary CI evidence
+
+## uname
+Linux Morpheus 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux
+
+## cpu
+CPU(s):                                  16
+Model name:                              AMD Ryzen 9 7950X3D 16-Core Processor
+Thread(s) per core:                      2
+Socket(s):                               1
+NUMA node(s):                            1
+nproc: 16
+
+## memory
+MemTotal:       118488848 kB
+MemAvailable:   69212740 kB
+SwapTotal:      16777216 kB
+
+## rust toolchain
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+
+## disk (checkpoint + repo)
+/dev/sde       1007G  773G  184G  81% /
+/dev/sde       1007G  773G  184G  81% /
+
+## nvidia-smi (lecture seule, aucune allocation)
+name, memory.total [MiB], memory.used [MiB], utilization.gpu [%]
+NVIDIA GeForce RTX 5090, 32607 MiB, 31469 MiB, 2 %
+pid, process_name, used_gpu_memory [MiB]
+3283176, [Not Found], [N/A]
+
+## CUDA libs referenced by test build (pre-run: none expected)
+captured-before-build

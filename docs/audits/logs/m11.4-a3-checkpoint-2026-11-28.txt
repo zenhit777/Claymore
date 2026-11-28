@@ -1,0 +1,94 @@
+=== M11.4 A3 — checkpoint identity and integrity capture — 2026-11-28T22:59:59Z ===
+checkpoint_root=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b
+
+## metadata hashes (vs pinned constants crates/claymore-model-clover/src CONFIG_SHA256 / INDEX_SHA256)
+6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/model.safetensors.index.json
+e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/config.json
+pinned INDEX_SHA256  = 6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063
+pinned CONFIG_SHA256 = e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5
+
+## upstream sources referenced by the differential test (UPSTREAM_SOURCE_SHA256 / UPSTREAM_SAMPLING_SHA256)
+2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/modeling_clover_moe.py
+56768a0b23c4c7c26dc3b6f075741761ffada7d5fc2ff745c6aea5e3cc88011c  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/sampling_clover_moe.py
+
+## file inventory (note: shard mtimes 2026-11-28 16:01-16:08 local = re-download; SHA check below proves content)
+total 67717940
+drwxr-xr-x 3 sjteb sjteb       4096 2026-11-26 13:55:50.443668962 +0100 .cache
+-rw-r--r-- 1 sjteb sjteb        101 2026-11-26 13:55:50.903667727 +0100 .gitattributes
+-rw-r--r-- 1 sjteb sjteb       2113 2026-11-26 13:55:50.908072515 +0100 ATTRIBUTIONS.md
+-rw-r--r-- 1 sjteb sjteb      11343 2026-11-26 13:55:50.909904482 +0100 LICENSE
+-rw-r--r-- 1 sjteb sjteb       7480 2026-11-26 13:55:50.891667759 +0100 README.md
+-rw-r--r-- 1 sjteb sjteb    1478024 2026-11-26 14:03:27.354199526 +0100 bd_gdn_conv_right_weight.safetensors
+-rw-r--r-- 1 sjteb sjteb      15584 2026-11-26 14:03:27.166200021 +0100 bd_gdn_softmax_scalars.safetensors
+-rw-r--r-- 1 sjteb sjteb       7912 2026-11-26 13:55:50.896243694 +0100 chat_template.jinja
+-rw-r--r-- 1 sjteb sjteb       2575 2026-11-26 13:55:50.835667909 +0100 config.json
+-rw-r--r-- 1 sjteb sjteb      13937 2026-11-26 13:55:50.855667856 +0100 configuration_clover_moe.py
+-rw-r--r-- 1 sjteb sjteb        588 2026-11-26 13:55:50.855667856 +0100 generation_config.json
+-rw-r--r-- 1 sjteb sjteb 3835692216 2026-11-28 16:03:35.393835988 +0100 model-00001-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb  552234728 2026-11-28 16:01:17.270271228 +0100 model-00002-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3357897832 2026-11-28 16:03:34.429837952 +0100 model-00003-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3370808144 2026-11-28 16:03:50.933780594 +0100 model-00004-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3357897832 2026-11-28 16:03:27.225872976 +0100 model-00005-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3959424664 2026-11-28 16:03:45.485796107 +0100 model-00006-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1096787600 2026-11-28 16:02:31.878040130 +0100 model-00007-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3946841768 2026-11-28 16:03:50.901780683 +0100 model-00008-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1096460264 2026-11-28 16:02:46.009984827 +0100 model-00009-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3946841752 2026-11-28 16:04:24.777673063 +0100 model-00010-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1096460168 2026-11-28 16:04:18.685688100 +0100 model-00011-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3409970832 2026-11-28 16:06:06.205339954 +0100 model-00012-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1633331080 2026-11-28 16:05:24.193455353 +0100 model-00013-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3422553648 2026-11-28 16:06:38.065230967 +0100 model-00014-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1633658576 2026-11-28 16:06:01.877353815 +0100 model-00015-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3946841880 2026-11-28 16:07:05.561139693 +0100 model-00016-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1096460032 2026-11-28 16:05:21.905461807 +0100 model-00017-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3946841752 2026-11-28 16:07:45.729010478 +0100 model-00018-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1096460224 2026-11-28 16:06:00.333358283 +0100 model-00019-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3409970832 2026-11-28 16:08:28.916881146 +0100 model-00020-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1633331152 2026-11-28 16:07:32.913059992 +0100 model-00021-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3370808176 2026-11-28 16:08:44.724816044 +0100 model-00022-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3357897864 2026-11-28 16:08:45.608813438 +0100 model-00023-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 3370808176 2026-11-28 16:08:45.500813755 +0100 model-00024-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 2759146000 2026-11-28 16:08:45.356814180 +0100 model-00025-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb 1615874872 2026-11-28 16:08:39.044843421 +0100 model-00026-of-00026.safetensors
+-rw-r--r-- 1 sjteb sjteb      70668 2026-11-26 13:55:51.251666799 +0100 model.safetensors.index.json
+-rw-r--r-- 1 sjteb sjteb      42362 2026-11-26 13:55:51.279666723 +0100 modeling_clover_moe.py
+-rw-r--r-- 1 sjteb sjteb       6329 2026-11-26 13:55:51.239666831 +0100 sampling_clover_moe.py
+-rw-r--r-- 1 sjteb sjteb   19989133 2026-11-26 13:55:51.887665108 +0100 tokenizer.json
+-rw-r--r-- 1 sjteb sjteb       6742 2026-11-26 13:55:51.271666746 +0100 tokenizer_config.json
+
+=== sha256 verification vs docs/audits/m11.1-checkpoint-2026-11-26-pinned-asset-sha256.txt ===
+Sat Nov 28 22:56:53 UTC 2026
+bd_gdn_conv_right_weight.safetensors: OK
+bd_gdn_softmax_scalars.safetensors: OK
+model-00001-of-00026.safetensors: OK
+model-00002-of-00026.safetensors: OK
+model-00003-of-00026.safetensors: OK
+model-00004-of-00026.safetensors: OK
+model-00005-of-00026.safetensors: OK
+model-00006-of-00026.safetensors: OK
+model-00007-of-00026.safetensors: OK
+model-00008-of-00026.safetensors: OK
+model-00009-of-00026.safetensors: OK
+model-00010-of-00026.safetensors: OK
+model-00011-of-00026.safetensors: OK
+model-00012-of-00026.safetensors: OK
+model-00013-of-00026.safetensors: OK
+model-00014-of-00026.safetensors: OK
+model-00015-of-00026.safetensors: OK
+model-00016-of-00026.safetensors: OK
+model-00017-of-00026.safetensors: OK
+model-00018-of-00026.safetensors: OK
+model-00019-of-00026.safetensors: OK
+model-00020-of-00026.safetensors: OK
+model-00021-of-00026.safetensors: OK
+model-00022-of-00026.safetensors: OK
+model-00023-of-00026.safetensors: OK
+model-00024-of-00026.safetensors: OK
+model-00025-of-00026.safetensors: OK
+model-00026-of-00026.safetensors: OK
+
+real	1m36.239s
+user	0m30.744s
+sys	1m9.212s
+Sat Nov 28 22:58:29 UTC 2026
+exit=0
