@@ -1,6 +1,7 @@
 use claymore_runtime::{
-    BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey, DiffusionOrchestrator,
-    DiffusionPlan, DiffusionRunOutcome, DiffusionSessionState, DiffusionStep, DiffusionStepOutcome,
+    AdapterInstanceId, BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey,
+    DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionSessionState,
+    DiffusionStep, DiffusionStepOutcome,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -28,6 +29,7 @@ fn plan(blocks: u32, denoise_steps: u32) -> DiffusionPlan {
 
 #[derive(Default)]
 struct RecordingExecutor {
+    instance: AdapterInstanceId,
     calls: Vec<DiffusionStep>,
 }
 
@@ -35,6 +37,9 @@ impl DiffusionExecutor for RecordingExecutor {
     fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
         self.calls.push(step);
         Ok(DiffusionStepOutcome::Executed)
+    }
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.instance
     }
 }
 
@@ -114,15 +119,18 @@ fn synthetic_multiblock_session_reports_progress_and_phase_metrics() {
 
 #[test]
 fn synthetic_failure_isolated_and_reported_without_gpu() {
-    struct FailOnFirst;
+    struct FailOnFirst(AdapterInstanceId);
     impl DiffusionExecutor for FailOnFirst {
         fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
             Err("synthetic CPU failure".to_owned())
         }
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.0
+        }
     }
 
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let mut failing = FailOnFirst;
+    let mut failing = FailOnFirst(AdapterInstanceId::new());
     let (key_failed, failed) = registered(
         &mut orchestrator,
         &failing,
@@ -174,7 +182,7 @@ fn synthetic_failure_isolated_and_reported_without_gpu() {
 fn synthetic_cancellation_is_observed_at_a_safe_boundary() {
     let token = CancellationToken::new();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let mut canceller = CancelAfterOne(token.clone());
+    let mut canceller = CancelAfterOne(token.clone(), AdapterInstanceId::new());
     let (key, id) = registered(
         &mut orchestrator,
         &canceller,
@@ -183,11 +191,14 @@ fn synthetic_cancellation_is_observed_at_a_safe_boundary() {
         TaskPriority::Normal,
     );
 
-    struct CancelAfterOne(CancellationToken);
+    struct CancelAfterOne(CancellationToken, AdapterInstanceId);
     impl DiffusionExecutor for CancelAfterOne {
         fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
             self.0.cancel();
             Ok(DiffusionStepOutcome::Executed)
+        }
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.1
         }
     }
 

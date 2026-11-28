@@ -614,8 +614,8 @@ pub use profile::{
 /// Shared block-based diffusion generation orchestration.
 pub mod diffusion;
 pub use diffusion::{
-    BlockId, DiffusionError, DiffusionExecutor, DiffusionExecutorKey, DiffusionMetrics,
-    DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport, DiffusionRunOutcome,
-    DiffusionSessionId, DiffusionSessionSnapshot, DiffusionSessionState, DiffusionStep,
-    DiffusionStepOutcome, DiffusionTaskId,
+    AdapterInstanceId, BlockId, DiffusionError, DiffusionExecutor, DiffusionExecutorKey,
+    DiffusionMetrics, DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport,
+    DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionSnapshot, DiffusionSessionState,
+    DiffusionStep, DiffusionStepOutcome, DiffusionTaskId,
 };

@@ -5,8 +5,8 @@
 //! expert residency. M9's scheduler carries only DiffusionStep/TaskId values.
 
 use claymore_runtime::diffusion::{
-    BlockId, DiffusionExecutor, DiffusionSessionId, DiffusionSessionState, DiffusionStep,
-    DiffusionStepOutcome,
+    AdapterInstanceId, BlockId, DiffusionExecutor, DiffusionSessionId, DiffusionSessionState,
+    DiffusionStep, DiffusionStepOutcome,
 };
 use thiserror::Error;
 
@@ -97,6 +97,9 @@ pub struct CloverDiffusionExecutor<B: CloverGraphBackend> {
     stopped: bool,
     closed: bool,
     active: Option<ActiveBlock>,
+    /// Identity of this executor instance (M11.4 review P1 c): minted once at
+    /// construction, moved with the instance, never an address.
+    adapter_instance: AdapterInstanceId,
 }
 
 impl<B: CloverGraphBackend> CloverDiffusionExecutor<B> {
@@ -154,6 +157,7 @@ impl<B: CloverGraphBackend> CloverDiffusionExecutor<B> {
             stopped: false,
             closed: false,
             active: None,
+            adapter_instance: AdapterInstanceId::new(),
         })
     }
 
@@ -452,6 +456,18 @@ impl<B: CloverGraphBackend> DiffusionExecutor for CloverDiffusionExecutor<B> {
     fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
         self.execute_step_inner(step)
             .map_err(|error| error.to_string())
+    }
+
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.adapter_instance
+    }
+
+    /// A closed Clover adapter owns released request state (caches, residency,
+    /// prompt, RNG): it can only serve the one session it already served. The
+    /// orchestrator uses this to refuse re-registration for a new generation
+    /// (M11.4 review P1 c).
+    fn accepts_new_session(&self) -> bool {
+        !self.closed
     }
 
     fn on_session_end(
@@ -1075,7 +1091,7 @@ mod tests {
         let first_key = runtime.register_executor(&executor).unwrap();
         runtime
             .submit(
-                plan.clone(),
+                plan,
                 CancellationToken::new(),
                 TaskPriority::Normal,
                 first_key,
@@ -1092,30 +1108,29 @@ mod tests {
         assert_eq!(prefills(&executor), 1);
         assert_eq!(executor.backend().reset_count, 1);
 
-        let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let second_key = runtime.register_executor(&executor).unwrap();
-        let second = runtime
-            .submit(
-                plan,
-                CancellationToken::new(),
-                TaskPriority::Normal,
-                second_key,
-            )
-            .unwrap();
-        match runtime.run_one(second_key, &mut executor).unwrap() {
-            DiffusionRunOutcome::StepFailed { error, .. } => {
-                assert!(
-                    error.contains("one adapter instance per session"),
-                    "unexpected refusal: {error}"
-                );
-            }
-            other => panic!("a reused adapter must fail explicitly, got {other:?}"),
-        }
-        assert_eq!(
-            runtime.session(second).unwrap().state,
-            DiffusionSessionState::Failed
+        // P1(c): the refusal moved from the first step to registration. The
+        // closed adapter instance cannot be re-registered — not even after the
+        // finished session's orchestration state has been reclaimed: a new
+        // generation requires a new instance, and the finished request keeps
+        // its result readable on the closed one.
+        let second_register = runtime.register_executor(&executor);
+        assert!(
+            matches!(
+                second_register,
+                Err(claymore_runtime::DiffusionError::ExecutorInstanceSealed { .. })
+            ),
+            "a closed Clover adapter was re-registered with {second_register:?}"
         );
-        // The finished request keeps its result readable.
+        runtime.reclaim_closed_sessions();
+        let third_register = runtime.register_executor(&executor);
+        assert!(
+            matches!(
+                third_register,
+                Err(claymore_runtime::DiffusionError::ExecutorInstanceSealed { .. })
+            ),
+            "reclaim must not reopen a closed adapter instance: {third_register:?}"
+        );
+        // No session, no step, no second prefill was possible.
         assert_eq!(executor.generated_tokens(), &[2]);
         assert_eq!(prefills(&executor), 1);
     }

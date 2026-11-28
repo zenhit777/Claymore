@@ -6,16 +6,22 @@
 //! Cancellation is observed at step boundaries, so an in-flight backend call is
 //! never reported cancelled before the executor returns.
 //!
-//! Session↔executor binding (M11.4 review P1/P2): a `DiffusionExecutorKey` is
-//! issued for one adapter *instance* (`register_executor(&adapter)`), namespaced
-//! to the issuing orchestrator, admitted exactly one session, and is retired
-//! when that session's orchestration state is reclaimed. Every `run_one` and
-//! `cancel_with_executor` re-validates that the key is known here, was issued
-//! here, and is paired with the very adapter instance passed in — so a step of
-//! session A can never be executed by adapter B, and a terminal notification of
-//! A can never reset the caches or residency owned by adapter B.
+//! Session↔executor binding (M11.4 review P1/P2/P1 c): a `DiffusionExecutorKey`
+//! is issued for one adapter *instance* (`register_executor(&adapter)`),
+//! namespaced to the issuing orchestrator, admits exactly one session, and is
+//! retired when that session's orchestration state is reclaimed. Instance
+//! pairing uses [`AdapterInstanceId`] — minted once per instance, moved with
+//! it, never an address — so a key survives a move of its instance but can
+//! never be driven by a different instance, even one allocated at the address
+//! of a destroyed one. Every `run_one` and `cancel_with_executor` re-validates
+//! that the key is known here, was issued here, and is paired with the very
+//! adapter instance passed in — so a step of session A can never be executed
+//! by adapter B, and a terminal notification of A can never reset the caches
+//! or residency owned by adapter B. An instance that closes its lifecycle at
+//! `on_session_end` (Clover) declares it through
+//! [`DiffusionExecutor::accepts_new_session`] and is refused re-registration:
+//! a new generation requires a new instance (P1 c).
 use std::{
-    any::TypeId,
     collections::BTreeMap,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::atomic::{AtomicU64, Ordering},
@@ -54,7 +60,7 @@ pub struct BlockId(pub u32);
 pub struct DiffusionTaskId(TaskId);
 
 /// Handle for one adapter instance paired with one orchestrator
-/// (M11.4 review P1/P2).
+/// (M11.4 review P1/P2/P1 c).
 ///
 /// A key is issued by [`DiffusionOrchestrator::register_executor`] **for a
 /// specific adapter instance**, is namespaced to the issuing orchestrator,
@@ -65,9 +71,13 @@ pub struct DiffusionTaskId(TaskId);
 ///   when both orchestrators hand out the same local id;
 /// * driving the key with any other adapter instance is rejected
 ///   (`AdapterBindingMismatch`), so a step or a terminal notification of one
-///   session can never reach a foreign adapter;
-/// * the key cannot admit a second session, before or after reclamation — the
-///   host registers a fresh key for the next request on that adapter instance.
+///   session can never reach a foreign adapter. Pairing uses the instance's
+///   [`AdapterInstanceId`], not its address: a moved instance keeps its key, a
+///   new instance at a recycled address never inherits one;
+/// * the key cannot admit a second session, before or after reclamation;
+/// * an instance that closed its lifecycle at `on_session_end` cannot be
+///   registered again for a new generation (`ExecutorInstanceSealed`) — the
+///   next generation uses a new instance (P1 c).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiffusionExecutorKey {
     /// Process-unique identity of the orchestrator that issued the key.
@@ -83,25 +93,37 @@ impl DiffusionExecutorKey {
     }
 }
 
-/// Identity of one live adapter instance: its concrete type plus the address it
-/// was registered at. Two distinct instances of the same type differ by address;
-/// the same address reused by another type differs by [`TypeId`].
+/// Process-unique identity of one adapter instance (M11.4 review P1 c).
 ///
-/// The adapter must stay at that address between registration and its last
-/// drive; an adapter that is moved (for instance into a growing `Vec`) has its
-/// keys rejected, which fails closed rather than silently pairing two sessions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct AdapterBinding {
-    type_id: TypeId,
-    address: usize,
+/// Minted once, when the adapter instance is created, and stored in the
+/// instance for its whole lifetime. Unlike a memory address, this identity
+/// survives the instance being *moved* (the stored value moves with it), and a
+/// brand-new instance allocated at the address of a *destroyed* one gets a
+/// fresh id: an address never masquerades as an instance identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AdapterInstanceId(u64);
+
+/// Process-unique source of adapter-instance identities.
+static NEXT_ADAPTER_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
+impl AdapterInstanceId {
+    /// Mint a fresh process-unique identity. Call this exactly once per
+    /// adapter instance, at construction, and return the stored value from
+    /// [`DiffusionExecutor::adapter_instance_id`].
+    pub fn new() -> Self {
+        Self(NEXT_ADAPTER_INSTANCE_ID.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The minted serial. Only [`Self::new`] values are meaningful; equality,
+    /// not the serial itself, is the contract.
+    pub const fn get(self) -> u64 {
+        self.0
+    }
 }
 
-impl AdapterBinding {
-    fn of<E: ?Sized + 'static>(adapter: &E) -> Self {
-        Self {
-            type_id: TypeId::of::<E>(),
-            address: std::ptr::from_ref(adapter).cast::<()>() as usize,
-        }
+impl Default for AdapterInstanceId {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -109,7 +131,7 @@ impl AdapterBinding {
 /// session it currently owns (`None` before the first `submit`).
 #[derive(Debug, Clone, Copy)]
 struct ExecutorSlot {
-    binding: AdapterBinding,
+    binding: AdapterInstanceId,
     session: Option<DiffusionSessionId>,
 }
 
@@ -248,6 +270,27 @@ pub trait DiffusionExecutor {
     ) -> Result<(), String> {
         Ok(())
     }
+
+    /// Identity of this adapter *instance*, minted once at construction and
+    /// stored in the instance (M11.4 review P1 c). Implementations must return
+    /// the [`AdapterInstanceId`] they created in their constructor — never one
+    /// minted per call, and never one derived from the instance's address.
+    /// The orchestrator binds every [`DiffusionExecutorKey`] to this identity:
+    /// moving the instance keeps its session, while a new instance at the
+    /// address of a destroyed one is a different instance and is refused.
+    fn adapter_instance_id(&self) -> AdapterInstanceId;
+
+    /// Whether this instance may still be registered for a new session
+    /// (M11.4 review P1 c). Default `true`, for adapters whose request state
+    /// is genuinely reusable across sessions. An adapter that releases or
+    /// closes its request-local state in [`Self::on_session_end`] (Clover: one
+    /// session per instance) must return `false` once closed, so a new
+    /// generation on the closed instance is refused at registration with
+    /// [`DiffusionError::ExecutorInstanceSealed`] instead of admitting a
+    /// session that can only fail or attribute the previous request's state.
+    fn accepts_new_session(&self) -> bool {
+        true
+    }
 }
 
 /// Observable lifecycle of a generation session.
@@ -361,6 +404,11 @@ pub enum DiffusionError {
     )]
     ExecutorAlreadyBound { executor: DiffusionExecutorKey },
     #[error(
+        "adapter instance {instance:?} closed its lifecycle when its session ended; it cannot \
+         serve a new generation — create a new adapter instance instead (M11.4 review P1 c)"
+    )]
+    ExecutorInstanceSealed { instance: AdapterInstanceId },
+    #[error(
         "diffusion executor key {executor:?} still owns open session {session:?}; \
          one adapter instance serves exactly one session at a time"
     )]
@@ -433,10 +481,17 @@ impl DiffusionOrchestrator {
         })
     }
 
-    /// Issue the key bound to this adapter instance. The key admits exactly one
-    /// session and is retired when that session is reclaimed, so a host that
-    /// reuses an adapter instance for a second request registers it again after
-    /// reclaiming the first session.
+    /// Issue the key bound to this adapter *instance*. The key admits exactly
+    /// one session and is retired when that session is reclaimed. Reissuing a
+    /// key for the same instance afterwards depends on the instance's lifecycle
+    /// contract ([`DiffusionExecutor::accepts_new_session`], P1 c):
+    ///
+    /// * an instance that closed its lifecycle at `on_session_end` (Clover: one
+    ///   session per instance, request-local state already released) is refused
+    ///   for good with [`DiffusionError::ExecutorInstanceSealed`]; the next
+    ///   generation must use a new instance;
+    /// * an instance whose request state is genuinely reusable may be
+    ///   registered again for its next session.
     ///
     /// Registering an instance that already holds a live key is rejected with
     /// [`DiffusionError::ExecutorAlreadyBound`]: two live keys on one instance
@@ -445,7 +500,10 @@ impl DiffusionOrchestrator {
         &mut self,
         adapter: &E,
     ) -> Result<DiffusionExecutorKey, DiffusionError> {
-        let binding = AdapterBinding::of(adapter);
+        let binding = adapter.adapter_instance_id();
+        if !adapter.accepts_new_session() {
+            return Err(DiffusionError::ExecutorInstanceSealed { instance: binding });
+        }
         if let Some((key, _)) = self
             .executors
             .iter()
@@ -473,8 +531,12 @@ impl DiffusionOrchestrator {
     }
 
     /// Accept `executor` only if this orchestrator issued it and it is bound to
-    /// the very adapter instance passed in (M11.4 review P1/P2). Every entry
-    /// point that can run work or deliver a terminal notification calls this.
+    /// the very adapter instance passed in (M11.4 review P1/P2/P1 c). The check
+    /// compares the instance identity the key was issued for, which survives a
+    /// move of the instance and is not an address: a moved instance keeps its
+    /// binding, a new instance at a reused address never inherits one. Every
+    /// entry point that can run work or deliver a terminal notification calls
+    /// this.
     fn validate_binding<E: DiffusionExecutor + ?Sized + 'static>(
         &self,
         executor: DiffusionExecutorKey,
@@ -482,7 +544,7 @@ impl DiffusionOrchestrator {
     ) -> Result<(), DiffusionError> {
         match self.executors.get(&executor) {
             None => Err(DiffusionError::UnknownExecutor(executor)),
-            Some(slot) if slot.binding != AdapterBinding::of(adapter) => {
+            Some(slot) if slot.binding != adapter.adapter_instance_id() => {
                 Err(DiffusionError::AdapterBindingMismatch { executor })
             }
             Some(_) => Ok(()),
@@ -1041,8 +1103,10 @@ impl DiffusionOrchestrator {
     /// readable through `session()` until they are reclaimed.
     ///
     /// Retiring the key is what keeps the binding honest: the adapter instance
-    /// behind it has already seen `on_session_end` and must be registered again
-    /// (`register_executor`) to serve the next request.
+    /// behind it has already seen `on_session_end`. Whether it may be
+    /// registered again for the next request follows its lifecycle contract
+    /// ([`DiffusionExecutor::accepts_new_session`]): a closed instance (Clover)
+    /// is refused for good, a reusable one gets a fresh key (P1 c).
     pub fn reclaim_closed_sessions(&mut self) -> DiffusionReclaimReport {
         let closed: Vec<(DiffusionSessionId, DiffusionExecutorKey, Vec<TaskId>)> = self
             .sessions
@@ -1131,11 +1195,14 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    struct Recorder(RefCell<Vec<DiffusionStep>>);
+    struct Recorder(RefCell<Vec<DiffusionStep>>, AdapterInstanceId);
     impl DiffusionExecutor for Recorder {
         fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
             self.0.borrow_mut().push(step);
             Ok(DiffusionStepOutcome::Executed)
+        }
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.1
         }
     }
 
@@ -1164,6 +1231,18 @@ mod tests {
     }
 
     #[test]
+    fn adapter_instance_identity_survives_a_move_and_differs_across_instances() {
+        let first = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let first_id = first.adapter_instance_id();
+        let second = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        assert_ne!(first_id, second.adapter_instance_id());
+        // The same instance moved into a new binding keeps its identity —
+        // unlike an address, which changes on move and is recycled on realloc.
+        let moved_first = first;
+        assert_eq!(moved_first.adapter_instance_id(), first_id);
+    }
+
+    #[test]
     fn plan_rejects_missing_validation_and_non_contiguous_denoising() {
         assert!(DiffusionPlan::new(vec![
             DiffusionStep::PrepareBlock { block: BlockId(0) },
@@ -1178,7 +1257,7 @@ mod tests {
     #[test]
     fn executes_multiple_blocks_in_deterministic_order() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -1200,7 +1279,7 @@ mod tests {
 
     #[test]
     fn failure_cancels_remaining_dependent_steps() {
-        struct FailOnce(bool);
+        struct FailOnce(bool, AdapterInstanceId);
         impl DiffusionExecutor for FailOnce {
             fn execute_step(
                 &mut self,
@@ -1213,9 +1292,12 @@ mod tests {
                     Ok(DiffusionStepOutcome::Executed)
                 }
             }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.1
+            }
         }
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut adapter = FailOnce(false);
+        let mut adapter = FailOnce(false, AdapterInstanceId::new());
         let key = orchestrator.register_executor(&adapter).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -1244,7 +1326,7 @@ mod tests {
     fn cancellation_during_successful_step_counts_effect_before_cancel() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        struct CancelAfterStep(CancellationToken);
+        struct CancelAfterStep(CancellationToken, AdapterInstanceId);
         impl DiffusionExecutor for CancelAfterStep {
             fn execute_step(
                 &mut self,
@@ -1253,8 +1335,11 @@ mod tests {
                 self.0.cancel();
                 Ok(DiffusionStepOutcome::Executed)
             }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.1
+            }
         }
-        let mut adapter = CancelAfterStep(token.clone());
+        let mut adapter = CancelAfterStep(token.clone(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&adapter).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -1275,7 +1360,7 @@ mod tests {
         let token = CancellationToken::new();
         token.cancel();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let recorder = Recorder(RefCell::new(Vec::new()));
+        let recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token, TaskPriority::Normal, key)
@@ -1291,7 +1376,7 @@ mod tests {
     fn token_cancellation_after_admission_prevents_step_execution() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -1311,7 +1396,7 @@ mod tests {
     #[test]
     fn queued_session_can_be_cancelled_before_execution() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let recorder = Recorder(RefCell::new(Vec::new()));
+        let recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -1327,8 +1412,8 @@ mod tests {
     #[test]
     fn equal_priority_sessions_are_fifo_and_not_interleaved() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder_a = Recorder(RefCell::new(Vec::new()));
-        let recorder_b = Recorder(RefCell::new(Vec::new()));
+        let mut recorder_a = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let recorder_b = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key_a = orchestrator.register_executor(&recorder_a).unwrap();
         let key_b = orchestrator.register_executor(&recorder_b).unwrap();
         let first = orchestrator
@@ -1384,7 +1469,7 @@ mod tests {
 
     #[test]
     fn failure_does_not_cancel_an_independent_session() {
-        struct FailFirst(bool);
+        struct FailFirst(bool, AdapterInstanceId);
         impl DiffusionExecutor for FailFirst {
             fn execute_step(
                 &mut self,
@@ -1397,10 +1482,13 @@ mod tests {
                     Ok(DiffusionStepOutcome::Executed)
                 }
             }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.1
+            }
         }
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut failed_adapter = FailFirst(false);
-        let mut independent_adapter = FailFirst(true);
+        let mut failed_adapter = FailFirst(false, AdapterInstanceId::new());
+        let mut independent_adapter = FailFirst(true, AdapterInstanceId::new());
         let key_failed = orchestrator.register_executor(&failed_adapter).unwrap();
         let key_independent = orchestrator
             .register_executor(&independent_adapter)
@@ -1447,7 +1535,7 @@ mod tests {
     fn cancellation_is_observed_at_step_boundary() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        struct CancelAfterStep(CancellationToken);
+        struct CancelAfterStep(CancellationToken, AdapterInstanceId);
         impl DiffusionExecutor for CancelAfterStep {
             fn execute_step(
                 &mut self,
@@ -1456,8 +1544,11 @@ mod tests {
                 self.0.cancel();
                 Ok(DiffusionStepOutcome::Executed)
             }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.1
+            }
         }
-        let mut adapter = CancelAfterStep(token.clone());
+        let mut adapter = CancelAfterStep(token.clone(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&adapter).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -1474,12 +1565,17 @@ mod tests {
 
     #[derive(Default)]
     struct CleanupRecorder {
+        instance: AdapterInstanceId,
         ended: Vec<(DiffusionSessionId, DiffusionSessionState)>,
     }
 
     impl DiffusionExecutor for CleanupRecorder {
         fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
             Ok(DiffusionStepOutcome::Executed)
+        }
+
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.instance
         }
 
         fn on_session_end(
@@ -1562,6 +1658,7 @@ mod tests {
     #[test]
     fn cancellation_during_a_step_notifies_adapter_after_the_step_returns() {
         struct CancelDuringStep {
+            instance: AdapterInstanceId,
             token: CancellationToken,
             ended: Vec<DiffusionSessionState>,
         }
@@ -1572,6 +1669,9 @@ mod tests {
             ) -> Result<DiffusionStepOutcome, String> {
                 self.token.cancel();
                 Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.instance
             }
             fn on_session_end(
                 &mut self,
@@ -1586,6 +1686,7 @@ mod tests {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let token = CancellationToken::new();
         let mut executor = CancelDuringStep {
+            instance: AdapterInstanceId::new(),
             token: token.clone(),
             ended: Vec::new(),
         };
@@ -1606,11 +1707,15 @@ mod tests {
 
     #[derive(Default)]
     struct Panicking {
+        instance: AdapterInstanceId,
         ended: Vec<DiffusionSessionState>,
     }
     impl DiffusionExecutor for Panicking {
         fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
             panic!("synthetic adapter panic");
+        }
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.instance
         }
         fn on_session_end(
             &mut self,
@@ -1677,6 +1782,7 @@ mod tests {
     fn a_step_of_one_session_never_runs_on_another_sessions_adapter() {
         #[derive(Default)]
         struct Tagged {
+            instance: AdapterInstanceId,
             calls: Vec<DiffusionStep>,
         }
         impl DiffusionExecutor for Tagged {
@@ -1686,6 +1792,9 @@ mod tests {
             ) -> Result<DiffusionStepOutcome, String> {
                 self.calls.push(step);
                 Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.instance
             }
         }
 
@@ -1741,6 +1850,7 @@ mod tests {
     fn a_terminal_notification_never_resets_a_foreign_adapter() {
         #[derive(Default)]
         struct ForeignProbe {
+            instance: AdapterInstanceId,
             ended: Vec<DiffusionSessionId>,
             steps: usize,
         }
@@ -1751,6 +1861,9 @@ mod tests {
             ) -> Result<DiffusionStepOutcome, String> {
                 self.steps += 1;
                 Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.instance
             }
             fn on_session_end(
                 &mut self,
@@ -1814,7 +1927,7 @@ mod tests {
     fn pre_step_cancellation_counts_every_cancelled_step() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -1835,7 +1948,7 @@ mod tests {
     fn boundary_cancellation_after_a_step_counts_all_remaining_steps() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -1859,7 +1972,7 @@ mod tests {
     #[test]
     fn queued_cancellation_and_failure_dependants_count_exactly_once() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        struct FailOnce(bool);
+        struct FailOnce(bool, AdapterInstanceId);
         impl DiffusionExecutor for FailOnce {
             fn execute_step(
                 &mut self,
@@ -1872,9 +1985,12 @@ mod tests {
                     Ok(DiffusionStepOutcome::Executed)
                 }
             }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.1
+            }
         }
-        let idle = Recorder(RefCell::new(Vec::new()));
-        let mut failing = FailOnce(false);
+        let idle = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut failing = FailOnce(false, AdapterInstanceId::new());
         let key_a = orchestrator.register_executor(&idle).unwrap();
         let key_b = orchestrator.register_executor(&failing).unwrap();
         let cancelled = orchestrator
@@ -1976,6 +2092,7 @@ mod tests {
     #[test]
     fn skipped_steps_never_count_as_completed_work_or_blocks() {
         struct SelfStopping {
+            instance: AdapterInstanceId,
             blocks: usize,
             stopped: bool,
         }
@@ -1995,10 +2112,14 @@ mod tests {
                 }
                 Ok(DiffusionStepOutcome::Executed)
             }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.instance
+            }
         }
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut adapter = SelfStopping {
+            instance: AdapterInstanceId::new(),
             blocks: 0,
             stopped: false,
         };
@@ -2030,6 +2151,7 @@ mod tests {
     #[test]
     fn a_failed_session_cleanup_is_reported_on_the_session() {
         struct DirtyCleanup {
+            instance: AdapterInstanceId,
             failures: usize,
         }
         impl DiffusionExecutor for DirtyCleanup {
@@ -2038,6 +2160,9 @@ mod tests {
                 _step: DiffusionStep,
             ) -> Result<DiffusionStepOutcome, String> {
                 Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.instance
             }
             fn on_session_end(
                 &mut self,
@@ -2050,7 +2175,10 @@ mod tests {
         }
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut adapter = DirtyCleanup { failures: 0 };
+        let mut adapter = DirtyCleanup {
+            instance: AdapterInstanceId::new(),
+            failures: 0,
+        };
         let key = orchestrator.register_executor(&adapter).unwrap();
         let session = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -2132,11 +2260,11 @@ mod tests {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut foreign_orchestrator =
             DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let foreign_adapter = Recorder(RefCell::new(Vec::new()));
+        let foreign_adapter = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let foreign = foreign_orchestrator
             .register_executor(&foreign_adapter)
             .unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         assert!(matches!(
             orchestrator.run_one(foreign, &mut recorder),
             Err(DiffusionError::UnknownExecutor(_))
@@ -2195,7 +2323,7 @@ mod tests {
     #[test]
     fn diffusion_task_ids_are_typed_and_never_leak_raw_scheduler_ids() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)

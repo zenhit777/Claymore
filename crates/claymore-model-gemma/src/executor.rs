@@ -11,7 +11,9 @@
 //! the scheduler only carries step descriptors, while the canvas and the
 //! backend state stay inside this adapter.
 
-use claymore_runtime::diffusion::{DiffusionExecutor, DiffusionStep, DiffusionStepOutcome};
+use claymore_runtime::diffusion::{
+    AdapterInstanceId, DiffusionExecutor, DiffusionStep, DiffusionStepOutcome,
+};
 use claymore_runtime::CancellationToken;
 use thiserror::Error;
 
@@ -134,6 +136,12 @@ pub struct GemmaDiffusionExecutor<B> {
     committed: Vec<CommittedBlock>,
     cancellation: CancellationToken,
     last_error: Option<GemmaExecutorError>,
+    /// Identity of this executor instance (M11.4 review P1 c): minted once at
+    /// construction, moved with the instance, never an address.
+    adapter_instance: AdapterInstanceId,
+    /// Set at `on_session_end`: the canvas and committed blocks are
+    /// request-local, so the instance cannot serve another session (P1 c).
+    closed: bool,
 }
 
 impl<B> GemmaDiffusionExecutor<B> {
@@ -180,6 +188,8 @@ impl<B> GemmaDiffusionExecutor<B> {
             committed: Vec::new(),
             cancellation: CancellationToken::new(),
             last_error: None,
+            adapter_instance: AdapterInstanceId::new(),
+            closed: false,
         })
     }
 
@@ -432,6 +442,25 @@ impl<B: DiffusionGemmaBackend> DiffusionExecutor for GemmaDiffusionExecutor<B> {
                 Err(message)
             }
         }
+    }
+
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.adapter_instance
+    }
+
+    /// The canvas and committed blocks are request-local: after a terminal
+    /// session this instance cannot serve another one (M11.4 review P1 c).
+    fn accepts_new_session(&self) -> bool {
+        !self.closed
+    }
+
+    fn on_session_end(
+        &mut self,
+        _session_id: claymore_runtime::DiffusionSessionId,
+        _state: claymore_runtime::DiffusionSessionState,
+    ) -> Result<(), String> {
+        self.closed = true;
+        Ok(())
     }
 }
 

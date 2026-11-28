@@ -145,8 +145,10 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     }
 
     /// Issue the diffusion executor key bound to this adapter instance, for one
-    /// session. Register the instance again after reclaiming that session to
-    /// serve the next request (M11.4 review P1/P2).
+    /// session. After reclaiming that session, an adapter whose lifecycle is
+    /// reusable may register again; an adapter closed at `on_session_end`
+    /// (Clover) is refused — the next generation needs a new instance
+    /// (M11.4 review P1/P2/P1 c).
     pub fn register_diffusion_executor<E: DiffusionExecutor + ?Sized + 'static>(
         &mut self,
         adapter: &E,
@@ -669,11 +671,11 @@ mod tests {
     #[test]
     fn scheduled_runtime_facade_drives_diffusion_sessions() {
         use crate::{
-            BlockId, DiffusionExecutor, DiffusionPlan, DiffusionRunOutcome, DiffusionStep,
-            DiffusionStepOutcome,
+            AdapterInstanceId, BlockId, DiffusionExecutor, DiffusionPlan, DiffusionRunOutcome,
+            DiffusionStep, DiffusionStepOutcome,
         };
 
-        struct StepCounter(Cell<usize>);
+        struct StepCounter(Cell<usize>, AdapterInstanceId);
         impl DiffusionExecutor for StepCounter {
             fn execute_step(
                 &mut self,
@@ -681,6 +683,9 @@ mod tests {
             ) -> Result<DiffusionStepOutcome, String> {
                 self.0.set(self.0.get() + 1);
                 Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.1
             }
         }
 
@@ -695,7 +700,7 @@ mod tests {
             DiffusionStep::CommitBlock { block: BlockId(0) },
         ])
         .unwrap();
-        let mut executor = StepCounter(Cell::new(0));
+        let mut executor = StepCounter(Cell::new(0), AdapterInstanceId::new());
         let key = runtime.register_diffusion_executor(&executor).unwrap();
         let id = runtime
             .submit_diffusion(plan, CancellationToken::new(), TaskPriority::Normal, key)
@@ -725,17 +730,20 @@ mod tests {
     #[test]
     fn diffusion_and_request_task_identifier_spaces_cannot_be_confused() {
         use crate::{
-            BlockId, DiffusionExecutor, DiffusionPlan, DiffusionRunOutcome, DiffusionStep,
-            DiffusionStepOutcome,
+            AdapterInstanceId, BlockId, DiffusionExecutor, DiffusionPlan, DiffusionRunOutcome,
+            DiffusionStep, DiffusionStepOutcome,
         };
 
-        struct Nop;
+        struct Nop(AdapterInstanceId);
         impl DiffusionExecutor for Nop {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
             ) -> Result<DiffusionStepOutcome, String> {
                 Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.0
             }
         }
 
@@ -748,7 +756,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        let mut nop = Nop;
+        let mut nop = Nop(AdapterInstanceId::new());
         let key = runtime.register_diffusion_executor(&nop).unwrap();
         let _session = runtime
             .submit_diffusion(

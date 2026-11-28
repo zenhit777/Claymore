@@ -19,10 +19,10 @@
 use std::cell::Cell;
 
 use claymore_runtime::{
-    BlockId, CancellationToken, DiffusionError, DiffusionExecutor, DiffusionOrchestrator,
-    DiffusionPlan, DiffusionRunOutcome, DiffusionSessionSnapshot, DiffusionSessionState,
-    DiffusionStep, DiffusionStepOutcome, GenerationStrategy, RequestInput, RuntimeConfig,
-    ScheduledRuntime,
+    AdapterInstanceId, BlockId, CancellationToken, DiffusionError, DiffusionExecutor,
+    DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionSessionSnapshot,
+    DiffusionSessionState, DiffusionStep, DiffusionStepOutcome, GenerationStrategy, RequestInput,
+    RuntimeConfig, ScheduledRuntime,
 };
 use claymore_runtime::{ExecutionContext, RequestOutput};
 use claymore_scheduler::{SchedulerConfig, TaskPriority, TaskState};
@@ -49,6 +49,7 @@ fn plan() -> DiffusionPlan {
 
 #[derive(Default)]
 struct TaggedRecorder {
+    instance: AdapterInstanceId,
     calls: Vec<DiffusionStep>,
     ended: Vec<claymore_runtime::DiffusionSessionId>,
 }
@@ -57,6 +58,9 @@ impl DiffusionExecutor for TaggedRecorder {
     fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
         self.calls.push(step);
         Ok(DiffusionStepOutcome::Executed)
+    }
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.instance
     }
     fn on_session_end(
         &mut self,
@@ -285,11 +289,14 @@ fn p7_diffusion_task_ids_must_not_reach_the_request_scheduler() {
         )
         .unwrap();
     #[derive(Default)]
-    struct Runner(Cell<usize>);
+    struct Runner(Cell<usize>, AdapterInstanceId);
     impl DiffusionExecutor for Runner {
         fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
             self.0.set(self.0.get() + 1);
             Ok(DiffusionStepOutcome::Executed)
+        }
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.1
         }
     }
     let mut runner = Runner::default();
@@ -324,12 +331,17 @@ fn p7_diffusion_task_ids_must_not_reach_the_request_scheduler() {
 /// idempotent because a partial release can fail after releasing some entries.
 #[derive(Default)]
 struct RetryCleanupRecorder {
+    instance: AdapterInstanceId,
     cleanup_calls: usize,
 }
 
 impl DiffusionExecutor for RetryCleanupRecorder {
     fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
         Ok(DiffusionStepOutcome::Executed)
+    }
+
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.instance
     }
 
     fn on_session_end(
@@ -596,7 +608,10 @@ fn p1_a_reclaimed_executor_key_cannot_admit_a_new_session() {
         orchestrator.run_one(key, &mut adapter),
         Err(DiffusionError::UnknownExecutor(_))
     ));
-    // The same instance is reusable only under a freshly issued key.
+    // The same instance is reusable, under a freshly issued key, only because
+    // its lifecycle contract allows it (`accepts_new_session`); a closed
+    // instance is refused with `ExecutorInstanceSealed` instead (see the P1(c)
+    // tests below).
     let second_key = orchestrator.register_executor(&adapter).unwrap();
     assert_ne!(key, second_key);
     assert!(orchestrator
@@ -623,6 +638,328 @@ fn p1_one_adapter_instance_cannot_hold_two_live_keys() {
     // Two distinct instances of the same type get distinct keys.
     let other = TaggedRecorder::default();
     assert!(orchestrator.register_executor(&other).is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Complementary Tech-Lead review of `f30e336`/`76867b1` (28/11, P1 c): a key
+// retired by reclaim could be replaced by a *new* key on the very same adapter
+// instance. Clover's `on_session_end` closes the adapter definitively, so that
+// second key admits a session that can only fail, and instance identity was
+// tracked by memory address — an address does not identify an instance across
+// a move, a destruction, or an allocator reuse. These tests pin the lifecycle
+// contract before the fix (RED) and after it (GREEN, see the audit dossier).
+// ---------------------------------------------------------------------------
+
+/// A recorder that closes its lifecycle when its session ends (the Clover
+/// contract: one session per adapter instance).
+#[derive(Default)]
+struct OneShotRecorder {
+    instance: AdapterInstanceId,
+    calls: Vec<DiffusionStep>,
+    ended: Vec<claymore_runtime::DiffusionSessionId>,
+    /// Number of pending `on_session_end` calls that must fail before a
+    /// successful one (0: the first cleanup succeeds).
+    fail_cleanups: usize,
+    cleanup_calls: usize,
+    closed: bool,
+}
+
+impl DiffusionExecutor for OneShotRecorder {
+    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        self.calls.push(step);
+        Ok(DiffusionStepOutcome::Executed)
+    }
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.instance
+    }
+    fn accepts_new_session(&self) -> bool {
+        !self.closed
+    }
+    fn on_session_end(
+        &mut self,
+        id: claymore_runtime::DiffusionSessionId,
+        _state: DiffusionSessionState,
+    ) -> Result<(), String> {
+        self.cleanup_calls += 1;
+        if self.cleanup_calls <= self.fail_cleanups {
+            return Err("expert release failed".to_owned());
+        }
+        self.ended.push(id);
+        self.closed = true;
+        Ok(())
+    }
+}
+
+fn drive_to_completion(
+    orchestrator: &mut DiffusionOrchestrator,
+    adapter: &mut OneShotRecorder,
+    key: claymore_runtime::DiffusionExecutorKey,
+) {
+    loop {
+        match orchestrator.run_one(key, adapter).unwrap() {
+            DiffusionRunOutcome::SessionCompleted { .. } => return,
+            DiffusionRunOutcome::StepCompleted { .. } => {}
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+    }
+}
+
+/// P1(c) — a closed adapter instance must not be re-registered for a new
+/// generation. Its `on_session_end` already released request-local state; a
+/// new key on it would only admit a doomed session. RED (pre-fix):
+/// `register_executor` happily issues a second key for the closed instance.
+#[test]
+fn p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation() {
+    let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let mut adapter = OneShotRecorder::default();
+    let key = orchestrator.register_executor(&adapter).unwrap();
+    let session = orchestrator
+        .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+        .unwrap();
+    drive_to_completion(&mut orchestrator, &mut adapter, key);
+    assert_eq!(
+        orchestrator.reclaim_closed_sessions().reclaimed,
+        vec![session]
+    );
+
+    // The instance served its one session: its lifecycle is closed, so a new
+    // generation must be refused at registration, not admitted and failed.
+    let re_registered = orchestrator.register_executor(&adapter);
+    assert!(
+        matches!(
+            re_registered,
+            Err(DiffusionError::ExecutorInstanceSealed { instance })
+                if instance == adapter_instance_of(&adapter)
+        ),
+        "a closed adapter instance was re-registered with {re_registered:?}"
+    );
+}
+
+fn adapter_instance_of<E: DiffusionExecutor + ?Sized>(adapter: &E) -> AdapterInstanceId {
+    adapter.adapter_instance_id()
+}
+
+/// P1(c) — moving the adapter instance (a host storing it in a slot that is
+/// later moved) must not change its identity: the same instance keeps its
+/// session. A memory address is not an instance identity. RED (pre-fix): the
+/// address change is misread as a foreign instance and the step is rejected.
+#[test]
+fn p1_c_a_moved_instance_keeps_driving_its_key() {
+    let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let mut registered = OneShotRecorder::default();
+    let key = orchestrator.register_executor(&registered).unwrap();
+    orchestrator
+        .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+        .unwrap();
+
+    // The host moves the instance it registered (bit-for-bit move, fresh
+    // address): the same live instance must keep its binding.
+    let mut moved = std::mem::take(&mut registered);
+    assert!(
+        matches!(
+            orchestrator.run_one(key, &mut moved).unwrap(),
+            DiffusionRunOutcome::StepCompleted { .. }
+        ),
+        "the moved instance lost its session binding"
+    );
+    assert_eq!(moved.calls, plan().steps()[0..1].to_vec());
+}
+
+/// P1(c) — a brand-new instance allocated at the address of a destroyed one is
+/// not the instance the key was issued for. It must not be able to execute the
+/// old key's session nor receive its notifications; it may only serve a new
+/// generation under a fresh key of its own. RED (pre-fix, when the allocator
+/// reuses the address — it does on glibc for same-size allocations): the old
+/// key silently drives the replacement instance.
+#[test]
+fn p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one() {
+    let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let first = Box::new(OneShotRecorder::default());
+    let first_address = std::ptr::from_ref(&*first) as usize;
+    let key = orchestrator.register_executor(&*first).unwrap();
+    orchestrator
+        .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+        .unwrap();
+
+    // The host destroys the registered instance (while its key still exists)
+    // and allocates a replacement of the same type and size.
+    drop(first);
+    let mut replacement = Box::new(OneShotRecorder::default());
+    let reused_address = std::ptr::from_ref(&*replacement) as usize == first_address;
+
+    let outcome = orchestrator.run_one(key, &mut *replacement);
+    assert!(
+        matches!(
+            outcome,
+            Err(DiffusionError::AdapterBindingMismatch { executor }) if executor == key
+        ),
+        "replacement instance (address reused: {reused_address}) drove the old key: {outcome:?}"
+    );
+    assert!(
+        replacement.calls.is_empty(),
+        "the replacement instance executed steps of the foreign session: {:?}",
+        replacement.calls
+    );
+
+    // A destroyed-and-replaced instance is a new instance: it legitimately
+    // serves the next generation under a fresh key.
+    let second_key = orchestrator.register_executor(&*replacement).unwrap();
+    assert_ne!(key, second_key);
+    assert!(orchestrator
+        .submit(
+            plan(),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            second_key
+        )
+        .is_ok());
+}
+
+/// P1(c) — two generations on one orchestrator, driven with deliberately
+/// crossed calls: the reclaimed key never runs again, the retired generation's
+/// instance never receives the current session's work or notification, and the
+/// closed second instance cannot be re-registered for a third generation.
+#[test]
+fn p1_c_two_generations_alternate_without_mixing_instances() {
+    let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+
+    // Generation 1.
+    let mut gen1 = OneShotRecorder::default();
+    let key1 = orchestrator.register_executor(&gen1).unwrap();
+    let session1 = orchestrator
+        .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key1)
+        .unwrap();
+    drive_to_completion(&mut orchestrator, &mut gen1, key1);
+    assert_eq!(
+        orchestrator.reclaim_closed_sessions().reclaimed,
+        vec![session1]
+    );
+    let gen1_calls_after_close = gen1.calls.len();
+
+    // Generation 2 on a new instance.
+    let mut gen2 = OneShotRecorder::default();
+    let key2 = orchestrator.register_executor(&gen2).unwrap();
+    let session2 = orchestrator
+        .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key2)
+        .unwrap();
+
+    // Crossed attempts while generation 2 is live.
+    assert!(matches!(
+        orchestrator.run_one(key1, &mut gen1),
+        Err(DiffusionError::UnknownExecutor(retired)) if retired == key1
+    ));
+    assert!(matches!(
+        orchestrator.run_one(key1, &mut gen2),
+        Err(DiffusionError::UnknownExecutor(retired)) if retired == key1
+    ));
+    assert!(matches!(
+        orchestrator.run_one(key2, &mut gen1),
+        Err(DiffusionError::AdapterBindingMismatch { executor }) if executor == key2
+    ));
+    assert!(matches!(
+        orchestrator.submit(plan(), CancellationToken::new(), TaskPriority::Normal, key1),
+        Err(DiffusionError::UnknownExecutor(retired)) if retired == key1
+    ));
+    assert_eq!(
+        gen1.calls.len(),
+        gen1_calls_after_close,
+        "the retired generation's instance ran new work"
+    );
+    assert!(
+        gen1.ended.iter().all(|ended| *ended == session1),
+        "the retired instance received a foreign terminal notification: {:?}",
+        gen1.ended
+    );
+
+    // Generation 2 completes through its own instance only.
+    drive_to_completion(&mut orchestrator, &mut gen2, key2);
+    assert_eq!(gen2.ended, vec![session2]);
+    assert_eq!(
+        orchestrator.reclaim_closed_sessions().reclaimed,
+        vec![session2]
+    );
+
+    // Generation 3 cannot reuse the closed generation-2 instance.
+    let re_registered = orchestrator.register_executor(&gen2);
+    assert!(
+        matches!(
+            re_registered,
+            Err(DiffusionError::ExecutorInstanceSealed { .. })
+        ),
+        "a closed adapter instance was re-registered with {re_registered:?}"
+    );
+}
+
+/// P4/P1(c) — a terminal notification after a failing cleanup stays pending,
+/// blocks reclaim, and releases exactly once: each retry is a delivery attempt
+/// to the owner only, and the successful attempt is the last one. The session
+/// is never reclaimed with a pending notification, and no second release ever
+/// reaches the adapter.
+#[test]
+fn p1_c_a_terminal_notification_after_a_failed_cleanup_releases_exactly_once() {
+    let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let mut adapter = OneShotRecorder {
+        fail_cleanups: 2,
+        ..Default::default()
+    };
+    let key = orchestrator.register_executor(&adapter).unwrap();
+    let session = orchestrator
+        .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+        .unwrap();
+    drive_to_completion(&mut orchestrator, &mut adapter, key);
+
+    // Two failed attempts: the notification stays pending, reclaim defers,
+    // and only an owner-driven retry attempts the release again.
+    for attempt in 1..=2 {
+        assert!(
+            orchestrator
+                .session(session)
+                .unwrap()
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("expert release failed")),
+            "attempt {attempt}: the cleanup failure must be recorded"
+        );
+        assert_eq!(
+            orchestrator.metrics().cleanups_failed,
+            attempt as u64,
+            "attempt {attempt}: failed cleanup must be counted once"
+        );
+        assert_eq!(adapter.ended, Vec::new(), "no successful release yet");
+        let report = orchestrator.reclaim_closed_sessions();
+        assert!(report.reclaimed.is_empty());
+        assert_eq!(report.deferred_terminal_notification, vec![session]);
+        assert!(matches!(
+            orchestrator.run_one(key, &mut adapter).unwrap(),
+            DiffusionRunOutcome::Idle
+        ));
+    }
+
+    // Owner-driven retry succeeds: exactly one release, then reclaim.
+    assert_eq!(
+        orchestrator.metrics().cleanups_failed,
+        2,
+        "a successful retry must not add a cleanup failure"
+    );
+    assert_eq!(adapter.ended, vec![session]);
+    assert_eq!(adapter.cleanup_calls, 3);
+    assert!(orchestrator
+        .session(session)
+        .unwrap()
+        .error
+        .as_deref()
+        .is_none_or(|error| !error.contains("expert release failed")));
+    assert_eq!(
+        orchestrator.reclaim_closed_sessions().reclaimed,
+        vec![session]
+    );
+
+    // The retired key can never re-deliver: no fourth call is reachable.
+    assert!(matches!(
+        orchestrator.run_one(key, &mut adapter),
+        Err(DiffusionError::UnknownExecutor(_))
+    ));
+    assert_eq!(adapter.cleanup_calls, 3, "release must not be duplicated");
 }
 
 /// P8 (issue #36) — retention stays bounded while the host reclaims each
