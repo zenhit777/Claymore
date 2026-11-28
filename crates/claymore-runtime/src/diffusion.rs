@@ -6,15 +6,19 @@
 //! Cancellation is observed at step boundaries, so an in-flight backend call is
 //! never reported cancelled before the executor returns.
 //!
-//! Session↔executor binding (M11.4 review P1/P2): every session is bound at
-//! submit time to a `DiffusionExecutorKey` issued by this orchestrator, and
-//! `run_one` only executes steps of, and delivers terminal notifications for,
-//! the sessions bound to the key it is given. A step of session A can therefore
-//! never be executed by adapter B, and a terminal notification of A can never
-//! reset the caches or residency owned by adapter B.
+//! Session↔executor binding (M11.4 review P1/P2): a `DiffusionExecutorKey` is
+//! issued for one adapter *instance* (`register_executor(&adapter)`), namespaced
+//! to the issuing orchestrator, admitted exactly one session, and is retired
+//! when that session's orchestration state is reclaimed. Every `run_one` and
+//! `cancel_with_executor` re-validates that the key is known here, was issued
+//! here, and is paired with the very adapter instance passed in — so a step of
+//! session A can never be executed by adapter B, and a terminal notification of
+//! A can never reset the caches or residency owned by adapter B.
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    any::TypeId,
+    collections::BTreeMap,
     panic::{catch_unwind, AssertUnwindSafe},
+    sync::atomic::{AtomicU64, Ordering},
     time::Instant,
 };
 
@@ -52,19 +56,65 @@ pub struct DiffusionTaskId(TaskId);
 /// Handle for one adapter instance paired with one orchestrator
 /// (M11.4 review P1/P2).
 ///
-/// Keys are issued by [`DiffusionOrchestrator::register_executor`], are valid
-/// only for the issuing orchestrator, and identify exactly one live session at
-/// a time. Because the adapter instance behind a key owns request-local state
-/// (Clover request caches, Gemma canvas), binding a second open session to the
-/// same key is rejected until the first is closed and reclaimed.
+/// A key is issued by [`DiffusionOrchestrator::register_executor`] **for a
+/// specific adapter instance**, is namespaced to the issuing orchestrator,
+/// admits exactly one session, and is retired when that session's orchestration
+/// state is reclaimed. Consequences, each enforced at run time:
+///
+/// * a key handed to another orchestrator is rejected (`UnknownExecutor`) even
+///   when both orchestrators hand out the same local id;
+/// * driving the key with any other adapter instance is rejected
+///   (`AdapterBindingMismatch`), so a step or a terminal notification of one
+///   session can never reach a foreign adapter;
+/// * the key cannot admit a second session, before or after reclamation — the
+///   host registers a fresh key for the next request on that adapter instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DiffusionExecutorKey(u64);
+pub struct DiffusionExecutorKey {
+    /// Process-unique identity of the orchestrator that issued the key.
+    orchestrator: u64,
+    /// Key counter local to that orchestrator.
+    id: u64,
+}
 
 impl DiffusionExecutorKey {
+    /// Local sequence number of this key inside its orchestrator.
     pub const fn get(self) -> u64 {
-        self.0
+        self.id
     }
 }
+
+/// Identity of one live adapter instance: its concrete type plus the address it
+/// was registered at. Two distinct instances of the same type differ by address;
+/// the same address reused by another type differs by [`TypeId`].
+///
+/// The adapter must stay at that address between registration and its last
+/// drive; an adapter that is moved (for instance into a growing `Vec`) has its
+/// keys rejected, which fails closed rather than silently pairing two sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AdapterBinding {
+    type_id: TypeId,
+    address: usize,
+}
+
+impl AdapterBinding {
+    fn of<E: ?Sized + 'static>(adapter: &E) -> Self {
+        Self {
+            type_id: TypeId::of::<E>(),
+            address: std::ptr::from_ref(adapter).cast::<()>() as usize,
+        }
+    }
+}
+
+/// One registered adapter instance: the instance it is bound to, plus the single
+/// session it currently owns (`None` before the first `submit`).
+#[derive(Debug, Clone, Copy)]
+struct ExecutorSlot {
+    binding: AdapterBinding,
+    session: Option<DiffusionSessionId>,
+}
+
+/// Process-unique namespace source for orchestrator key spaces.
+static NEXT_ORCHESTRATOR_NAMESPACE: AtomicU64 = AtomicU64::new(1);
 
 /// A bounded, model-provided unit of diffusion work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,8 +345,21 @@ pub enum DiffusionError {
     UnknownSession(DiffusionSessionId),
     #[error("diffusion session {0:?} is already terminal")]
     SessionTerminal(DiffusionSessionId),
-    #[error("diffusion executor key {0:?} was not issued by this orchestrator")]
+    #[error(
+        "diffusion executor key {0:?} was not issued by this orchestrator, or was retired with \
+         the session it served"
+    )]
     UnknownExecutor(DiffusionExecutorKey),
+    #[error(
+        "diffusion executor key {executor:?} is bound to another adapter instance; \
+         drive it only with the instance it was registered with"
+    )]
+    AdapterBindingMismatch { executor: DiffusionExecutorKey },
+    #[error(
+        "adapter instance already holds diffusion executor key {executor:?}; reclaim its \
+         session before registering the instance again"
+    )]
+    ExecutorAlreadyBound { executor: DiffusionExecutorKey },
     #[error(
         "diffusion executor key {executor:?} still owns open session {session:?}; \
          one adapter instance serves exactly one session at a time"
@@ -345,8 +408,11 @@ pub struct DiffusionOrchestrator {
     sessions: BTreeMap<DiffusionSessionId, SessionRecord>,
     plans: BTreeMap<DiffusionSessionId, DiffusionPlan>,
     task_index: BTreeMap<TaskId, (DiffusionSessionId, usize)>,
-    executors: BTreeSet<DiffusionExecutorKey>,
-    key_open_session: BTreeMap<DiffusionExecutorKey, DiffusionSessionId>,
+    /// Live adapter instances: key → (instance identity, owned session).
+    executors: BTreeMap<DiffusionExecutorKey, ExecutorSlot>,
+    /// This orchestrator's key namespace, distinct from every other live
+    /// orchestrator in the process.
+    namespace: u64,
     next_session_id: u64,
     next_executor_key: u64,
     metrics: DiffusionMetrics,
@@ -359,34 +425,78 @@ impl DiffusionOrchestrator {
             sessions: BTreeMap::new(),
             plans: BTreeMap::new(),
             task_index: BTreeMap::new(),
-            executors: BTreeSet::new(),
-            key_open_session: BTreeMap::new(),
+            executors: BTreeMap::new(),
+            namespace: NEXT_ORCHESTRATOR_NAMESPACE.fetch_add(1, Ordering::Relaxed),
             next_session_id: 1,
             next_executor_key: 1,
             metrics: DiffusionMetrics::default(),
         })
     }
 
-    /// Declare one adapter instance that `submit`/`run_one` may be paired with.
-    /// Issue exactly one key per adapter instance for the lifetime of that
-    /// instance; keys are cheap, monotonic, and never reused.
-    pub fn register_executor(&mut self) -> DiffusionExecutorKey {
-        let key = DiffusionExecutorKey(self.next_executor_key);
+    /// Issue the key bound to this adapter instance. The key admits exactly one
+    /// session and is retired when that session is reclaimed, so a host that
+    /// reuses an adapter instance for a second request registers it again after
+    /// reclaiming the first session.
+    ///
+    /// Registering an instance that already holds a live key is rejected with
+    /// [`DiffusionError::ExecutorAlreadyBound`]: two live keys on one instance
+    /// would let one adapter serve two sessions.
+    pub fn register_executor<E: DiffusionExecutor + ?Sized + 'static>(
+        &mut self,
+        adapter: &E,
+    ) -> Result<DiffusionExecutorKey, DiffusionError> {
+        let binding = AdapterBinding::of(adapter);
+        if let Some((key, _)) = self
+            .executors
+            .iter()
+            .find(|(_, slot)| slot.binding == binding)
+            .map(|(key, slot)| (*key, *slot))
+        {
+            return Err(DiffusionError::ExecutorAlreadyBound { executor: key });
+        }
+        let key = DiffusionExecutorKey {
+            orchestrator: self.namespace,
+            id: self.next_executor_key,
+        };
         self.next_executor_key = self
             .next_executor_key
             .saturating_add(1)
             .max(self.next_executor_key);
-        self.executors.insert(key);
-        key
+        self.executors.insert(
+            key,
+            ExecutorSlot {
+                binding,
+                session: None,
+            },
+        );
+        Ok(key)
+    }
+
+    /// Accept `executor` only if this orchestrator issued it and it is bound to
+    /// the very adapter instance passed in (M11.4 review P1/P2). Every entry
+    /// point that can run work or deliver a terminal notification calls this.
+    fn validate_binding<E: DiffusionExecutor + ?Sized + 'static>(
+        &self,
+        executor: DiffusionExecutorKey,
+        adapter: &E,
+    ) -> Result<(), DiffusionError> {
+        match self.executors.get(&executor) {
+            None => Err(DiffusionError::UnknownExecutor(executor)),
+            Some(slot) if slot.binding != AdapterBinding::of(adapter) => {
+                Err(DiffusionError::AdapterBindingMismatch { executor })
+            }
+            Some(_) => Ok(()),
+        }
     }
 
     /// Admit a plan as a serial dependency chain bound to `executor`.
     /// Equal-priority sessions are FIFO by admission: an earlier session's full
     /// chain precedes a later session. Higher-priority ready work may run first.
     ///
-    /// One key serves at most one open session: a second concurrent submit on
-    /// the same key is rejected with [`DiffusionError::ExecutorBusy`] because
-    /// the adapter instance behind the key holds request-local state.
+    /// One key serves exactly one session: a second submit on a key whose
+    /// session has not been reclaimed yet is rejected with
+    /// [`DiffusionError::ExecutorBusy`] because the adapter instance behind the
+    /// key holds request-local state.
     pub fn submit(
         &mut self,
         plan: DiffusionPlan,
@@ -394,16 +504,14 @@ impl DiffusionOrchestrator {
         priority: TaskPriority,
         executor: DiffusionExecutorKey,
     ) -> Result<DiffusionSessionId, DiffusionError> {
-        if !self.executors.contains(&executor) {
+        let Some(slot) = self.executors.get(&executor) else {
             return Err(DiffusionError::UnknownExecutor(executor));
-        }
-        if let Some(&busy) = self.key_open_session.get(&executor) {
-            if self.sessions.contains_key(&busy) {
-                return Err(DiffusionError::ExecutorBusy {
-                    executor,
-                    session: busy,
-                });
-            }
+        };
+        if let Some(busy) = slot.session {
+            return Err(DiffusionError::ExecutorBusy {
+                executor,
+                session: busy,
+            });
         }
 
         if cancellation.is_cancelled() {
@@ -427,7 +535,10 @@ impl DiffusionOrchestrator {
                     executor,
                 },
             );
-            self.key_open_session.insert(executor, id);
+            self.executors
+                .get_mut(&executor)
+                .expect("the executor key was validated at admission")
+                .session = Some(id);
             self.metrics.sessions_submitted = self.metrics.sessions_submitted.saturating_add(1);
             self.metrics.blocks_submitted = self
                 .metrics
@@ -481,7 +592,10 @@ impl DiffusionOrchestrator {
                 executor,
             },
         );
-        self.key_open_session.insert(executor, id);
+        self.executors
+            .get_mut(&executor)
+            .expect("the executor key was validated at admission")
+            .session = Some(id);
         let block_count = plan.block_count();
         self.plans.insert(id, plan);
         self.metrics.sessions_submitted = self.metrics.sessions_submitted.saturating_add(1);
@@ -501,19 +615,19 @@ impl DiffusionOrchestrator {
         Ok(id)
     }
 
-    /// Run one ready step of a session bound to `executor`, on the adapter
-    /// paired with that key. Sessions owned by other keys are never selected,
-    /// so `adapter` can only ever receive steps of its own session. Pending
-    /// terminal notifications for the key's own closed sessions are flushed
-    /// first, in deterministic session-id order (P2/P6).
-    pub fn run_one<E: DiffusionExecutor>(
+    /// Run one ready step of the session owned by `executor`, on the adapter
+    /// instance the key was registered with. The key is re-validated on every
+    /// call: a key issued by another orchestrator (or retired by reclaim) is
+    /// rejected, and so is any adapter instance other than the bound one. Only
+    /// the owning session's tasks are ever selected, so `adapter` can only
+    /// receive steps of its own session, and only its own pending terminal
+    /// notifications are flushed, in deterministic session-id order (P1/P2/P6).
+    pub fn run_one<E: DiffusionExecutor + ?Sized + 'static>(
         &mut self,
         executor: DiffusionExecutorKey,
         adapter: &mut E,
     ) -> Result<DiffusionRunOutcome, DiffusionError> {
-        if !self.executors.contains(&executor) {
-            return Err(DiffusionError::UnknownExecutor(executor));
-        }
+        self.validate_binding(executor, adapter)?;
         self.flush_terminal_notifications(executor, adapter);
         let started = {
             let Self {
@@ -790,7 +904,7 @@ impl DiffusionOrchestrator {
     /// Deliver the terminal notification of `id` — but only to the adapter that
     /// owns the session (P2). A cleanup `Err` never reopens or reinterprets the
     /// session; it is recorded on the snapshot and counted (P4).
-    fn notify_session_end<E: DiffusionExecutor>(
+    fn notify_session_end<E: DiffusionExecutor + ?Sized>(
         &mut self,
         id: DiffusionSessionId,
         executor: DiffusionExecutorKey,
@@ -871,7 +985,7 @@ impl DiffusionOrchestrator {
     /// Flush every pending terminal notification of sessions bound to
     /// `executor`, in deterministic session-id order (P6). Notifications of
     /// other keys are untouched and stay pending until their owner is driven.
-    fn flush_terminal_notifications<E: DiffusionExecutor>(
+    fn flush_terminal_notifications<E: DiffusionExecutor + ?Sized>(
         &mut self,
         executor: DiffusionExecutorKey,
         adapter: &mut E,
@@ -893,7 +1007,7 @@ impl DiffusionOrchestrator {
     /// cancellation reaches a terminal state immediately. Running work remains
     /// cooperative; its callback is issued by run_one after the in-flight step
     /// returns. `executor` must be the key bound to `id`.
-    pub fn cancel_with_executor<E: DiffusionExecutor>(
+    pub fn cancel_with_executor<E: DiffusionExecutor + ?Sized + 'static>(
         &mut self,
         id: DiffusionSessionId,
         executor: DiffusionExecutorKey,
@@ -906,9 +1020,7 @@ impl DiffusionOrchestrator {
                 .ok_or(DiffusionError::UnknownSession(id))?;
             session.executor
         };
-        if !self.executors.contains(&executor) {
-            return Err(DiffusionError::UnknownExecutor(executor));
-        }
+        self.validate_binding(executor, adapter)?;
         if bound != executor {
             return Err(DiffusionError::ExecutorMismatch(id, executor));
         }
@@ -917,15 +1029,20 @@ impl DiffusionOrchestrator {
         Ok(())
     }
 
-    /// Explicit bounded retention (P8): remove orchestration state for closed
-    /// sessions — the session record, its plan, and its task-index entries,
-    /// plus the scheduler's terminal task records — atomically per session.
+    /// Explicit bounded retention (P8, issue #36): remove orchestration state
+    /// for closed sessions — the session record, its plan, its task-index
+    /// entries, the scheduler's terminal task records, and the executor key that
+    /// served it — atomically per session.
     ///
     /// A closed session is never reclaimed before its terminal notification
     /// has been delivered to the owning adapter, so a host cannot lose a
     /// result or skip a residency release: deliver notifications by driving
     /// `run_one` with the owning key, then reclaim. Session snapshots stay
     /// readable through `session()` until they are reclaimed.
+    ///
+    /// Retiring the key is what keeps the binding honest: the adapter instance
+    /// behind it has already seen `on_session_end` and must be registered again
+    /// (`register_executor`) to serve the next request.
     pub fn reclaim_closed_sessions(&mut self) -> DiffusionReclaimReport {
         let closed: Vec<(DiffusionSessionId, DiffusionExecutorKey, Vec<TaskId>)> = self
             .sessions
@@ -949,12 +1066,23 @@ impl DiffusionOrchestrator {
             }
             self.sessions.remove(&id);
             self.plans.remove(&id);
-            if self.key_open_session.get(&executor) == Some(&id) {
-                self.key_open_session.remove(&executor);
-            }
+            // The key served its only session: retire it so neither it nor the
+            // adapter instance behind it can be mistaken for a live pairing.
+            self.executors.remove(&executor);
             report.reclaimed.push(id);
         }
         report
+    }
+
+    /// Retained closed-or-live sessions (P8, issue #36): bounded by the host
+    /// calling [`Self::reclaim_closed_sessions`] after reading each result.
+    pub fn retained_sessions(&self) -> usize {
+        self.sessions.len()
+    }
+
+    /// Task-index entries still held for retained sessions (P8, issue #36).
+    pub fn retained_tasks(&self) -> usize {
+        self.task_index.len()
     }
 
     pub fn session(
@@ -988,11 +1116,6 @@ impl DiffusionOrchestrator {
 
     pub fn scheduler(&self) -> &Scheduler {
         &self.scheduler
-    }
-
-    #[cfg(test)]
-    pub(crate) fn retained_sessions_for_test(&self) -> usize {
-        self.sessions.len()
     }
 }
 
@@ -1048,11 +1171,11 @@ mod tests {
     #[test]
     fn executes_multiple_blocks_in_deterministic_order() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
         loop {
             match orchestrator.run_one(key, &mut recorder).unwrap() {
                 DiffusionRunOutcome::SessionCompleted { .. } => break,
@@ -1085,12 +1208,13 @@ mod tests {
             }
         }
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut adapter = FailOnce(false);
+        let key = orchestrator.register_executor(&adapter).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
         assert!(matches!(
-            orchestrator.run_one(key, &mut FailOnce(false)).unwrap(),
+            orchestrator.run_one(key, &mut adapter).unwrap(),
             DiffusionRunOutcome::StepFailed { .. }
         ));
         assert_eq!(
@@ -1098,7 +1222,7 @@ mod tests {
             DiffusionSessionState::Failed
         );
         assert!(matches!(
-            orchestrator.run_one(key, &mut FailOnce(true)).unwrap(),
+            orchestrator.run_one(key, &mut adapter).unwrap(),
             DiffusionRunOutcome::Idle
         ));
         for task_id in &orchestrator.sessions[&id].tasks {
@@ -1113,10 +1237,6 @@ mod tests {
     fn cancellation_during_successful_step_counts_effect_before_cancel() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
-        let id = orchestrator
-            .submit(plan(), token.clone(), TaskPriority::Normal, key)
-            .unwrap();
         struct CancelAfterStep(CancellationToken);
         impl DiffusionExecutor for CancelAfterStep {
             fn execute_step(
@@ -1127,10 +1247,13 @@ mod tests {
                 Ok(DiffusionStepOutcome::Executed)
             }
         }
+        let mut adapter = CancelAfterStep(token.clone());
+        let key = orchestrator.register_executor(&adapter).unwrap();
+        let id = orchestrator
+            .submit(plan(), token.clone(), TaskPriority::Normal, key)
+            .unwrap();
         assert!(matches!(
-            orchestrator
-                .run_one(key, &mut CancelAfterStep(token))
-                .unwrap(),
+            orchestrator.run_one(key, &mut adapter).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
         ));
         let snapshot = orchestrator.session(id).unwrap();
@@ -1145,7 +1268,8 @@ mod tests {
         let token = CancellationToken::new();
         token.cancel();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token, TaskPriority::Normal, key)
             .unwrap();
@@ -1160,12 +1284,12 @@ mod tests {
     fn token_cancellation_after_admission_prevents_step_execution() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
             .unwrap();
         token.cancel();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
         assert!(matches!(
             orchestrator.run_one(key, &mut recorder).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
@@ -1180,7 +1304,8 @@ mod tests {
     #[test]
     fn queued_session_can_be_cancelled_before_execution() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -1195,8 +1320,10 @@ mod tests {
     #[test]
     fn equal_priority_sessions_are_fifo_and_not_interleaved() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key_a = orchestrator.register_executor();
-        let key_b = orchestrator.register_executor();
+        let mut recorder_a = Recorder(RefCell::new(Vec::new()));
+        let recorder_b = Recorder(RefCell::new(Vec::new()));
+        let key_a = orchestrator.register_executor(&recorder_a).unwrap();
+        let key_b = orchestrator.register_executor(&recorder_b).unwrap();
         let first = orchestrator
             .submit(
                 plan(),
@@ -1213,8 +1340,6 @@ mod tests {
                 key_b,
             )
             .unwrap();
-        let mut recorder_a = Recorder(RefCell::new(Vec::new()));
-        let recorder_b = Recorder(RefCell::new(Vec::new()));
         while orchestrator.session(first).unwrap().state != DiffusionSessionState::Completed {
             orchestrator.run_one(key_a, &mut recorder_a).unwrap();
         }
@@ -1267,8 +1392,12 @@ mod tests {
             }
         }
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key_failed = orchestrator.register_executor();
-        let key_independent = orchestrator.register_executor();
+        let mut failed_adapter = FailFirst(false);
+        let mut independent_adapter = FailFirst(true);
+        let key_failed = orchestrator.register_executor(&failed_adapter).unwrap();
+        let key_independent = orchestrator
+            .register_executor(&independent_adapter)
+            .unwrap();
         let failed = orchestrator
             .submit(
                 plan(),
@@ -1287,7 +1416,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             orchestrator
-                .run_one(key_failed, &mut FailFirst(false))
+                .run_one(key_failed, &mut failed_adapter)
                 .unwrap(),
             DiffusionRunOutcome::StepFailed { .. }
         ));
@@ -1301,7 +1430,7 @@ mod tests {
         );
         assert!(matches!(
             orchestrator
-                .run_one(key_independent, &mut FailFirst(true))
+                .run_one(key_independent, &mut independent_adapter)
                 .unwrap(),
             DiffusionRunOutcome::StepCompleted { .. }
         ));
@@ -1311,10 +1440,6 @@ mod tests {
     fn cancellation_is_observed_at_step_boundary() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
-        let id = orchestrator
-            .submit(plan(), token.clone(), TaskPriority::Normal, key)
-            .unwrap();
         struct CancelAfterStep(CancellationToken);
         impl DiffusionExecutor for CancelAfterStep {
             fn execute_step(
@@ -1325,10 +1450,13 @@ mod tests {
                 Ok(DiffusionStepOutcome::Executed)
             }
         }
+        let mut adapter = CancelAfterStep(token.clone());
+        let key = orchestrator.register_executor(&adapter).unwrap();
+        let id = orchestrator
+            .submit(plan(), token.clone(), TaskPriority::Normal, key)
+            .unwrap();
         assert!(matches!(
-            orchestrator
-                .run_one(key, &mut CancelAfterStep(token))
-                .unwrap(),
+            orchestrator.run_one(key, &mut adapter).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
         ));
         assert_eq!(
@@ -1360,7 +1488,8 @@ mod tests {
     #[test]
     fn queued_cancel_flushes_adapter_cleanup_on_next_safe_runtime_call() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = CleanupRecorder::default();
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -1370,7 +1499,6 @@ mod tests {
             DiffusionSessionState::Cancelled
         );
 
-        let mut recorder = CleanupRecorder::default();
         assert_eq!(
             orchestrator.run_one(key, &mut recorder).unwrap(),
             DiffusionRunOutcome::Idle
@@ -1381,11 +1509,11 @@ mod tests {
     #[test]
     fn cancel_with_executor_flushes_cleanup_immediately_at_a_safe_boundary() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = CleanupRecorder::default();
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut recorder = CleanupRecorder::default();
         orchestrator
             .cancel_with_executor(id, key, &mut recorder)
             .unwrap();
@@ -1395,8 +1523,10 @@ mod tests {
     #[test]
     fn cancel_with_executor_rejects_a_foreign_key() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key_a = orchestrator.register_executor();
-        let key_b = orchestrator.register_executor();
+        let mut owner = CleanupRecorder::default();
+        let mut foreign = CleanupRecorder::default();
+        let key_a = orchestrator.register_executor(&owner).unwrap();
+        let key_b = orchestrator.register_executor(&foreign).unwrap();
         let id = orchestrator
             .submit(
                 plan(),
@@ -1405,7 +1535,6 @@ mod tests {
                 key_a,
             )
             .unwrap();
-        let mut foreign = CleanupRecorder::default();
         assert_eq!(
             orchestrator.cancel_with_executor(id, key_b, &mut foreign),
             Err(DiffusionError::ExecutorMismatch(id, key_b))
@@ -1419,7 +1548,6 @@ mod tests {
         assert!(foreign.ended.is_empty());
         // A plain cancel still works and defers the notification to the owner.
         orchestrator.cancel(id).unwrap();
-        let mut owner = CleanupRecorder::default();
         orchestrator.run_one(key_a, &mut owner).unwrap();
         assert_eq!(owner.ended, vec![(id, DiffusionSessionState::Cancelled)]);
     }
@@ -1450,14 +1578,14 @@ mod tests {
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let token = CancellationToken::new();
-        let key = orchestrator.register_executor();
+        let mut executor = CancelDuringStep {
+            token: token.clone(),
+            ended: Vec::new(),
+        };
+        let key = orchestrator.register_executor(&executor).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
             .unwrap();
-        let mut executor = CancelDuringStep {
-            token,
-            ended: Vec::new(),
-        };
         assert!(matches!(
             orchestrator.run_one(key, &mut executor).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
@@ -1494,11 +1622,11 @@ mod tests {
     #[test]
     fn a_panicking_adapter_fails_the_session_instead_of_leaking_the_task() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut adapter = Panicking::default();
+        let key = orchestrator.register_executor(&adapter).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut adapter = Panicking::default();
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1555,8 +1683,10 @@ mod tests {
         }
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key_a = orchestrator.register_executor();
-        let key_b = orchestrator.register_executor();
+        let mut adapter_a = Tagged::default();
+        let mut adapter_b = Tagged::default();
+        let key_a = orchestrator.register_executor(&adapter_a).unwrap();
+        let key_b = orchestrator.register_executor(&adapter_b).unwrap();
         let session_a = orchestrator
             .submit(
                 plan(),
@@ -1576,8 +1706,6 @@ mod tests {
 
         // Deliberately alternate adapters: A runs three steps, then only B is
         // driven. Adapter B must receive B's work and never A's work.
-        let mut adapter_a = Tagged::default();
-        let mut adapter_b = Tagged::default();
         for _ in 0..3 {
             orchestrator.run_one(key_a, &mut adapter_a).unwrap();
         }
@@ -1628,8 +1756,10 @@ mod tests {
         }
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key_a = orchestrator.register_executor();
-        let key_b = orchestrator.register_executor();
+        let mut adapter_a = ForeignProbe::default();
+        let mut adapter_b = ForeignProbe::default();
+        let key_a = orchestrator.register_executor(&adapter_a).unwrap();
+        let key_b = orchestrator.register_executor(&adapter_b).unwrap();
         let session_a = orchestrator
             .submit(
                 plan(),
@@ -1649,7 +1779,6 @@ mod tests {
 
         // Drive B through one step, then cancel A without its adapter present:
         // the notification is deferred.
-        let mut adapter_b = ForeignProbe::default();
         orchestrator.run_one(key_b, &mut adapter_b).unwrap();
         orchestrator.cancel(session_a).unwrap();
 
@@ -1668,7 +1797,6 @@ mod tests {
         );
 
         // The notification still reaches A's owner.
-        let mut adapter_a = ForeignProbe::default();
         orchestrator.run_one(key_a, &mut adapter_a).unwrap();
         assert_eq!(adapter_a.ended, vec![session_a]);
     }
@@ -1679,12 +1807,12 @@ mod tests {
     fn pre_step_cancellation_counts_every_cancelled_step() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
             .unwrap();
         token.cancel();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
         assert!(matches!(
             orchestrator.run_one(key, &mut recorder).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
@@ -1700,11 +1828,11 @@ mod tests {
     fn boundary_cancellation_after_a_step_counts_all_remaining_steps() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
             .unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
         assert!(matches!(
             orchestrator.run_one(key, &mut recorder).unwrap(),
             DiffusionRunOutcome::StepCompleted { .. }
@@ -1724,19 +1852,6 @@ mod tests {
     #[test]
     fn queued_cancellation_and_failure_dependants_count_exactly_once() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key_a = orchestrator.register_executor();
-        let key_b = orchestrator.register_executor();
-        let cancelled = orchestrator
-            .submit(
-                plan(),
-                CancellationToken::new(),
-                TaskPriority::Normal,
-                key_a,
-            )
-            .unwrap();
-        orchestrator.cancel(cancelled).unwrap();
-        assert_eq!(orchestrator.metrics().steps_cancelled, 9);
-
         struct FailOnce(bool);
         impl DiffusionExecutor for FailOnce {
             fn execute_step(
@@ -1751,6 +1866,21 @@ mod tests {
                 }
             }
         }
+        let idle = Recorder(RefCell::new(Vec::new()));
+        let mut failing = FailOnce(false);
+        let key_a = orchestrator.register_executor(&idle).unwrap();
+        let key_b = orchestrator.register_executor(&failing).unwrap();
+        let cancelled = orchestrator
+            .submit(
+                plan(),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                key_a,
+            )
+            .unwrap();
+        orchestrator.cancel(cancelled).unwrap();
+        assert_eq!(orchestrator.metrics().steps_cancelled, 9);
+
         let _failed = orchestrator
             .submit(
                 plan(),
@@ -1760,7 +1890,7 @@ mod tests {
             )
             .unwrap();
         assert!(matches!(
-            orchestrator.run_one(key_b, &mut FailOnce(false)).unwrap(),
+            orchestrator.run_one(key_b, &mut failing).unwrap(),
             DiffusionRunOutcome::StepFailed { .. }
         ));
         assert_eq!(orchestrator.metrics().steps_cancelled, 17);
@@ -1774,9 +1904,12 @@ mod tests {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         // One key serves one open session, so three sessions need three keys;
         // determinism is asserted on session ids, not keys.
-        let key_a = orchestrator.register_executor();
-        let key_b = orchestrator.register_executor();
-        let key_c = orchestrator.register_executor();
+        let mut recorder_a = CleanupRecorder::default();
+        let mut recorder_b = CleanupRecorder::default();
+        let mut recorder_c = CleanupRecorder::default();
+        let key_a = orchestrator.register_executor(&recorder_a).unwrap();
+        let key_b = orchestrator.register_executor(&recorder_b).unwrap();
+        let key_c = orchestrator.register_executor(&recorder_c).unwrap();
         let first = orchestrator
             .submit(
                 plan(),
@@ -1805,9 +1938,6 @@ mod tests {
         orchestrator.cancel(second).unwrap();
         orchestrator.cancel(first).unwrap();
 
-        let mut recorder_a = CleanupRecorder::default();
-        let mut recorder_b = CleanupRecorder::default();
-        let mut recorder_c = CleanupRecorder::default();
         assert!(matches!(
             orchestrator.run_one(key_a, &mut recorder_a).unwrap(),
             DiffusionRunOutcome::Idle
@@ -1861,14 +1991,14 @@ mod tests {
         }
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
-        let session = orchestrator
-            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
-            .unwrap();
         let mut adapter = SelfStopping {
             blocks: 0,
             stopped: false,
         };
+        let key = orchestrator.register_executor(&adapter).unwrap();
+        let session = orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap();
         loop {
             match orchestrator.run_one(key, &mut adapter).unwrap() {
                 DiffusionRunOutcome::SessionCompleted { .. } => break,
@@ -1913,11 +2043,11 @@ mod tests {
         }
 
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut adapter = DirtyCleanup { failures: 0 };
+        let key = orchestrator.register_executor(&adapter).unwrap();
         let session = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut adapter = DirtyCleanup { failures: 0 };
         loop {
             match orchestrator.run_one(key, &mut adapter).unwrap() {
                 DiffusionRunOutcome::SessionCompleted { .. } => break,
@@ -1941,11 +2071,11 @@ mod tests {
     #[test]
     fn closed_sessions_are_reclaimed_only_after_notification_delivery() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = CleanupRecorder::default();
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let session = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut recorder = CleanupRecorder::default();
         loop {
             match orchestrator.run_one(key, &mut recorder).unwrap() {
                 DiffusionRunOutcome::SessionCompleted { .. } => break,
@@ -1971,9 +2101,12 @@ mod tests {
             Err(DiffusionError::UnknownSession(_))
         ));
         // Task index and plan maps must be gone with it (bounded retention).
-        assert_eq!(orchestrator.retained_sessions_for_test(), 0);
+        assert_eq!(orchestrator.retained_sessions(), 0);
 
         // A queued-cancelled session defers reclaim until its owner flushes.
+        // Reclaiming `session` retired its key, so the same adapter instance is
+        // registered again to serve the next request.
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let late = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -1984,15 +2117,18 @@ mod tests {
         orchestrator.run_one(key, &mut recorder).unwrap();
         let after = orchestrator.reclaim_closed_sessions();
         assert_eq!(after.reclaimed, vec![late]);
-        assert_eq!(orchestrator.retained_sessions_for_test(), 0);
+        assert_eq!(orchestrator.retained_sessions(), 0);
     }
 
     #[test]
     fn a_step_never_routes_to_an_unregistered_executor_key() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let foreign = DiffusionOrchestrator::new(SchedulerConfig::default())
-            .unwrap()
-            .register_executor();
+        let mut foreign_orchestrator =
+            DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        let foreign_adapter = Recorder(RefCell::new(Vec::new()));
+        let foreign = foreign_orchestrator
+            .register_executor(&foreign_adapter)
+            .unwrap();
         let mut recorder = Recorder(RefCell::new(Vec::new()));
         assert!(matches!(
             orchestrator.run_one(foreign, &mut recorder),
@@ -2014,7 +2150,8 @@ mod tests {
     #[test]
     fn a_key_may_drive_at_most_one_open_session_at_a_time() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = CleanupRecorder::default();
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let first = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -2022,8 +2159,8 @@ mod tests {
             orchestrator.submit(plan(), CancellationToken::new(), TaskPriority::Normal, key),
             Err(DiffusionError::ExecutorBusy { .. })
         ));
-        // Once the first session is closed AND reclaimed, the key is free.
-        let mut recorder = CleanupRecorder::default();
+        // Once the first session is closed AND reclaimed, the adapter instance
+        // is free again.
         loop {
             match orchestrator.run_one(key, &mut recorder).unwrap() {
                 DiffusionRunOutcome::SessionCompleted { .. } => break,
@@ -2035,7 +2172,10 @@ mod tests {
             orchestrator.submit(plan(), CancellationToken::new(), TaskPriority::Normal, key),
             Err(DiffusionError::ExecutorBusy { .. })
         ));
+        // Reclaim retires the key that served `first`; registering the same
+        // instance again issues a fresh key that admits the next session.
         orchestrator.reclaim_closed_sessions();
+        let key = orchestrator.register_executor(&recorder).unwrap();
         let second = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -2048,11 +2188,11 @@ mod tests {
     #[test]
     fn diffusion_task_ids_are_typed_and_never_leak_raw_scheduler_ids() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let mut recorder = Recorder(RefCell::new(Vec::new()));
+        let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()));
         let outcome = orchestrator.run_one(key, &mut recorder).unwrap();
         let task_id = match outcome {
             DiffusionRunOutcome::StepCompleted { task_id, .. } => task_id,

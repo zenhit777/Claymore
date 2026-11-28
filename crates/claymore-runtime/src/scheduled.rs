@@ -144,10 +144,14 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         Ok(task_id)
     }
 
-    /// Declare one diffusion adapter instance usable with the embedded
-    /// diffusion orchestrator. Issue one key per adapter instance.
-    pub fn register_diffusion_executor(&mut self) -> DiffusionExecutorKey {
-        self.diffusion.register_executor()
+    /// Issue the diffusion executor key bound to this adapter instance, for one
+    /// session. Register the instance again after reclaiming that session to
+    /// serve the next request (M11.4 review P1/P2).
+    pub fn register_diffusion_executor<E: DiffusionExecutor + ?Sized + 'static>(
+        &mut self,
+        adapter: &E,
+    ) -> Result<DiffusionExecutorKey, ScheduledRuntimeError> {
+        Ok(self.diffusion.register_executor(adapter)?)
     }
 
     /// Admit a block-based diffusion plan through the ScheduledRuntime facade.
@@ -171,9 +175,9 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
             .submit(plan, cancellation, priority, executor)?)
     }
 
-    /// Execute at most one ready diffusion step of a session bound to
-    /// `executor`, on the adapter paired with that key.
-    pub fn run_diffusion_one<E: DiffusionExecutor>(
+    /// Execute at most one ready diffusion step of the session owned by
+    /// `executor`, on the adapter instance the key was registered with.
+    pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized + 'static>(
         &mut self,
         executor: DiffusionExecutorKey,
         adapter: &mut E,
@@ -691,11 +695,11 @@ mod tests {
             DiffusionStep::CommitBlock { block: BlockId(0) },
         ])
         .unwrap();
-        let key = runtime.register_diffusion_executor();
+        let mut executor = StepCounter(Cell::new(0));
+        let key = runtime.register_diffusion_executor(&executor).unwrap();
         let id = runtime
             .submit_diffusion(plan, CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
-        let mut executor = StepCounter(Cell::new(0));
         loop {
             match runtime.run_diffusion_one(key, &mut executor).unwrap() {
                 DiffusionRunOutcome::StepCompleted { .. } => {}
@@ -744,7 +748,8 @@ mod tests {
                 [],
             )
             .unwrap();
-        let key = runtime.register_diffusion_executor();
+        let mut nop = Nop;
+        let key = runtime.register_diffusion_executor(&nop).unwrap();
         let _session = runtime
             .submit_diffusion(
                 DiffusionPlan::new(vec![
@@ -766,7 +771,6 @@ mod tests {
         // raw id spaces overlap by construction (each starts at 1); the type
         // separation below is what makes the overlap unexploitable.
 
-        let mut nop = Nop;
         let outcome = runtime.run_diffusion_one(key, &mut nop).unwrap();
         let task_id = match outcome {
             DiffusionRunOutcome::StepCompleted { task_id, .. } => task_id,

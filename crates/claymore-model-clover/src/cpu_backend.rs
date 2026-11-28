@@ -753,13 +753,21 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
             state.values.clear();
             state.tokens = 0;
         }
-        // Release every expert this request made resident. A failed release
-        // must keep the residency identifier so the next attempt can retry it
-        // (M11.4 review P4): dropping the id would strand the allocation with
-        // no way to free it. All failures are collected and reported.
+        // Release every expert this request made resident. The LRU policy frees
+        // evicted allocations by itself, so an id whose allocation is already
+        // gone has nothing left to release: reporting it as a failure would be a
+        // phantom error that strands the session (the orchestrator keeps the
+        // terminal notification pending and can never reclaim it). A release of
+        // a still-existing allocation that fails must keep the identifier so the
+        // next attempt can retry it (M11.4 review P4): dropping the id would
+        // strand the allocation with no way to free it. Failures are collected
+        // and reported.
         let mut errors: Vec<String> = Vec::new();
         let resident = std::mem::take(&mut self.resident);
         for (layer, expert) in resident {
+            if !self.expert_cache.allocation_exists(layer, expert) {
+                continue;
+            }
             let tick = self.next_tick();
             if let Err(error) = self.expert_cache.release(layer, expert, tick) {
                 self.resident.insert((layer, expert));
@@ -770,6 +778,9 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
         }
         let shared = std::mem::take(&mut self.resident_shared);
         for layer in shared {
+            if !self.expert_cache.shared_allocation_exists(layer) {
+                continue;
+            }
             let tick = self.next_tick();
             if let Err(error) = self.expert_cache.release_shared_expert(layer, tick) {
                 self.resident_shared.insert(layer);
@@ -2081,6 +2092,51 @@ mod tests {
             .gdn_conv_history(0)
             .iter()
             .all(|value| *value == 0.0));
+        assert_eq!(backend.cache_metrics().resident_experts, 0);
+    }
+
+    /// P4/P8: under cache pressure the LRU policy evicts experts the request
+    /// already touched. Their allocations are freed by the cache itself, so the
+    /// terminal cleanup must treat them as released — reporting them as release
+    /// failures strands the session, because the orchestrator keeps the terminal
+    /// notification pending and `reclaim_closed_sessions` can never free it.
+    #[test]
+    fn reset_session_after_an_lru_eviction_reports_no_phantom_release_failure() {
+        let config = tiny_clover_config();
+        let root = temp_dir("reset-session-after-eviction");
+        SynthCloverCheckpoint::new(&config).write(&root);
+        // Budget: one routed expert plus the shared expert. Two layers each
+        // routing to several experts cannot all stay resident, so the cache
+        // evicts while the request still tracks the ids it made resident.
+        let mut backend = open_backend(&config, &root, 1);
+        let input = CloverActivation::new(4, 4, vec![Bf16::from_f32(0.25); 16]).unwrap();
+        let valid = [true, true, true, true];
+        for layer in 0..config.num_hidden_layers {
+            let logits = backend.router_logits(layer, &input).unwrap();
+            let routing = route(&config, &logits, 4, &valid, false);
+            backend
+                .forward_moe(layer, &input, &routing, &valid, false)
+                .expect("the MoE stage must complete under LRU pressure");
+        }
+        assert!(
+            backend.cache_metrics().evictions >= 1,
+            "this fixture must actually evict a touched expert: {:?}",
+            backend.cache_metrics()
+        );
+        assert!(
+            !backend.resident.is_empty(),
+            "the request must still track the experts it made resident"
+        );
+        let evictions = backend.cache_metrics().evictions;
+        backend
+            .reset_session()
+            .expect("an already evicted expert is not a cleanup failure");
+        assert_eq!(backend.cache_metrics().evictions, evictions);
+        assert!(
+            backend.resident.is_empty(),
+            "no residency id may be stranded by the cleanup"
+        );
+        assert!(backend.resident_shared.is_empty());
         assert_eq!(backend.cache_metrics().resident_experts, 0);
     }
 

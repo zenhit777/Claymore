@@ -95,7 +95,7 @@ fn run_inner(
     let mut executor = CloverDiffusionExecutor::new(graph, backend, prompt, opts).unwrap();
     let plan = executor.plan().diffusion_plan().clone();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let session = orchestrator
         .submit(
             plan,
@@ -190,7 +190,7 @@ fn p10_blocks_completed_counts_only_effective_commits() {
     assert_eq!(plan.block_count(), 4);
 
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let session = orchestrator
         .submit(
             plan,
@@ -481,7 +481,7 @@ fn run_failure(
         CloverDiffusionExecutor::new(graph, open_backend(config, &root, 8), prompt, opts).unwrap();
     let plan = executor.plan().diffusion_plan().clone();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let session = orchestrator
         .submit(
             plan,
@@ -526,7 +526,7 @@ fn cancellation_during_expert_streaming_is_terminal_and_clears_state() {
     .unwrap();
     let plan = executor.plan().diffusion_plan().clone();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let session = orchestrator
         .submit(
             plan,
@@ -580,7 +580,7 @@ fn a_session_cancelled_before_its_first_step_runs_no_forward() {
     .unwrap();
     let plan = executor.plan().diffusion_plan().clone();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let token = CancellationToken::new();
     token.cancel();
     let session = orchestrator
@@ -611,7 +611,7 @@ fn expert_stream_io_failure_is_terminal_and_clears_state() {
     .unwrap();
     let plan = executor.plan().diffusion_plan().clone();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let session = orchestrator
         .submit(
             plan,
@@ -712,8 +712,8 @@ fn concurrent_sessions_stay_isolated_with_independent_resource_budgets() {
     .unwrap();
     let mut first_runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
     let mut second_runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let first_key = first_runtime.register_executor();
-    let second_key = second_runtime.register_executor();
+    let first_key = first_runtime.register_executor(&first).unwrap();
+    let second_key = second_runtime.register_executor(&second).unwrap();
     first_runtime
         .submit(
             first.plan().diffusion_plan().clone(),

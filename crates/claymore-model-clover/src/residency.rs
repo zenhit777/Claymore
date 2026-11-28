@@ -572,6 +572,25 @@ impl<D: Device> CloverExpertCache<D> {
         Ok(())
     }
 
+    /// Whether the routed expert's allocation still exists in the memory
+    /// manager. The LRU policy frees evicted allocations on its own, so a
+    /// tracked-but-evicted expert has nothing left to release: calling
+    /// [`Self::release`] on it would report a phantom failure.
+    pub fn allocation_exists(&mut self, layer: usize, expert: usize) -> bool {
+        self.prune_evicted();
+        self.manager
+            .allocation(&allocation_id(layer, expert))
+            .is_some()
+    }
+
+    /// Shared-expert counterpart of [`Self::allocation_exists`].
+    pub fn shared_allocation_exists(&mut self, layer: usize) -> bool {
+        self.prune_evicted();
+        self.manager
+            .allocation(&shared_allocation_id(layer))
+            .is_some()
+    }
+
     pub fn synchronize(&mut self) -> Result<(), CloverExpertCacheError> {
         self.manager.synchronize()?;
         self.metrics.wait_count = self.metrics.wait_count.saturating_add(1);

@@ -1,0 +1,41 @@
+   Compiling claymore-scheduler v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-scheduler)
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+    Finished `release` profile [optimized] target(s) in 4.20s
+     Running tests/m11_4_pinned_checkpoint.rs (target/release/build/claymore-model-clover/92e9b936ba234fd7/out/m11_4_pinned_checkpoint-92e9b936ba234fd7)
+
+running 2 tests
+test pinned_checkpoint_preview_and_causal_forward_preserve_state_contracts ... artifact_sha256=not_requested (set CLAYMORE_M11_VERIFY_SHA=1)
+ok
+test pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights ... checkpoint_root=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b index_sha256=6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063 config_sha256=e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5 pinned_index_sha256=6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063 shards=26 sidecars=2 tensors=813 payload_bytes=69322701696 parameters=34661350848
+generation block_size=2 threshold=0 max_new_tokens=3 tokenizer_vocab_size=248077 invalid_token_policy=Some(Mask) layers=40 prompt=[151644, 872, 198, 9707]
+step=PrepareBlock { block: BlockId(0) } generated=0 gdn_committed_layer0=4 kv_cached_layer3=4 experts_resident=31 hits=1145 misses=1185 evictions=1154 blocks_completed=0
+step=Denoise { block: BlockId(0), iteration: 0 } generated=0 gdn_committed_layer0=4 kv_cached_layer3=4 experts_resident=31 hits=1581 misses=1661 evictions=1630 blocks_completed=0
+step=Denoise { block: BlockId(0), iteration: 1 } generated=0 gdn_committed_layer0=4 kv_cached_layer3=4 experts_resident=31 hits=1581 misses=1661 evictions=1630 blocks_completed=0
+step=ValidateBlock { block: BlockId(0) } generated=0 gdn_committed_layer0=4 kv_cached_layer3=4 experts_resident=31 hits=1581 misses=1661 evictions=1630 blocks_completed=0
+step=CommitBlock { block: BlockId(0) } generated=2 gdn_committed_layer0=6 kv_cached_layer3=6 experts_resident=31 hits=2113 misses=2233 evictions=2202 blocks_completed=1
+causal_replay_verified layers=40 prompt_len=4 state_tokens=6 (linear GDN and full-attention KV agree on the causal replay of the first resolved block)
+step=PrepareBlock { block: BlockId(1) } generated=2 gdn_committed_layer0=6 kv_cached_layer3=6 experts_resident=31 hits=2113 misses=2233 evictions=2202 blocks_completed=1
+step=Denoise { block: BlockId(1), iteration: 0 } generated=2 gdn_committed_layer0=6 kv_cached_layer3=6 experts_resident=31 hits=2514 misses=2674 evictions=2643 blocks_completed=1
+step=Denoise { block: BlockId(1), iteration: 1 } generated=2 gdn_committed_layer0=6 kv_cached_layer3=6 experts_resident=31 hits=2514 misses=2674 evictions=2643 blocks_completed=1
+step=ValidateBlock { block: BlockId(1) } generated=2 gdn_committed_layer0=6 kv_cached_layer3=6 experts_resident=31 hits=2514 misses=2674 evictions=2643 blocks_completed=1
+pinned_checkpoint_generated_tokens=[198, 198, 198]
+diffusion_metrics sessions_completed=1 steps_started=10 steps_completed=10 steps_skipped=0 steps_cancelled=0 steps_failed=0 blocks_submitted=2 blocks_completed=2 blocks_pending=0 cleanups_failed=1 prepare_ms=19991 denoise_ms=24912 validate_ms=0 commit_ms=12143
+
+thread 'pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights' (3781511) panicked at crates/claymore-model-clover/tests/m11_4_pinned_checkpoint.rs:366:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 114.15s
+
+error: test failed, to rerun pass `-p claymore-model-clover --test m11_4_pinned_checkpoint`
+CHECKPOINT_EXIT=101

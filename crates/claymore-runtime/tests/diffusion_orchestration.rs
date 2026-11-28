@@ -38,13 +38,14 @@ impl DiffusionExecutor for RecordingExecutor {
     }
 }
 
-fn registered(
+fn registered<E: DiffusionExecutor + ?Sized + 'static>(
     orchestrator: &mut DiffusionOrchestrator,
+    adapter: &E,
     plan: DiffusionPlan,
     token: CancellationToken,
     priority: TaskPriority,
 ) -> (DiffusionExecutorKey, DiffusionSessionId) {
-    let key = orchestrator.register_executor();
+    let key = orchestrator.register_executor(adapter).unwrap();
     let id = orchestrator.submit(plan, token, priority, key).unwrap();
     (key, id)
 }
@@ -55,13 +56,14 @@ type DiffusionSessionId = claymore_runtime::DiffusionSessionId;
 fn synthetic_multiblock_session_reports_progress_and_phase_metrics() {
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
     let expected_steps = plan(3, 2).steps().to_vec();
+    let mut executor = RecordingExecutor::default();
     let (key, id) = registered(
         &mut orchestrator,
+        &executor,
         plan(3, 2),
         CancellationToken::new(),
         TaskPriority::Normal,
     );
-    let mut executor = RecordingExecutor::default();
 
     let initial = orchestrator.metrics();
     assert_eq!(initial.blocks_submitted, 3);
@@ -120,21 +122,25 @@ fn synthetic_failure_isolated_and_reported_without_gpu() {
     }
 
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let mut failing = FailOnFirst;
     let (key_failed, failed) = registered(
         &mut orchestrator,
+        &failing,
         plan(2, 1),
         CancellationToken::new(),
         TaskPriority::High,
     );
+    let mut executor = RecordingExecutor::default();
     let (key_independent, independent) = registered(
         &mut orchestrator,
+        &executor,
         plan(1, 1),
         CancellationToken::new(),
         TaskPriority::Low,
     );
 
     assert!(matches!(
-        orchestrator.run_one(key_failed, &mut FailOnFirst).unwrap(),
+        orchestrator.run_one(key_failed, &mut failing).unwrap(),
         DiffusionRunOutcome::StepFailed { .. }
     ));
     assert_eq!(
@@ -147,7 +153,6 @@ fn synthetic_failure_isolated_and_reported_without_gpu() {
     assert_eq!(orchestrator.metrics().steps_cancelled, 7);
     assert_eq!(orchestrator.metrics().blocks_pending, 1);
 
-    let mut executor = RecordingExecutor::default();
     loop {
         match orchestrator
             .run_one(key_independent, &mut executor)
@@ -169,8 +174,10 @@ fn synthetic_failure_isolated_and_reported_without_gpu() {
 fn synthetic_cancellation_is_observed_at_a_safe_boundary() {
     let token = CancellationToken::new();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let mut canceller = CancelAfterOne(token.clone());
     let (key, id) = registered(
         &mut orchestrator,
+        &canceller,
         plan(2, 1),
         token.clone(),
         TaskPriority::Normal,
@@ -185,9 +192,7 @@ fn synthetic_cancellation_is_observed_at_a_safe_boundary() {
     }
 
     assert!(matches!(
-        orchestrator
-            .run_one(key, &mut CancelAfterOne(token))
-            .unwrap(),
+        orchestrator.run_one(key, &mut canceller).unwrap(),
         DiffusionRunOutcome::SessionCancelled { .. }
     ));
     let metrics = orchestrator.metrics();
@@ -206,7 +211,14 @@ fn pre_cancelled_plan_is_visible_but_never_scheduled() {
     let token = CancellationToken::new();
     token.cancel();
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let (key, id) = registered(&mut orchestrator, plan(2, 1), token, TaskPriority::Normal);
+    let mut executor = RecordingExecutor::default();
+    let (key, id) = registered(
+        &mut orchestrator,
+        &executor,
+        plan(2, 1),
+        token,
+        TaskPriority::Normal,
+    );
 
     assert_eq!(
         orchestrator.session(id).unwrap().state,
@@ -216,9 +228,7 @@ fn pre_cancelled_plan_is_visible_but_never_scheduled() {
     assert_eq!(orchestrator.metrics().blocks_pending, 0);
     assert_eq!(orchestrator.metrics().steps_started, 0);
     assert!(matches!(
-        orchestrator
-            .run_one(key, &mut RecordingExecutor::default())
-            .unwrap(),
+        orchestrator.run_one(key, &mut executor).unwrap(),
         DiffusionRunOutcome::Idle
     ));
 }
@@ -226,8 +236,10 @@ fn pre_cancelled_plan_is_visible_but_never_scheduled() {
 #[test]
 fn retry_uses_a_new_session_instead_of_resuming_terminal_state() {
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    let mut flush = RecordingExecutor::default();
     let (key_cancelled, cancelled) = registered(
         &mut orchestrator,
+        &flush,
         plan(1, 1),
         CancellationToken::new(),
         TaskPriority::Normal,
@@ -240,14 +252,15 @@ fn retry_uses_a_new_session_instead_of_resuming_terminal_state() {
 
     // M9 does not resume a terminal session. A caller may submit a fresh plan,
     // on the adapter instance that will serve it.
+    let mut executor = RecordingExecutor::default();
     let (key_retry, retry) = registered(
         &mut orchestrator,
+        &executor,
         plan(1, 1),
         CancellationToken::new(),
         TaskPriority::Normal,
     );
     assert_ne!(cancelled, retry);
-    let mut executor = RecordingExecutor::default();
     loop {
         match orchestrator.run_one(key_retry, &mut executor).unwrap() {
             DiffusionRunOutcome::SessionCompleted { session_id, .. } if session_id == retry => {
@@ -267,7 +280,6 @@ fn retry_uses_a_new_session_instead_of_resuming_terminal_state() {
     );
     // Bounded retention: after the cancelled session's owner flushes its
     // deferred notification, both closed sessions are reclaimable.
-    let mut flush = RecordingExecutor::default();
     orchestrator.run_one(key_cancelled, &mut flush).unwrap();
     let report = orchestrator.reclaim_closed_sessions();
     assert_eq!(report.reclaimed.len(), 2);

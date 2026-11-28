@@ -173,6 +173,17 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
     config.validate_pinned().unwrap();
     let inventory = CloverCheckpointInventory::inspect_pinned(&root, &config)
         .expect("pinned inventory inspection failed");
+    let identity = {
+        let identity = inventory.identity();
+        (
+            identity.index_sha256.clone(),
+            identity.shard_count,
+            identity.sidecar_count,
+            identity.tensor_count,
+            identity.payload_bytes,
+            identity.parameter_count,
+        )
+    };
     inventory.validate_pinned_tensor_schema().unwrap();
 
     let expert_bytes = (3 * config.moe_intermediate_size * config.hidden_size) as u64 * 2;
@@ -205,6 +216,38 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
     generation.eos_token_ids = Some(Vec::new());
 
     let prompt = vec![151_644, 872, 198, 9_707];
+    let first_linear = config
+        .layer_types
+        .iter()
+        .position(|kind| matches!(kind, claymore_model_clover::LayerType::LinearAttention))
+        .expect("pinned config must expose a linear-attention layer");
+    let first_full = config
+        .layer_types
+        .iter()
+        .position(|kind| matches!(kind, claymore_model_clover::LayerType::FullAttention))
+        .expect("pinned config must expose a full-attention layer");
+    eprintln!(
+        "checkpoint_root={} index_sha256={} config_sha256={} pinned_index_sha256={} shards={} sidecars={} tensors={} payload_bytes={} parameters={}",
+        root.display(),
+        identity.0,
+        CONFIG_SHA256,
+        INDEX_SHA256,
+        identity.1,
+        identity.2,
+        identity.3,
+        identity.4,
+        identity.5
+    );
+    eprintln!(
+        "generation block_size={} threshold={} max_new_tokens={} tokenizer_vocab_size={} invalid_token_policy={:?} layers={} prompt={:?}",
+        generation.block_size,
+        generation.threshold,
+        generation.max_new_tokens,
+        tokenizer_vocab_size,
+        generation.invalid_token_policy,
+        config.layer_types.len(),
+        prompt
+    );
     let mut executor = CloverDiffusionExecutor::new(
         CloverGraph::new(config.clone()).unwrap(),
         backend,
@@ -216,7 +259,7 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
     assert_eq!(plan.block_count(), 2);
 
     let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-    let executor_key = orchestrator.register_executor();
+    let executor_key = orchestrator.register_executor(&executor).unwrap();
     let session = orchestrator
         .submit(
             plan,
@@ -229,7 +272,19 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
 
     loop {
         match orchestrator.run_one(executor_key, &mut executor).unwrap() {
-            DiffusionRunOutcome::StepCompleted { .. } => {
+            DiffusionRunOutcome::StepCompleted { step, .. } => {
+                let cache = executor.backend().cache_metrics();
+                eprintln!(
+                    "step={step:?} generated={} gdn_committed_layer{first_linear}={} kv_cached_layer{first_full}={} experts_resident={} hits={} misses={} evictions={} blocks_completed={}",
+                    executor.generated_tokens().len(),
+                    executor.backend().gdn_committed_tokens(first_linear),
+                    executor.backend().cached_kv_tokens(first_full),
+                    cache.resident_experts,
+                    cache.cache_hits,
+                    cache.cache_misses,
+                    cache.evictions,
+                    orchestrator.metrics().blocks_completed
+                );
                 if !observed_causal_replay && executor.generated_tokens().len() >= 2 {
                     for (layer, kind) in config.layer_types.iter().enumerate() {
                         match kind {
@@ -247,6 +302,12 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
                             }
                         }
                     }
+                    eprintln!(
+                        "causal_replay_verified layers={} prompt_len={} state_tokens={} (linear GDN and full-attention KV agree on the causal replay of the first resolved block)",
+                        config.layer_types.len(),
+                        prompt.len(),
+                        prompt.len() + 2
+                    );
                     observed_causal_replay = true;
                 }
             }
@@ -272,4 +333,54 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
     let output = executor.output();
     assert_eq!(output.prompt_tokens, prompt);
     assert_eq!(output.sequence().len(), output.prompt_tokens.len() + 3);
+
+    // Terminal accounting on real weights: blocks only count effective
+    // commits, the owning adapter's cleanup succeeded, and nothing is retained.
+    let metrics = orchestrator.metrics();
+    eprintln!(
+        "diffusion_metrics sessions_completed={} steps_started={} steps_completed={} steps_skipped={} steps_cancelled={} steps_failed={} blocks_submitted={} blocks_completed={} blocks_pending={} cleanups_failed={} prepare_ms={} denoise_ms={} validate_ms={} commit_ms={}",
+        metrics.sessions_completed,
+        metrics.steps_started,
+        metrics.steps_completed,
+        metrics.steps_skipped,
+        metrics.steps_cancelled,
+        metrics.steps_failed,
+        metrics.blocks_submitted,
+        metrics.blocks_completed,
+        metrics.blocks_pending,
+        metrics.cleanups_failed,
+        metrics.prepare_duration_ns / 1_000_000,
+        metrics.denoise_duration_ns / 1_000_000,
+        metrics.validate_duration_ns / 1_000_000,
+        metrics.commit_duration_ns / 1_000_000
+    );
+    assert_eq!(metrics.sessions_completed, 1);
+    assert_eq!(metrics.steps_failed, 0);
+    assert_eq!(metrics.steps_cancelled, 0);
+    assert_eq!(metrics.blocks_submitted, 2);
+    assert!(
+        metrics.blocks_completed >= 1 && metrics.blocks_completed <= metrics.blocks_submitted,
+        "only executed commits may be counted: {metrics:?}"
+    );
+    assert_eq!(metrics.blocks_pending, 0);
+    assert_eq!(metrics.cleanups_failed, 0);
+
+    let retained_before = orchestrator.retained_sessions();
+    let tasks_before = orchestrator.retained_tasks();
+    eprintln!(
+        "session_snapshot error={:?} retained_sessions={retained_before} retained_tasks={tasks_before}",
+        orchestrator.session(session).unwrap().error
+    );
+    let reclaim = orchestrator.reclaim_closed_sessions();
+    eprintln!(
+        "retention before_reclaimed: sessions={retained_before} tasks={tasks_before} | reclaimed={:?} deferred={:?} | after: sessions={} tasks={}",
+        reclaim.reclaimed,
+        reclaim.deferred_terminal_notification,
+        orchestrator.retained_sessions(),
+        orchestrator.retained_tasks()
+    );
+    assert_eq!(reclaim.reclaimed, vec![session]);
+    assert!(reclaim.deferred_terminal_notification.is_empty());
+    assert_eq!(orchestrator.retained_sessions(), 0);
+    assert_eq!(orchestrator.retained_tasks(), 0);
 }

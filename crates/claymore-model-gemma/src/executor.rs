@@ -666,7 +666,7 @@ mod tests {
         ])
         .unwrap();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let executor_key = orchestrator.register_executor();
+        let executor_key = orchestrator.register_executor(&executor).unwrap();
         let session = orchestrator
             .submit(
                 plan,

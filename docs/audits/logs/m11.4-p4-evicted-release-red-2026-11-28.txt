@@ -1,0 +1,21 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/claymore-model-clover/dae2c277780b3d36/out/claymore_model_clover-dae2c277780b3d36)
+
+running 1 test
+test cpu_backend::tests::reset_session_after_an_lru_eviction_reports_no_phantom_release_failure ... FAILED
+
+failures:
+
+---- cpu_backend::tests::reset_session_after_an_lru_eviction_reports_no_phantom_release_failure stdout ----
+
+thread 'cpu_backend::tests::reset_session_after_an_lru_eviction_reports_no_phantom_release_failure' (3783456) panicked at crates/claymore-model-clover/src/cpu_backend.rs:2122:14:
+an already evicted expert is not a cleanup failure: "expert release layer=0 expert=2: shared memory manager failed: allocation clover.layer.0.expert.2 does not exist; expert release layer=0 expert=3: shared memory manager failed: allocation clover.layer.0.expert.3 does not exist; expert release layer=1 expert=0: shared memory manager failed: allocation clover.layer.1.expert.0 does not exist; expert release layer=1 expert=1: shared memory manager failed: allocation clover.layer.1.expert.1 does not exist; shared expert release layer=0: shared memory manager failed: allocation clover.layer.0.shared_expert does not exist"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cpu_backend::tests::reset_session_after_an_lru_eviction_reports_no_phantom_release_failure
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p claymore-model-clover --lib`

@@ -1,0 +1,8 @@
+=== CLIPPY ===
+      1 warning: `claymore-cli` (manifest) generated 1 warning
+      1 warning: `claymore-core` (manifest) generated 1 warning
+      1 warning: `claymore-cuda` (manifest) generated 1 warning
+      1 warning: unused dependency `claymore-core`
+      1 warning: unused dependency `claymore-cuda`
+      1 warning: unused dependency `thiserror`
+CLIPPY_EXIT=0

@@ -654,7 +654,7 @@ mod tests {
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], options(3)).unwrap();
         let plan = executor.plan().diffusion_plan().clone();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let key = orchestrator.register_executor(&executor).unwrap();
         let id = orchestrator
             .submit(plan, CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -705,7 +705,7 @@ mod tests {
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], opts).unwrap();
         let plan = executor.plan().diffusion_plan().clone();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
+        let key = orchestrator.register_executor(&executor).unwrap();
         orchestrator
             .submit(plan, CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
@@ -754,8 +754,8 @@ mod tests {
         .unwrap();
         let mut first_runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut second_runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let first_key = first_runtime.register_executor();
-        let second_key = second_runtime.register_executor();
+        let first_key = first_runtime.register_executor(&first).unwrap();
+        let second_key = second_runtime.register_executor(&second).unwrap();
         let first_id = first_runtime
             .submit(
                 first.plan().diffusion_plan().clone(),
@@ -834,7 +834,7 @@ mod tests {
         let token = CancellationToken::new();
         token.cancel();
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = runtime.register_executor();
+        let key = runtime.register_executor(&executor).unwrap();
         let id = runtime
             .submit(
                 executor.plan().diffusion_plan().clone(),
@@ -868,7 +868,7 @@ mod tests {
         let mut executor =
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], options(2)).unwrap();
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = runtime.register_executor();
+        let key = runtime.register_executor(&executor).unwrap();
         let id = runtime
             .submit(
                 executor.plan().diffusion_plan().clone(),
@@ -908,7 +908,7 @@ mod tests {
         )
         .unwrap();
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = runtime.register_executor();
+        let key = runtime.register_executor(&executor).unwrap();
         let id = runtime
             .submit(
                 executor.plan().diffusion_plan().clone(),
@@ -945,7 +945,7 @@ mod tests {
         let mut executor =
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], options(2)).unwrap();
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = runtime.register_executor();
+        let key = runtime.register_executor(&executor).unwrap();
         let id = runtime
             .submit(
                 executor.plan().diffusion_plan().clone(),
@@ -994,7 +994,7 @@ mod tests {
         let mut mask_executor =
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], mask_options).unwrap();
         let mut mask_runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mask_key = mask_runtime.register_executor();
+        let mask_key = mask_runtime.register_executor(&mask_executor).unwrap();
         let mask_id = mask_runtime
             .submit(
                 mask_executor.plan().diffusion_plan().clone(),
@@ -1027,7 +1027,7 @@ mod tests {
         let mut reject_executor =
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], options(2)).unwrap();
         let mut reject_runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let reject_key = reject_runtime.register_executor();
+        let reject_key = reject_runtime.register_executor(&reject_executor).unwrap();
         let reject_id = reject_runtime
             .submit(
                 reject_executor.plan().diffusion_plan().clone(),
@@ -1072,7 +1072,7 @@ mod tests {
         let plan = executor.plan().diffusion_plan().clone();
 
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let first_key = runtime.register_executor();
+        let first_key = runtime.register_executor(&executor).unwrap();
         runtime
             .submit(
                 plan.clone(),
@@ -1093,7 +1093,7 @@ mod tests {
         assert_eq!(executor.backend().reset_count, 1);
 
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let second_key = runtime.register_executor();
+        let second_key = runtime.register_executor(&executor).unwrap();
         let second = runtime
             .submit(
                 plan,
@@ -1142,7 +1142,7 @@ mod tests {
         let mut executor =
             CloverDiffusionExecutor::new(tiny_graph(), backend, vec![3], options(3)).unwrap();
         let mut runtime = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = runtime.register_executor();
+        let key = runtime.register_executor(&executor).unwrap();
         let id = runtime
             .submit(
                 executor.plan().diffusion_plan().clone(),
@@ -1175,7 +1175,6 @@ mod tests {
     #[test]
     fn a_backend_cleanup_failure_reaches_the_session_and_keeps_the_adapter_closed() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let key = orchestrator.register_executor();
         let mut executor = CloverDiffusionExecutor::new(
             tiny_graph(),
             SyntheticBackend {
@@ -1188,6 +1187,7 @@ mod tests {
             options(2),
         )
         .unwrap();
+        let key = orchestrator.register_executor(&executor).unwrap();
         let id = orchestrator
             .submit(
                 executor.plan().diffusion_plan().clone(),
