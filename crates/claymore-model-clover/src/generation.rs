@@ -189,13 +189,10 @@ impl CloverGenerationOptions {
                 return Err(CloverGenerationError::InvalidTokenId(token));
             }
         }
-        let pad = self
-            .pad_token_id
-            .or(config.pad_token_id)
-            .or_else(|| terminal.first().copied())
-            .unwrap_or(0);
-        if pad as usize >= self.tokenizer_vocab_size {
-            return Err(CloverGenerationError::InvalidTokenId(pad));
+        if let Some(pad) = self.pad_token_id {
+            if pad as usize >= self.tokenizer_vocab_size {
+                return Err(CloverGenerationError::InvalidTokenId(pad));
+            }
         }
         Ok(())
     }
@@ -214,15 +211,10 @@ impl CloverGenerationOptions {
         Ok(ids)
     }
 
-    pub fn resolved_pad_token_id(&self, config: &CloverConfig) -> u32 {
+    /// Return only a PAD token explicitly supplied by the generation request.
+    /// Missing PAD is meaningful: no padding ramp and no fabricated output ID.
+    pub fn resolved_pad_token_id(&self) -> Option<u32> {
         self.pad_token_id
-            .or(config.pad_token_id)
-            .or_else(|| {
-                self.resolved_terminal_ids(config)
-                    .ok()
-                    .and_then(|ids| ids.first().copied())
-            })
-            .unwrap_or(0)
     }
 }
 
