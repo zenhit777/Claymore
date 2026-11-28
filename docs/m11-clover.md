@@ -110,7 +110,7 @@ La PR #55 implémente l'issue #50 sans créer de runtime, scheduler ou gestionna
 
 Les tests CPU/fakes couvrent les égalités, la projection BF16, le routage par batch, les lignes invalides, NaN, le calcul expert partagé, les plages de chunks, le chargement, l'annulation après transfert partiel, le rollback sur erreur de lecture, la pression mémoire, le refus d'éviction d'un expert en vol et l'ordre déterministe de préchargement.
 
-**État de validation (rafraîchi le 2026-11-28) :** verdict architecte : #55 approuvée avec amendement bloquant B1 et non bloquants N1–N6. B1 unifie SiLU/sigmoid via les scalaires canoniques de `claymore-tensor`; N1 ajoute les vérifications byte-exact du streaming routé/partagé, cache hit/miss et double release. Correctifs publiés : `0601184`, `d90019b`, `14c6a19`, `830f5c4`, `5e67feb`. La validation CI du nouveau HEAD reste requise avant fusion. Aucun test GPU, kernel CUDA ou benchmark n'est requis pour #50.
+**État de validation (rafraîchi le 2026-11-28) :** verdict architecte : #55 approuvée avec amendement bloquant B1 et non bloquants N1–N6. B1 unifie SiLU/sigmoid via les scalaires canoniques réexportés par `claymore-tensor`; N1 ajoute les vérifications byte-exact du streaming routé/partagé, cache hit/miss et double release. Correctifs publiés, HEAD de code `17d7d261075277f96ee6064ac26e0c5c06850bbf`. CI stable + MSRV Rust 1.86 : 4/4 jobs `success` (runs #46197383998 et #46197390929). La revue Tech-Lead est prête pour une confirmation architecturale finale ; aucune fusion n'est exécutée ici. Aucun test GPU, kernel CUDA ou benchmark n'est requis pour #50.
 
 ## Contraintes d'intégration
 
