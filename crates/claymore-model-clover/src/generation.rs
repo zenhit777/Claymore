@@ -627,6 +627,30 @@ mod tests {
     }
 
     #[test]
+    fn pad_is_optional_and_only_request_sourced() {
+        let config = tiny_config();
+        let omitted = CloverGenerationOptions::greedy(4, 8);
+        assert_eq!(omitted.resolved_pad_token_id(), None);
+        assert!(omitted.validate(&config).is_ok());
+
+        let explicit = CloverGenerationOptions {
+            pad_token_id: Some(5),
+            ..CloverGenerationOptions::greedy(4, 8)
+        };
+        assert_eq!(explicit.resolved_pad_token_id(), Some(5));
+        assert!(explicit.validate(&config).is_ok());
+
+        let invalid = CloverGenerationOptions {
+            pad_token_id: Some(8),
+            ..CloverGenerationOptions::greedy(4, 8)
+        };
+        assert!(matches!(
+            invalid.validate(&config),
+            Err(CloverGenerationError::InvalidTokenId(8))
+        ));
+    }
+
+    #[test]
     fn penalty_state_counts_only_committed_response_tokens() {
         let options = CloverGenerationOptions {
             penalties: CloverPenaltyConfig {
