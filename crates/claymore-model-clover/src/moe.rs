@@ -9,6 +9,7 @@ use std::ops::Range;
 use thiserror::Error;
 
 use crate::CloverConfig;
+use claymore_tensor::activations::{sigmoid_scalar, silu_scalar};
 use claymore_tensor::Bf16;
 
 #[derive(Debug, Error, Clone, PartialEq)]
@@ -511,7 +512,7 @@ pub fn execute_moe_cpu(
                     &weights.gate_up_proj[gate_start..gate_start + hidden_size],
                 );
                 let up = dot_bf16(x, &weights.gate_up_proj[up_start..up_start + hidden_size]);
-                *hidden_value = Bf16::from_f32(silu(gate.to_f32()) * up.to_f32());
+                *hidden_value = Bf16::from_f32(silu_scalar(gate.to_f32()) * up.to_f32());
             }
             for output_row in 0..hidden_size {
                 let start = output_row * intermediate;
@@ -537,7 +538,7 @@ pub fn execute_moe_cpu(
                 let start = row * hidden_size;
                 let gate = dot_bf16(x, &shared.gate_proj[start..start + hidden_size]);
                 let up = dot_bf16(x, &shared.up_proj[start..start + hidden_size]);
-                *hidden_value = Bf16::from_f32(silu(gate.to_f32()) * up.to_f32());
+                *hidden_value = Bf16::from_f32(silu_scalar(gate.to_f32()) * up.to_f32());
             }
             let mut shared_output = vec![Bf16::from_bits(0); hidden_size];
             for (row, output_value) in shared_output.iter_mut().enumerate() {
@@ -547,7 +548,7 @@ pub fn execute_moe_cpu(
                     &shared.down_proj[start..start + shared.intermediate_size],
                 );
             }
-            let gate = Bf16::from_f32(sigmoid(dot_bf16(x, &shared.shared_gate).to_f32()));
+            let gate = Bf16::from_f32(sigmoid_scalar(dot_bf16(x, &shared.shared_gate).to_f32()));
             for column in 0..hidden_size {
                 let gated = Bf16::from_f32(shared_output[column].to_f32() * gate.to_f32());
                 result[token * hidden_size + column] =
@@ -569,14 +570,6 @@ fn dot_bf16_f32(input: &[Bf16], weights: &[Bf16]) -> f32 {
         .fold(0.0f32, |sum, (left, right)| {
             sum + left.to_f32() * right.to_f32()
         })
-}
-
-fn silu(value: f32) -> f32 {
-    value / (1.0 + (-value).exp())
-}
-
-fn sigmoid(value: f32) -> f32 {
-    1.0 / (1.0 + (-value).exp())
 }
 
 #[cfg(test)]
