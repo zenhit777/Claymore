@@ -624,7 +624,8 @@ mod tests {
 
     #[test]
     fn pad_is_optional_and_only_request_sourced() {
-        let config = tiny_config();
+        let mut config = tiny_config();
+        config.pad_token_id = Some(6);
         let omitted = CloverGenerationOptions {
             block_size: 2,
             invalid_token_policy: Some(CloverInvalidTokenPolicy::Reject),
