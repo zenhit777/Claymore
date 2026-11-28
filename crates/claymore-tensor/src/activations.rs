@@ -126,7 +126,11 @@ mod tests {
 
         for (value, expected_silu, expected_sigmoid) in cases {
             assert_eq!(silu_scalar(value).to_bits(), expected_silu, "SiLU({value})");
-            assert_eq!(sigmoid_scalar(value).to_bits(), expected_sigmoid, "sigmoid({value})");
+            assert_eq!(
+                sigmoid_scalar(value).to_bits(),
+                expected_sigmoid,
+                "sigmoid({value})"
+            );
         }
         assert!(silu_scalar(f32::NAN).is_nan());
         assert!(sigmoid_scalar(f32::NAN).is_nan());
