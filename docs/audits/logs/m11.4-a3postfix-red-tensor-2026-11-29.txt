@@ -1,0 +1,22 @@
+2026-11-29T00:47:47+01:00
+### RED: cargo test -p claymore-tensor --lib --locked -- ops::tests::stable_descending_order (helper absent)
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on shared package cache
+   Compiling claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+error[E0425]: cannot find function `stable_descending_order` in this scope
+   --> crates/claymore-tensor/src/ops.rs:432:20
+    |
+432 |         assert_eq!(stable_descending_order(&scores), vec![4, 0, 1, 2, 3]);
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `stable_descending_order` in this scope
+   --> crates/claymore-tensor/src/ops.rs:448:20
+    |
+448 |         assert_eq!(stable_descending_order(&scores), vec![1, 3, 0, 4, 2, 5]);
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `claymore-tensor` (lib test) due to 2 previous errors
+EXIT_CODE=101

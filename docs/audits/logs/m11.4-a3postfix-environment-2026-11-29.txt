@@ -1,0 +1,27 @@
+2026-11-29T00:51:54+01:00
+== uname
+Linux Morpheus 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux
+== cpu
+model name	: AMD Ryzen 9 7950X3D 16-Core Processor
+16
+== toolchain
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+rustc 1.86.0 (05f9846f8 2025-03-31)
+== checkpoint identity
+40
+6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/model.safetensors.index.json
+e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/config.json
+2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/modeling_clover_moe.py
+56768a0b23c4c7c26dc3b6f075741761ffada7d5fc2ff745c6aea5e3cc88011c  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/sampling_clover_moe.py
+== fixture identity
+a74609abb65199f099ab15b3c33afbdb9d62675e7c21616a45499febf32d2144  docs/audits/fixtures/m114-upstream-reference.json
+dc885ea2a44a9c49df402072a21d36069c4b4e7e31fe27a22994ce677a2d7319  docs/audits/fixtures/clover-config.json
+== cuda deps of A3 test binaries (expect 0)
+target/release/build/claymore-model-clover/92e9b936ba234fd7/out/m11_4_pinned_checkpoint-92e9b936ba234fd7: 0 cuda/nvidia libs, 5 libs total
+target/release/build/claymore-model-clover/0b8e3a9939b07ace/out/m11_4_upstream_differential-0b8e3a9939b07ace: 0 cuda/nvidia libs, 5 libs total
+== nvidia-smi (read-only, not used)
+memory.used [MiB], memory.total [MiB], utilization.gpu [%]
+29763 MiB, 32607 MiB, 77 %
+pid, used_gpu_memory [MiB]
+3283176, [N/A]
