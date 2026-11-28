@@ -111,55 +111,25 @@ mod tests {
 
     #[test]
     fn scalar_activation_contract_is_bit_exact_at_extremes() {
-        let values = [
-            -100.0f32,
-            -90.0,
-            -1.0,
-            -0.0,
-            0.0,
-            1.0,
-            90.0,
-            100.0,
-            f32::NEG_INFINITY,
-            f32::INFINITY,
-            f32::NAN,
+        let cases = [
+            (-100.0f32, 0x8000_0a8c, 0x0000_001b),
+            (-90.0f32, 0x81c8_c184, 0x0008_ec28),
+            (-1.0f32, 0xbe89_b2b1, 0x3e89_b2b1),
+            (-0.0f32, 0x8000_0000, 0x3f00_0000),
+            (0.0f32, 0x0000_0000, 0x3f00_0000),
+            (1.0f32, 0x3f3b_26a8, 0x3f3b_26a8),
+            (90.0f32, 0x42b4_0000, 0x3f80_0000),
+            (100.0f32, 0x42c8_0000, 0x3f80_0000),
+            (f32::NEG_INFINITY, 0x8000_0000, 0x0000_0000),
+            (f32::INFINITY, 0x7f80_0000, 0x3f80_0000),
         ];
 
-        for value in values {
-            let actual_silu = silu_scalar(value);
-            if value.is_nan() {
-                assert!(actual_silu.is_nan());
-            } else {
-                let expected_silu = if value == f32::NEG_INFINITY {
-                    -0.0
-                } else if value == f32::INFINITY {
-                    f32::INFINITY
-                } else if value >= 0.0 {
-                    value * (1.0 / (1.0 + (-value).exp()))
-                } else {
-                    let exponential = value.exp();
-                    value * (exponential / (1.0 + exponential))
-                };
-                assert_eq!(actual_silu.to_bits(), expected_silu.to_bits());
-            }
-
-            let actual_sigmoid = sigmoid_scalar(value);
-            if value.is_nan() {
-                assert!(actual_sigmoid.is_nan());
-            } else {
-                let expected_sigmoid = if value == f32::NEG_INFINITY {
-                    0.0
-                } else if value == f32::INFINITY {
-                    1.0
-                } else if value >= 0.0 {
-                    1.0 / (1.0 + (-value).exp())
-                } else {
-                    let exponential = value.exp();
-                    exponential / (1.0 + exponential)
-                };
-                assert_eq!(actual_sigmoid.to_bits(), expected_sigmoid.to_bits());
-            }
+        for (value, expected_silu, expected_sigmoid) in cases {
+            assert_eq!(silu_scalar(value).to_bits(), expected_silu, "SiLU({value})");
+            assert_eq!(sigmoid_scalar(value).to_bits(), expected_sigmoid, "sigmoid({value})");
         }
+        assert!(silu_scalar(f32::NAN).is_nan());
+        assert!(sigmoid_scalar(f32::NAN).is_nan());
     }
 
     #[test]
