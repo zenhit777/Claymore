@@ -759,7 +759,10 @@ mod tests {
         let mut second = vec![0.0; 8];
         state.apply(&mut second, &[7], 7, &options, &[2]).unwrap();
         assert_eq!(second[2], 1.5);
-        assert_eq!(second[3], 0.0, "an omitted PAD must not receive a length ramp");
+        assert_eq!(
+            second[3], 0.0,
+            "an omitted PAD must not receive a length ramp"
+        );
     }
 
     /// Upstream builds the length-ramp target as `eos + [pad]`
