@@ -607,16 +607,12 @@ mod tests {
 
     #[test]
     fn eos_and_stop_ids_are_unioned_without_collapsing_config_metadata() {
-        let config = tiny_config();
         let options = CloverGenerationOptions {
             eos_token_ids: Some(vec![2, 3]),
             stop_token_ids: vec![3, 4],
             ..CloverGenerationOptions::greedy(4, 8)
         };
-        assert_eq!(
-            options.resolved_terminal_ids().unwrap(),
-            vec![2, 3, 4]
-        );
+        assert_eq!(options.resolved_terminal_ids().unwrap(), vec![2, 3, 4]);
         let omitted = CloverGenerationOptions::greedy(4, 7);
         assert!(omitted.resolved_terminal_ids().unwrap().is_empty());
         let explicit = CloverGenerationOptions {
