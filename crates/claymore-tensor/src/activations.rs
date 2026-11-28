@@ -27,7 +27,7 @@ pub fn silu(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
 /// [`silu`], the Clover GDN convolutions and the GDN RMSNorm gate); call sites
 /// must not inline their own variants.
 #[inline]
-pub(crate) fn silu_scalar(value: f32) -> f32 {
+pub fn silu_scalar(value: f32) -> f32 {
     if value.is_nan() || value == f32::INFINITY {
         return value;
     }
@@ -56,7 +56,7 @@ pub fn sigmoid(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
 }
 
 #[inline]
-pub(crate) fn sigmoid_scalar(value: f32) -> f32 {
+pub fn sigmoid_scalar(value: f32) -> f32 {
     if value.is_nan() {
         return value;
     }
@@ -107,6 +107,59 @@ mod tests {
 
     fn read_f32(device: &CpuDevice, tensor: &Tensor) -> Vec<f32> {
         read_numeric(device, tensor).unwrap().to_f32()
+    }
+
+    #[test]
+    fn scalar_activation_contract_is_bit_exact_at_extremes() {
+        let values = [
+            -100.0f32,
+            -90.0,
+            -1.0,
+            -0.0,
+            0.0,
+            1.0,
+            90.0,
+            100.0,
+            f32::NEG_INFINITY,
+            f32::INFINITY,
+            f32::NAN,
+        ];
+
+        for value in values {
+            let actual_silu = silu_scalar(value);
+            if value.is_nan() {
+                assert!(actual_silu.is_nan());
+            } else {
+                let expected_silu = if value == f32::NEG_INFINITY {
+                    -0.0
+                } else if value == f32::INFINITY {
+                    f32::INFINITY
+                } else if value >= 0.0 {
+                    value * (1.0 / (1.0 + (-value).exp()))
+                } else {
+                    let exponential = value.exp();
+                    value * (exponential / (1.0 + exponential))
+                };
+                assert_eq!(actual_silu.to_bits(), expected_silu.to_bits());
+            }
+
+            let actual_sigmoid = sigmoid_scalar(value);
+            if value.is_nan() {
+                assert!(actual_sigmoid.is_nan());
+            } else {
+                let expected_sigmoid = if value == f32::NEG_INFINITY {
+                    0.0
+                } else if value == f32::INFINITY {
+                    1.0
+                } else if value >= 0.0 {
+                    1.0 / (1.0 + (-value).exp())
+                } else {
+                    let exponential = value.exp();
+                    exponential / (1.0 + exponential)
+                };
+                assert_eq!(actual_sigmoid.to_bits(), expected_sigmoid.to_bits());
+            }
+        }
     }
 
     #[test]
