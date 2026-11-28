@@ -100,6 +100,10 @@ impl DiffusionExecutorKey {
 /// survives the instance being *moved* (the stored value moves with it), and a
 /// brand-new instance allocated at the address of a *destroyed* one gets a
 /// fresh id: an address never masquerades as an instance identity.
+///
+/// Contract: mint exactly once per adapter instance and store the value in
+/// that instance. Never copy/clone the identity into another adapter; deriving
+/// Clone for an adapter must mint a fresh identity instead of copying this one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AdapterInstanceId(u64);
 
@@ -496,7 +500,7 @@ impl DiffusionOrchestrator {
     /// Registering an instance that already holds a live key is rejected with
     /// [`DiffusionError::ExecutorAlreadyBound`]: two live keys on one instance
     /// would let one adapter serve two sessions.
-    pub fn register_executor<E: DiffusionExecutor + ?Sized + 'static>(
+    pub fn register_executor<E: DiffusionExecutor + ?Sized>(
         &mut self,
         adapter: &E,
     ) -> Result<DiffusionExecutorKey, DiffusionError> {
@@ -537,7 +541,7 @@ impl DiffusionOrchestrator {
     /// binding, a new instance at a reused address never inherits one. Every
     /// entry point that can run work or deliver a terminal notification calls
     /// this.
-    fn validate_binding<E: DiffusionExecutor + ?Sized + 'static>(
+    fn validate_binding<E: DiffusionExecutor + ?Sized>(
         &self,
         executor: DiffusionExecutorKey,
         adapter: &E,
@@ -684,7 +688,7 @@ impl DiffusionOrchestrator {
     /// the owning session's tasks are ever selected, so `adapter` can only
     /// receive steps of its own session, and only its own pending terminal
     /// notifications are flushed, in deterministic session-id order (P1/P2/P6).
-    pub fn run_one<E: DiffusionExecutor + ?Sized + 'static>(
+    pub fn run_one<E: DiffusionExecutor + ?Sized>(
         &mut self,
         executor: DiffusionExecutorKey,
         adapter: &mut E,
@@ -1069,7 +1073,7 @@ impl DiffusionOrchestrator {
     /// cancellation reaches a terminal state immediately. Running work remains
     /// cooperative; its callback is issued by run_one after the in-flight step
     /// returns. `executor` must be the key bound to `id`.
-    pub fn cancel_with_executor<E: DiffusionExecutor + ?Sized + 'static>(
+    pub fn cancel_with_executor<E: DiffusionExecutor + ?Sized>(
         &mut self,
         id: DiffusionSessionId,
         executor: DiffusionExecutorKey,
