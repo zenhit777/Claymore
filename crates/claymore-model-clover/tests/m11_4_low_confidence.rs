@@ -362,7 +362,8 @@ fn stop_token_ids_truncate_the_block_on_the_real_backend() {
 
 #[test]
 fn pad_token_id_is_explicit_and_the_mask_row_is_reserved() {
-    let config = tiny_config();
+    let mut config = tiny_config();
+    config.pad_token_id = Some(6);
     let mut opts = options(2, 0.0, Some(vec![6]));
     opts.pad_token_id = Some(5);
     let (_root, explicit) = run("pad-explicit", &config, vec![3, 4], opts);
