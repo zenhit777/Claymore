@@ -132,3 +132,12 @@ Items de validation du rafraîchissement CPU-only (`docs/audits/prompts/m11.1-cp
 4. **fait** : la PR #53 a été fusionnée et la décision A2 acceptée avec amendements ; A2-B reste ouverte pour M11.4, conformément au registre architectural.
 
 Aucun forward pass, aucune génération, aucun kernel CUDA ni aucune validation RTX 5090 n'est requis pour M11.1. La campagne RTX appartient à #52, après les incréments CPU. Voir `docs/audits/m11.1-final-replay-2026-11-26.md`, `docs/audits/m11.1-audit-corrections-2026-11-26.md` et `docs/audits/prompts/m11.1-cpu-evidence-refresh-agent.md`.
+
+
+### Notes Tech-Lead sur les remarques non bloquantes N2–N6 (28/11/2026)
+
+- **N2 — CloverExpertLoadSchedule :** le helper valide le graphe Prefetch→Compute ID-only, mais le forward CPU de M11.3 charge encore les experts de façon synchrone. Son raccordement à l'exécution réelle est différé à M11.5 après livraison du graphe scheduler unifié #37 ; aucune exécution asynchrone n'est revendiquée.
+- **N3 — revalidation Safetensors :** le chemin de lecture revalide le shard et ses offsets avant matérialisation ; le coût est accepté pour la sûreté et n'a pas été mesuré en performance. Aucune conclusion de benchmark n'est tirée avant M11.5.
+- **N4 — arrondi SwiGLU :** le point d'arrondi BF16 intermédiaire SiLU→multiplication par up est suivi dans l'issue de fidélité #57 ; aucun changement arithmétique sans preuve amont.
+- **N5 — un cache / un plan :** l'invariant est maintenant documenté sur CloverExpertCache : une instance de cache ne doit jamais mélanger des racines checkpoint ou CloverLoadPlan, car les IDs de résidence sont indexés par (layer, expert), pas par digest.
+- **N6 — rollback :** CloverExpertCache conserve son erreur typée RollbackFailed, mais CloverCpuBackend convertit les erreurs du backend en String à la frontière CloverGraphBackend. Cette perte de type est connue et non bloquante pour M11.3 ; elle doit être traitée lors de la refonte du contrat d'erreurs du backend.
