@@ -572,7 +572,6 @@ fn dot_bf16_f32(input: &[Bf16], weights: &[Bf16]) -> f32 {
         })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
