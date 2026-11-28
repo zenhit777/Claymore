@@ -27,7 +27,7 @@ pub fn silu(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
 /// [`silu`], the Clover GDN convolutions and the GDN RMSNorm gate); call sites
 /// must not inline their own variants.
 #[inline]
-pub(crate) fn silu_scalar(value: f32) -> f32 {
+pub fn silu_scalar(value: f32) -> f32 {
     if value.is_nan() || value == f32::INFINITY {
         return value;
     }
@@ -56,7 +56,7 @@ pub fn sigmoid(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
 }
 
 #[inline]
-pub(crate) fn sigmoid_scalar(value: f32) -> f32 {
+pub fn sigmoid_scalar(value: f32) -> f32 {
     if value.is_nan() {
         return value;
     }
@@ -107,6 +107,33 @@ mod tests {
 
     fn read_f32(device: &CpuDevice, tensor: &Tensor) -> Vec<f32> {
         read_numeric(device, tensor).unwrap().to_f32()
+    }
+
+    #[test]
+    fn scalar_activation_contract_is_bit_exact_at_extremes() {
+        let cases = [
+            (-100.0f32, 0x8000_0a8c, 0x0000_001b),
+            (-90.0f32, 0x81c8_c184, 0x0008_ec28),
+            (-1.0f32, 0xbe89_b2b1, 0x3e89_b2b1),
+            (-0.0f32, 0x8000_0000, 0x3f00_0000),
+            (0.0f32, 0x0000_0000, 0x3f00_0000),
+            (1.0f32, 0x3f3b_26a8, 0x3f3b_26a8),
+            (90.0f32, 0x42b4_0000, 0x3f80_0000),
+            (100.0f32, 0x42c8_0000, 0x3f80_0000),
+            (f32::NEG_INFINITY, 0x8000_0000, 0x0000_0000),
+            (f32::INFINITY, 0x7f80_0000, 0x3f80_0000),
+        ];
+
+        for (value, expected_silu, expected_sigmoid) in cases {
+            assert_eq!(silu_scalar(value).to_bits(), expected_silu, "SiLU({value})");
+            assert_eq!(
+                sigmoid_scalar(value).to_bits(),
+                expected_sigmoid,
+                "sigmoid({value})"
+            );
+        }
+        assert!(silu_scalar(f32::NAN).is_nan());
+        assert!(sigmoid_scalar(f32::NAN).is_nan());
     }
 
     #[test]
