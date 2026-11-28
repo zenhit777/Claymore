@@ -38,7 +38,7 @@ pub use diffusion::{
 };
 pub use ops::{
     add, matmul, mul, rms_norm, rms_norm_silu_gate, rms_norm_zero_centered, softmax_last_dim,
-    OpError,
+    stable_descending_order, OpError,
 };
 use thiserror::Error;
 

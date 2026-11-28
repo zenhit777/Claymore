@@ -485,8 +485,7 @@ pub(crate) fn predict_with_confidence(
                 .map(|value| *value / options.temperature)
                 .collect();
             if options.top_k > 0 && options.top_k < vocab {
-                let mut ordered: Vec<usize> = (0..vocab).collect();
-                ordered.sort_by(|&a, &b| scaled[b].total_cmp(&scaled[a]).then_with(|| a.cmp(&b)));
+                let ordered = claymore_tensor::stable_descending_order(&scaled);
                 let cutoff = scaled[ordered[options.top_k - 1]];
                 for value in &mut scaled {
                     if *value < cutoff {
@@ -496,8 +495,7 @@ pub(crate) fn predict_with_confidence(
             }
             if options.top_p < 1.0 {
                 let probabilities = softmax(&scaled)?;
-                let mut ordered: Vec<usize> = (0..vocab).collect();
-                ordered.sort_by(|&a, &b| scaled[b].total_cmp(&scaled[a]).then_with(|| a.cmp(&b)));
+                let ordered = claymore_tensor::stable_descending_order(&scaled);
                 let mut preceding = 0.0f32;
                 for id in ordered {
                     if preceding > options.top_p {

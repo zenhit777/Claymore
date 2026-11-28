@@ -1077,20 +1077,52 @@ fn replay(pinned: bool) {
         }
         let upstream_ids = usize_array(reference, "ids", &context);
         let upstream_top = number(reference, "argmax", &context) as usize;
-        let mut order: Vec<(usize, f32)> = row_logits.iter().copied().enumerate().collect();
-        order.sort_unstable_by(|left, right| right.1.total_cmp(&left.1));
-        let claymore_top = order[0].0;
-        let claymore_top10: Vec<usize> = order.iter().take(10).map(|(index, _)| *index).collect();
+        // Upstream's ranking is `torch.argsort(..., descending=True,
+        // stable=True)`: descending value, ties broken by ascending vocab id.
+        // The canonical order implements that rule, the same one the MoE
+        // router, the coreset and the sampler already follow; an unstable
+        // sort without a tie rule resolves equal-valued BF16 logits in an
+        // implementation-defined order, which is not upstream's ranking.
+        let order = claymore_tensor::stable_descending_order(row_logits);
+        let claymore_top = order[0];
+        let claymore_top10: Vec<usize> = order.iter().take(10).copied().collect();
         let overlap = upstream_ids
             .iter()
             .filter(|id| claymore_top10.contains(id))
             .count();
         let upstream_top_rank = order
             .iter()
-            .position(|(index, _)| *index == upstream_top)
+            .position(|&index| index == upstream_top)
             .map_or(usize::MAX, |rank| rank + 1);
         eprintln!(
             "logits {context}: upstream_top={upstream_top} claymore_top={claymore_top}              top10_overlap={overlap}/10 upstream_top10_rank_in_claymore={upstream_top_rank}"
+        );
+        // Whole-row logits aggregates: the recorded `absmax` and
+        // `sum_squares` cover all 248 320 logits, not only the recorded top
+        // ten. Measured and printed, never asserted, like the other
+        // post-chain aggregates.
+        let row_absmax = row_logits
+            .iter()
+            .fold(0f32, |acc, value| acc.max(value.abs())) as f64;
+        report.record(
+            &report.key("preview.logits_row_absmax"),
+            absmax,
+            row_absmax,
+            scale,
+            bound,
+            false,
+        );
+        let reference_sum_squares = number(reference, "sum_squares", &context);
+        let row_sum_squares: f64 = row_logits.iter().fold(0f64, |acc, value| {
+            acc + f64::from(*value) * f64::from(*value)
+        });
+        report.record(
+            &report.key("preview.logits_row_sum_squares"),
+            reference_sum_squares,
+            row_sum_squares,
+            reference_sum_squares.max(f64::EPSILON),
+            2.0 * rtol() * reference_sum_squares.max(f64::EPSILON),
+            false,
         );
         if upstream_top != claymore_top || overlap < 10 {
             divergences.push(format!(
