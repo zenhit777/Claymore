@@ -12,10 +12,19 @@ Le module `claymore_runtime::diffusion` expose :
 - `DiffusionStep` : `PrepareBlock`, `Denoise`, `ValidateBlock`, `CommitBlock`.
 - `DiffusionExecutor` : frontière d'exécution implémentée par l'adaptateur de modèle. `execute_step`
   retourne un `DiffusionStepOutcome` (`Executed` ou `Skipped`) et `on_session_end` retourne un
-  `Result` : un échec de libération est une information, pas un détail local.
+  `Result` : un échec de libération est une information, pas un détail local. L'adaptateur expose
+  aussi son identité d'instance (`adapter_instance_id`, émise une fois à la construction via
+  `AdapterInstanceId::new()`) et son contrat de cycle de vie (`accepts_new_session`) : un adaptateur
+  qui se ferme à `on_session_end` (Clover, Gemma) y répond `false`, et l'orchestrateur refuse alors
+  tout ré-enregistrement (`ExecutorInstanceSealed`).
+- `AdapterInstanceId` : identité process-unique d'une instance d'adaptateur, émise une fois à la
+  construction et stockée dans l'instance. Elle survit au déplacement de l'instance ; une instance
+  neuve allouée à l'adresse d'une instance détruite reçoit une identité neuve. Ce n'est jamais une
+  adresse mémoire.
 - `DiffusionExecutorKey` : clé émise par `DiffusionOrchestrator::register_executor(&adapter)` pour
-  une **instance** d'adaptateur précise, namespaceée par orchestrateur, valable pour une seule
-  session, retirée à la réclamation de cette session.
+  une **instance** d'adaptateur précise (appariée par `AdapterInstanceId`, pas par adresse),
+  namespaceée par orchestrateur, valable pour une seule session, retirée à la réclamation de cette
+  session. Une instance fermée ne peut pas être réenregistrée pour une nouvelle génération.
 - `DiffusionTaskId` : identité typée des tâches d'étape du scheduler de diffusion ; elle n'est pas
   interchangeable avec `claymore_scheduler::TaskId` de la file requêtes.
 - `DiffusionOrchestrator` : admission, dépendances, progression, annulation, notifications terminales
@@ -36,15 +45,21 @@ Le module `claymore_runtime::diffusion` expose :
 5. L'annulation est coopérative et observée aux frontières d'étapes. Une étape en cours n'est pas déclarée annulée avant le retour de l'exécuteur.
 6. Une erreur d'étape échoue la session et le scheduler annule les étapes dépendantes restantes.
 7. Le module ne suppose ni moteur autoregressif token-par-token, ni graphe identique entre Gemma et Clover.
-8. **Liaison session↔exécuteur** : une clé est émise pour une instance d'adaptateur et pour
-   l'orchestrateur qui l'a émise. `run_one` et `cancel_with_executor` revalident à chaque appel que la
-   clé est connue ici et qu'elle est associée à l'instance passée en paramètre ; une étape ou une
-   notification terminale d'une session ne peut donc jamais atteindre un adaptateur étranger
-   (`AdapterBindingMismatch`, `UnknownExecutor`). Une instance ne peut détenir qu'une seule clé
-   vivante (`ExecutorAlreadyBound`).
-9. **Une clé = une session** : la clé est retirée quand l'état de sa session est réclamé. Une
-   deuxieme session sur la même instance exige de réclamer la première puis d'enregistrer à nouveau
-   l'instance.
+8. **Liaison session↔exécuteur** : une clé est émise pour une instance d'adaptateur (identité
+   `AdapterInstanceId` émise à la construction, pas une adresse) et pour l'orchestrateur qui l'a
+   émise. `run_one` et `cancel_with_executor` revalident à chaque appel que la clé est connue ici et
+   qu'elle est associée à l'instance passée en paramètre ; une étape ou une notification terminale
+   d'une session ne peut donc jamais atteindre un adaptateur étranger (`AdapterBindingMismatch`,
+   `UnknownExecutor`). L'appariement est robuste aux pièges de l'adresse : une instance déplacée
+   garde sa clé ; une instance neuve allouée à l'adresse d'une instance détruite n'hérite jamais de
+   la clé de la détruite. Une instance ne peut détenir qu'une seule clé vivante
+   (`ExecutorAlreadyBound`).
+9. **Une clé = une session ; une instance = une génération selon son contrat** : la clé est retirée
+   quand l'état de sa session est réclamé et ne peut plus rien exécuter ni recevoir. Ensuite, selon
+   `accepts_new_session` : une instance au cycle de vie refermé à `on_session_end` (Clover, Gemma)
+   est refusée définitivement au ré-enregistrement (`ExecutorInstanceSealed`) — une nouvelle
+   génération exige une instance neuve, qui reçoit une clé neuve ; une instance dont l'état de
+   requête est réellement réutilisable peut être réenregistrée sous une clé fraiche.
 10. **Notification terminale** : livrée à l'adaptateur propriétaire, jamais à un autre ; conservée
     tant qu'elle échoue et `reclaim_closed_sessions` refuse alors de réclamer la session (le nettoyage
     d'un adaptateur doit donc être idempotent et retentable) ; vidée en ordre croissant d'identifiant
@@ -60,7 +75,7 @@ Le module `claymore_runtime::diffusion` expose :
 
 Créer un `DiffusionPlan`, soit construire `DiffusionOrchestrator` avec la configuration du scheduler, soit utiliser `ScheduledRuntime::submit_diffusion` / `run_diffusion_one` / `cancel_diffusion` comme façade. L'adaptateur implémente `DiffusionExecutor::execute_step` et `on_session_end`.
 
-Chaque instance d'adaptateur est d'abord déclarée par `register_executor(&adapter)`, qui retourne la `DiffusionExecutorKey` à utiliser ensuite. `submit` exige cette clé, et chaque appel à `run_one(key, adapter)` lui rend le **même** objet adaptateur : l'orchestrateur vérifie la liaison et refuse un adaptateur étranger (`AdapterBindingMismatch`) comme une clé émise par un autre orchestrateur (`UnknownExecutor`). Chaque appel exécute au plus une étape prête de la session liée à cette clé ; l'appelant peut ainsi rendre la main entre étapes, inspecter `session`/ `metrics`, ou demander une annulation via `cancel`/ `cancel_diffusion`/ `cancel_with_executor`/ `CancellationToken`. Quand aucune session liée à la clé n'est prête, `run_one` retourne `Idle` : une session en attente n'est jamais exécutée par l'adaptateur d'une autre.
+Chaque instance d'adaptateur est d'abord déclarée par `register_executor(&adapter)`, qui retourne la `DiffusionExecutorKey` à utiliser ensuite. `submit` exige cette clé, et chaque appel à `run_one(key, adapter)` lui rend la **même instance** adaptateur : l'orchestrateur vérifie la liaison par `AdapterInstanceId` — l'instance peut avoir été déplacée, elle garde sa clé ; une instance différente, y compris allouée à l'adresse d'une instance détruite, est refusée (`AdapterBindingMismatch`), comme une clé émise par un autre orchestrateur (`UnknownExecutor`). Chaque appel exécute au plus une étape prête de la session liée à cette clé ; l'appelant peut ainsi rendre la main entre étapes, inspecter `session`/ `metrics`, ou demander une annulation via `cancel`/ `cancel_diffusion`/ `cancel_with_executor`/ `CancellationToken`. Quand aucune session liée à la clé n'est prête, `run_one` retourne `Idle` : une session en attente n'est jamais exécutée par l'adaptateur d'une autre.
 
 `execute_step` retourne `DiffusionStepOutcome::Executed` ou `Skipped`. Un pas réellement exécuté est compté et le bloc avance ; un pas sauté clôture la tâche sans exécuter de travail effectif, ne fait progresser aucun bloc et n'émet pas de notification terminale.
 
@@ -111,7 +126,7 @@ sequenceDiagram
     Orchestrator-->>Client: session_id
     loop Une étape prête à la fois, pour cette clé
         Client->>Orchestrator: run_one(key, &mut adapter)
-        Orchestrator->>Orchestrator: vérifier clé + liaison adaptateur
+        Orchestrator->>Orchestrator: vérifier clé + instance (AdapterInstanceId, pas une adresse)
         Orchestrator->>Scheduler: start_next(Compute) de la session liée
         Scheduler-->>Orchestrator: task_id
         Orchestrator->>Adapter: execute_step(step)
@@ -137,7 +152,7 @@ sequenceDiagram
 ## Propriété et synchronisation
 
 - L'orchestrateur possède les snapshots, plans, index de tâches, jetons d'annulation et la table des clés d'exécution ; le scheduler dédié possède l'état des tâches et leurs dépendances.
-- Une clé est un droit d'exécution, pas un état : elle n'est ni copiable ni fabriqué hors de `register_executor`, elle n'ouvre qu'une session à la fois, et elle est retirée par `reclaim_closed_sessions()`. Une session en cours ne peut pas être transvasée sur une autre clé, et un adaptateur réutilisé pour une nouvelle session doit être réenregistré.
+- Une clé est un droit d'exécution, pas un état : elle n'est ni copiable ni fabriqué hors de `register_executor`, elle n'ouvre qu'une session à la fois, et elle est retirée par `reclaim_closed_sessions()`. Une session en cours ne peut pas être transvasée sur une autre clé. Après réclamation, le ré-enregistrement d'une instance est gouverné par son contrat (`accepts_new_session`) : une instance fermée à `on_session_end` (Clover, Gemma) est refusée pour toujours (`ExecutorInstanceSealed`) et la génération suivante doit créer une instance neuve ; seule une instance dont l'état de requête est réutilisable reçoit une clé fraiche.
 - La rétention est bornée : sessions et index de tâches ne survivent à la terminaison que le temps de livrer `on_session_end` puis d'un `reclaim_closed_sessions()`. Une notification en échec est la seule raison de retenir au-delà, et elle reste visible (`retained_sessions()`, `deferred_terminal_notification`) tant que l'hôte ne la résout pas. Aucun délai ni borne interne n'est inventé par le cœur ; la politique de purge des sessions fermées non récupérées est suivie à l'issue #36.
 - Les poids, tenseurs, buffers, événements CUDA et états spécifiques du modèle restent possédés par l'adaptateur et les services mémoire/exécution.
 - Le scheduler et l'orchestrateur restent synchrones et confinés au thread propriétaire ; aucun contrat `Send`/`Sync` ou exécution parallèle n'est promis.
@@ -146,4 +161,4 @@ sequenceDiagram
 
 ## Validation
 
-Les tests unitaires et d'intégration CPU couvrent la validation du plan, l'ordre multi-blocs, le FIFO inter-sessions, l'isolation des échecs, la propagation d'échec, l'annulation avant admission et à une frontière sûre, la progression des blocs après commit, l'absence de bloc compté pour un pas sauté ou annulé, la liaison session↔exécuteur (refus d'adaptateur étranger, de clé étrangère, de clé retirée et de double clé vivante), le routage de la notification terminale à l'adaptateur propriétaire seul, le report et la relance d'une notification en échec, le retrait de la clé à la récupération, la séparation des espaces d'identifiants de tâches, et les compteurs et durées par phase. Les tests CPU sont indépendants de CUDA. La validation matérielle RTX 5090 n'est pas un gate M9, car cette phase ajoute uniquement le contrôle de flux et des contrats CPU.
+Les tests unitaires et d'intégration CPU couvrent la validation du plan, l'ordre multi-blocs, le FIFO inter-sessions, l'isolation des échecs, la propagation d'échec, l'annulation avant admission et à une frontière sûre, la progression des blocs après commit, l'absence de bloc compté pour un pas sauté ou annulé, la liaison session↔exécuteur (refus d'adaptateur étranger, de clé étrangère, de clé retirée et de double clé vivante ; instance déplacée acceptée, instance neuve à adresse recyclée refusée), le refus de ré-enregistrer une instance fermée (`ExecutorInstanceSealed`, testé avec l'adaptateur Clover réel et avec un adaptateur de test à cycle refermé), le routage de la notification terminale à l'adaptateur propriétaire seul, le report et la relance d'une notification en échec avec libération unique, le retrait de la clé à la récupération, la séparation des espaces d'identifiants de tâches, et les compteurs et durées par phase. Les tests CPU sont indépendants de CUDA. La validation matérielle RTX 5090 n'est pas un gate M9, car cette phase ajoute uniquement le contrôle de flux et des contrats CPU.
