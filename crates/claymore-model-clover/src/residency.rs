@@ -210,6 +210,11 @@ pub struct CloverExpertCacheMetrics {
     pub in_flight_marks: u64,
 }
 
+/// Bounded residency cache for exactly one immutable checkpoint root and
+/// CloverLoadPlan for its entire lifetime. Allocation IDs are keyed by
+/// (layer, expert), not by checkpoint digest; callers must never mix plans or
+/// roots in one cache instance. CloverCpuBackend owns one cache per inspected
+/// checkpoint and satisfies this invariant.
 pub struct CloverExpertCache<D: Device> {
     manager: DeviceMemoryManager<D>,
     known_residents: BTreeSet<String>,
