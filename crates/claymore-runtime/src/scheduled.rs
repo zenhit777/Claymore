@@ -149,7 +149,7 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     /// reusable may register again; an adapter closed at `on_session_end`
     /// (Clover) is refused — the next generation needs a new instance
     /// (M11.4 review P1/P2/P1 c).
-    pub fn register_diffusion_executor<E: DiffusionExecutor + ?Sized + 'static>(
+    pub fn register_diffusion_executor<E: DiffusionExecutor + ?Sized>(
         &mut self,
         adapter: &E,
     ) -> Result<DiffusionExecutorKey, ScheduledRuntimeError> {
@@ -179,7 +179,7 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
 
     /// Execute at most one ready diffusion step of the session owned by
     /// `executor`, on the adapter instance the key was registered with.
-    pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized + 'static>(
+    pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
         &mut self,
         executor: DiffusionExecutorKey,
         adapter: &mut E,
