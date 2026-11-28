@@ -1465,13 +1465,26 @@ mod tests {
             tick: 1,
         };
         cache.ensure_resident(request).unwrap();
-        cache.ensure_resident(CloverExpertLoadRequest { tick: 2, ..request }).unwrap();
+        cache.ensure_resident(CloverExpertLoadRequest {
+            checkpoint_root: &root,
+            plan: &plan,
+            layer: 0,
+            expert: 1,
+            geometry,
+            tick: 2,
+        }).unwrap();
         assert_eq!(cache.metrics().cache_misses, 1);
         assert_eq!(cache.metrics().cache_hits, 1);
 
         let weights = cache.read_routed_weights(0, 1, geometry, 3).unwrap();
-        let expected_gate_up: Vec<Bf16> = (0u16..8).map(Bf16::from_bits).collect();
-        let expected_down: Vec<Bf16> = (8u16..12).map(Bf16::from_bits).collect();
+        let expected_gate_up: Vec<Bf16> = (0u8..16)
+            .step_by(2)
+            .map(|offset| Bf16::from_bits(u16::from_le_bytes([offset, offset + 1])))
+            .collect();
+        let expected_down: Vec<Bf16> = (16u8..24)
+            .step_by(2)
+            .map(|offset| Bf16::from_bits(u16::from_le_bytes([offset, offset + 1])))
+            .collect();
         assert_eq!(weights.gate_up_proj, expected_gate_up);
         assert_eq!(weights.down_proj, expected_down);
 
