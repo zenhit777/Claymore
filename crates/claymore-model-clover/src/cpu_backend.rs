@@ -511,9 +511,10 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
                 .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
             state.conv_history = history;
             state.ssm_state = next_ssm.expect("causal path builds recurrent state");
+            let committed = valid.iter().filter(|&&is_valid| is_valid).count();
             state.committed_tokens = state
                 .committed_tokens
-                .checked_add(tokens)
+                .checked_add(committed)
                 .ok_or("GDN committed token count overflow")?;
         }
         self.activation(tokens, output)
@@ -1538,6 +1539,8 @@ mod tests {
             .unwrap();
         assert_eq!(all.gdn_conv_history(0), mixed.gdn_conv_history(0));
         assert_eq!(all.gdn_ssm_state(0), mixed.gdn_ssm_state(0));
+        assert_eq!(all.gdn_committed_tokens(0), 2);
+        assert_eq!(mixed.gdn_committed_tokens(0), 2);
         // The invalid middle row must be zero after out_proj (all-zero gate).
         let hidden = 4usize;
         let invalid_row = &mixed_out.values()[hidden..2 * hidden];
