@@ -1437,6 +1437,51 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+
+    #[test]
+    fn routed_weight_reads_are_byte_exact_and_cache_lifecycle_is_single_release() {
+        use claymore_device::CpuDevice;
+        use std::fs;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT: AtomicU64 = AtomicU64::new(900);
+        let root = std::env::temp_dir().join(format!(
+            "claymore-clover-routed-bytes-{}",
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let shard_name = "routed.safetensors";
+        write_fixture(&root, shard_name);
+        let plan = fixture_plan(shard_name);
+        let geometry = fixture_geometry();
+        let mut cache =
+            CloverExpertCache::new(CpuDevice::new(), fixture_budgets(24), EvictionPolicy::Lru)
+                .unwrap();
+        let request = CloverExpertLoadRequest {
+            checkpoint_root: &root,
+            plan: &plan,
+            layer: 0,
+            expert: 1,
+            geometry,
+            tick: 1,
+        };
+        cache.ensure_resident(request).unwrap();
+        cache.ensure_resident(CloverExpertLoadRequest { tick: 2, ..request }).unwrap();
+        assert_eq!(cache.metrics().cache_misses, 1);
+        assert_eq!(cache.metrics().cache_hits, 1);
+
+        let weights = cache.read_routed_weights(0, 1, geometry, 3).unwrap();
+        let expected_gate_up: Vec<Bf16> = (0u16..8).map(Bf16::from_bits).collect();
+        let expected_down: Vec<Bf16> = (8u16..12).map(Bf16::from_bits).collect();
+        assert_eq!(weights.gate_up_proj, expected_gate_up);
+        assert_eq!(weights.down_proj, expected_down);
+
+        cache.release(0, 1, 4).unwrap();
+        assert!(!cache.is_resident(0, 1));
+        assert!(cache.release(0, 1, 5).is_err(), "a second release must not succeed");
+        assert_eq!(cache.usage_bytes(), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn failed_rollback_preserves_the_root_error_and_can_be_retried() {
         let root = std::env::temp_dir().join(format!(
