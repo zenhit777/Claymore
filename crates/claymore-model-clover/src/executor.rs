@@ -136,7 +136,7 @@ impl<B: CloverGraphBackend> CloverDiffusionExecutor<B> {
             return Err(CloverExecutorError::ContextExceeded);
         }
         let plan = CloverGenerationPlan::new(graph.config(), &options)?;
-        let terminal_ids = options.resolved_terminal_ids(graph.config())?;
+        let terminal_ids = options.resolved_terminal_ids()?;
         let pad_token_id = options.resolved_pad_token_id();
         let penalties = CloverPenaltyState::new(graph.config().vocab_size);
         let rng = CloverRng::new(options.seed);
