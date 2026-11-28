@@ -1397,7 +1397,7 @@ mod tests {
     }
 
     #[test]
-    fn cpu_cache_streams_and_protects_expert_residency() {
+    fn cpu_cache_cancellation_rolls_back_partial_streaming() {
         use claymore_device::CpuDevice;
         use std::fs;
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -1848,11 +1848,34 @@ mod tests {
         assert_eq!(weights.gate_proj.len(), 2);
         assert_eq!(weights.up_proj.len(), 2);
         assert_eq!(weights.down_proj.len(), 2);
-        assert_eq!(weights.shared_gate.len(), 2);
-        assert!(weights
-            .shared_gate
-            .iter()
-            .all(|value| value.to_f32().is_finite()));
+        assert_eq!(
+            weights.gate_proj,
+            vec![
+                Bf16::from_bits(u16::from_le_bytes([0, 1])),
+                Bf16::from_bits(u16::from_le_bytes([2, 3])),
+            ]
+        );
+        assert_eq!(
+            weights.up_proj,
+            vec![
+                Bf16::from_bits(u16::from_le_bytes([4, 5])),
+                Bf16::from_bits(u16::from_le_bytes([6, 7])),
+            ]
+        );
+        assert_eq!(
+            weights.down_proj,
+            vec![
+                Bf16::from_bits(u16::from_le_bytes([8, 9])),
+                Bf16::from_bits(u16::from_le_bytes([10, 11])),
+            ]
+        );
+        assert_eq!(
+            weights.shared_gate,
+            vec![
+                Bf16::from_bits(u16::from_le_bytes([12, 13])),
+                Bf16::from_bits(u16::from_le_bytes([14, 15])),
+            ]
+        );
 
         cache.mark_shared_expert_in_flight_until(0, 4, 3).unwrap();
         assert!(cache.release_shared_expert(0, 3).is_err());
