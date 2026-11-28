@@ -625,11 +625,17 @@ mod tests {
     #[test]
     fn pad_is_optional_and_only_request_sourced() {
         let config = tiny_config();
-        let omitted = CloverGenerationOptions::greedy(4, 8);
+        let omitted = CloverGenerationOptions {
+            block_size: 2,
+            invalid_token_policy: Some(CloverInvalidTokenPolicy::Reject),
+            ..CloverGenerationOptions::greedy(4, 8)
+        };
         assert_eq!(omitted.resolved_pad_token_id(), None);
         assert!(omitted.validate(&config).is_ok());
 
         let explicit = CloverGenerationOptions {
+            block_size: 2,
+            invalid_token_policy: Some(CloverInvalidTokenPolicy::Reject),
             pad_token_id: Some(5),
             ..CloverGenerationOptions::greedy(4, 8)
         };
@@ -637,6 +643,8 @@ mod tests {
         assert!(explicit.validate(&config).is_ok());
 
         let invalid = CloverGenerationOptions {
+            block_size: 2,
+            invalid_token_policy: Some(CloverInvalidTokenPolicy::Reject),
             pad_token_id: Some(8),
             ..CloverGenerationOptions::greedy(4, 8)
         };
