@@ -631,3 +631,151 @@ fn g_partially_failed_cleanup_retries_then_retires_exactly_once() {
     assert_eq!(runtime.retained_diffusion_tasks(), 0);
     assert!(runtime.reclaim_diffusion_sessions().reclaimed.is_empty());
 }
+
+/// H — prolonged mixed serving load (issue #57 complementary mission, #36
+/// stress extension): 200 consecutive sessions cycling through the four host
+/// shapes (clean completion, cancellation with executor flush, cancellation
+/// deferred until an owner-driven flush, completion with one failed cleanup
+/// then retry), each retired through `retire_diffusion_session`. At every
+/// step retention is bounded by exactly one live session, every deferred
+/// result stays readable across the deferral, and after the full load the
+/// session and task counters drain to zero with no metadata residue. Two
+/// interleaved live sessions additionally prove the bound is
+/// concurrent-sessions, never accumulated-sessions.
+#[test]
+fn h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero() {
+    const SESSIONS: usize = 200;
+    let mut runtime = host();
+    let mut completed = 0;
+    let mut cancelled = 0;
+    let mut deferred = 0;
+    for i in 0..SESSIONS {
+        let pattern = i % 4;
+        // Pattern 3: the terminal cleanup fails once and succeeds on retry.
+        let mut adapter = Recorder::new(if pattern == 3 { 1 } else { 0 });
+        let key = runtime.register_diffusion_executor(&adapter).unwrap();
+        let session = runtime
+            .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap();
+        match pattern {
+            0 | 3 => {
+                drive_to_terminal(&mut runtime, key, &mut adapter);
+                assert_eq!(
+                    runtime.diffusion_session(session).unwrap().state,
+                    DiffusionSessionState::Completed
+                );
+            }
+            1 => {
+                runtime
+                    .cancel_diffusion_with_executor(session, key, &mut adapter)
+                    .unwrap();
+                cancelled += 1;
+            }
+            _ => {
+                runtime.cancel_diffusion(session).unwrap();
+                cancelled += 1;
+            }
+        }
+        // Single live session: the retention bound is the session itself.
+        assert_eq!(runtime.retained_diffusion_sessions(), 1, "session {i}");
+        assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS, "session {i}");
+        let retired = runtime
+            .retire_diffusion_session(session)
+            .unwrap()
+            .expect("terminal snapshot");
+        if pattern == 2 || pattern == 3 {
+            deferred += 1;
+            assert!(
+                !retired.reclaimed,
+                "session {i} pattern {pattern}: a pending terminal notification must block the purge"
+            );
+            // The result stays readable across the deferral, then the
+            // documented owner-driven resume delivers the notification.
+            let readable = runtime.diffusion_session(session).unwrap();
+            assert_eq!(readable.state, retired.result.state);
+            assert!(matches!(
+                runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+                DiffusionRunOutcome::Idle
+            ));
+            let retired_again = runtime
+                .retire_diffusion_session(session)
+                .unwrap()
+                .expect("retry snapshot");
+            assert!(
+                retired_again.reclaimed,
+                "session {i} pattern {pattern}: resume must make retirement possible"
+            );
+            assert_eq!(retired_again.result.state, retired.result.state);
+        } else {
+            assert!(retired.reclaimed, "session {i} pattern {pattern}");
+        }
+        assert!(matches!(
+            retired.result.state,
+            DiffusionSessionState::Completed | DiffusionSessionState::Cancelled
+        ));
+        if pattern == 0 {
+            completed += 1;
+        }
+        // Nothing lags: both the session record and its task index are gone.
+        assert_eq!(runtime.retained_diffusion_sessions(), 0, "session {i}");
+        assert_eq!(runtime.retained_diffusion_tasks(), 0, "session {i}");
+        assert!(runtime.reclaim_diffusion_sessions().reclaimed.is_empty());
+    }
+    assert_eq!(
+        runtime.diffusion_metrics().sessions_completed,
+        (completed + SESSIONS / 4) as u64,
+        "patterns 0 and 3 complete"
+    );
+    assert_eq!(runtime.diffusion_metrics().sessions_cancelled, cancelled as u64);
+    assert_eq!(
+        runtime.diffusion_metrics().cleanups_failed,
+        (deferred / 2) as u64
+    );
+    assert_eq!(deferred, SESSIONS / 2);
+
+    // Concurrent shape: two live sessions at once bound retention jointly.
+    let mut first = Recorder::default();
+    let mut second = Recorder::default();
+    let key_first = runtime.register_diffusion_executor(&first).unwrap();
+    let key_second = runtime.register_diffusion_executor(&second).unwrap();
+    let session_first = runtime
+        .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key_first)
+        .unwrap();
+    let session_second = runtime
+        .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key_second)
+        .unwrap();
+    for _ in 0..PLAN_STEPS / 2 {
+        runtime.run_diffusion_one(key_first, &mut first).unwrap();
+        runtime.run_diffusion_one(key_second, &mut second).unwrap();
+    }
+    assert_eq!(runtime.retained_diffusion_sessions(), 2);
+    assert_eq!(runtime.retained_diffusion_tasks(), 2 * PLAN_STEPS);
+    drive_to_terminal(&mut runtime, key_first, &mut first);
+    drive_to_terminal(&mut runtime, key_second, &mut second);
+    assert_eq!(runtime.retained_diffusion_sessions(), 2);
+    assert!(
+        runtime
+            .retire_diffusion_session(session_first)
+            .unwrap()
+            .expect("first concurrent result")
+            .reclaimed
+    );
+    assert_eq!(runtime.retained_diffusion_sessions(), 1);
+    assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS);
+    assert!(
+        runtime
+            .retire_diffusion_session(session_second)
+            .unwrap()
+            .expect("second concurrent result")
+            .reclaimed
+    );
+    assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    // Final drain: no snapshot survives its retirement anywhere.
+    assert!(matches!(
+        runtime.retire_diffusion_session(session_second),
+        Err(ScheduledRuntimeError::Diffusion(
+            DiffusionError::UnknownSession(_)
+        ))
+    ));
+}
