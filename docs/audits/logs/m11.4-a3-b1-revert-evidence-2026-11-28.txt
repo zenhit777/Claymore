@@ -1,0 +1,188 @@
+=== M11.4 A3 — B1 (SiLU/sigmoid canonique #55) presence evidence on HEAD c9b0ede — 2026-11-28T22:59:52Z ===
+
+## 1. B1 commits are graph ancestors of the tested HEAD
+  0601184 (fix(tensor): expose canonical scalar activation references) : ancestor OK
+  d90019b (fix(clover): reuse canonical tensor SiLU and sigmoid) : ancestor OK
+
+## 2. But the tested tree does not contain their content
+--- moe.rs activation call sites at HEAD:
+  (none — local duplicates in use)
+574:fn silu(value: f32) -> f32 {
+578:fn sigmoid(value: f32) -> f32 {
+--- canonical scalar visibility at HEAD:
+30:pub(crate) fn silu_scalar(value: f32) -> f32 {
+59:pub(crate) fn sigmoid_scalar(value: f32) -> f32 {
+--- re-exports at HEAD (lib.rs):
+19:pub use activations::{sigmoid, silu};
+--- bit-exact extreme test at HEAD:
+0
+  0 (test absent)
+
+## 3. Same points on the M11.3 reference HEAD af5ea07967fa5260b37353a39ab3e3c34e576380
+--- moe.rs imports:
+12:use claymore_tensor::activations::{sigmoid_scalar, silu_scalar};
+--- visibility:
+30:pub fn silu_scalar(value: f32) -> f32 {
+59:pub fn sigmoid_scalar(value: f32) -> f32 {
+--- re-exports:
+17:pub use activations::{sigmoid, sigmoid_scalar, silu, silu_scalar};
+--- bit-exact extreme test present:
+1
+
+## 4. Full revert diff af5ea07..HEAD on the three B1 files
+diff --git a/crates/claymore-model-clover/src/moe.rs b/crates/claymore-model-clover/src/moe.rs
+index 2f76534..5d20382 100644
+--- a/crates/claymore-model-clover/src/moe.rs
++++ b/crates/claymore-model-clover/src/moe.rs
+@@ -9,7 +9,6 @@ use std::ops::Range;
+ use thiserror::Error;
+ 
+ use crate::CloverConfig;
+-use claymore_tensor::activations::{sigmoid_scalar, silu_scalar};
+ use claymore_tensor::Bf16;
+ 
+ #[derive(Debug, Error, Clone, PartialEq)]
+@@ -512,7 +511,7 @@ pub fn execute_moe_cpu(
+                     &weights.gate_up_proj[gate_start..gate_start + hidden_size],
+                 );
+                 let up = dot_bf16(x, &weights.gate_up_proj[up_start..up_start + hidden_size]);
+-                *hidden_value = Bf16::from_f32(silu_scalar(gate.to_f32()) * up.to_f32());
++                *hidden_value = Bf16::from_f32(silu(gate.to_f32()) * up.to_f32());
+             }
+             for output_row in 0..hidden_size {
+                 let start = output_row * intermediate;
+@@ -538,7 +537,7 @@ pub fn execute_moe_cpu(
+                 let start = row * hidden_size;
+                 let gate = dot_bf16(x, &shared.gate_proj[start..start + hidden_size]);
+                 let up = dot_bf16(x, &shared.up_proj[start..start + hidden_size]);
+-                *hidden_value = Bf16::from_f32(silu_scalar(gate.to_f32()) * up.to_f32());
++                *hidden_value = Bf16::from_f32(silu(gate.to_f32()) * up.to_f32());
+             }
+             let mut shared_output = vec![Bf16::from_bits(0); hidden_size];
+             for (row, output_value) in shared_output.iter_mut().enumerate() {
+@@ -548,7 +547,7 @@ pub fn execute_moe_cpu(
+                     &shared.down_proj[start..start + shared.intermediate_size],
+                 );
+             }
+-            let gate = Bf16::from_f32(sigmoid_scalar(dot_bf16(x, &shared.shared_gate).to_f32()));
++            let gate = Bf16::from_f32(sigmoid(dot_bf16(x, &shared.shared_gate).to_f32()));
+             for column in 0..hidden_size {
+                 let gated = Bf16::from_f32(shared_output[column].to_f32() * gate.to_f32());
+                 result[token * hidden_size + column] =
+@@ -572,6 +571,14 @@ fn dot_bf16_f32(input: &[Bf16], weights: &[Bf16]) -> f32 {
+         })
+ }
+ 
++fn silu(value: f32) -> f32 {
++    value / (1.0 + (-value).exp())
++}
++
++fn sigmoid(value: f32) -> f32 {
++    1.0 / (1.0 + (-value).exp())
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/claymore-tensor/src/activations.rs b/crates/claymore-tensor/src/activations.rs
+index b63e2f7..3f0eebb 100644
+--- a/crates/claymore-tensor/src/activations.rs
++++ b/crates/claymore-tensor/src/activations.rs
+@@ -27,7 +27,7 @@ pub fn silu(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
+ /// [`silu`], the Clover GDN convolutions and the GDN RMSNorm gate); call sites
+ /// must not inline their own variants.
+ #[inline]
+-pub fn silu_scalar(value: f32) -> f32 {
++pub(crate) fn silu_scalar(value: f32) -> f32 {
+     if value.is_nan() || value == f32::INFINITY {
+         return value;
+     }
+@@ -56,7 +56,7 @@ pub fn sigmoid(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
+ }
+ 
+ #[inline]
+-pub fn sigmoid_scalar(value: f32) -> f32 {
++pub(crate) fn sigmoid_scalar(value: f32) -> f32 {
+     if value.is_nan() {
+         return value;
+     }
+@@ -109,33 +109,6 @@ mod tests {
+         read_numeric(device, tensor).unwrap().to_f32()
+     }
+ 
+-    #[test]
+-    fn scalar_activation_contract_is_bit_exact_at_extremes() {
+-        let cases = [
+-            (-100.0f32, 0x8000_0a8c, 0x0000_001b),
+-            (-90.0f32, 0x81c8_c184, 0x0008_ec28),
+-            (-1.0f32, 0xbe89_b2b1, 0x3e89_b2b1),
+-            (-0.0f32, 0x8000_0000, 0x3f00_0000),
+-            (0.0f32, 0x0000_0000, 0x3f00_0000),
+-            (1.0f32, 0x3f3b_26a8, 0x3f3b_26a8),
+-            (90.0f32, 0x42b4_0000, 0x3f80_0000),
+-            (100.0f32, 0x42c8_0000, 0x3f80_0000),
+-            (f32::NEG_INFINITY, 0x8000_0000, 0x0000_0000),
+-            (f32::INFINITY, 0x7f80_0000, 0x3f80_0000),
+-        ];
+-
+-        for (value, expected_silu, expected_sigmoid) in cases {
+-            assert_eq!(silu_scalar(value).to_bits(), expected_silu, "SiLU({value})");
+-            assert_eq!(
+-                sigmoid_scalar(value).to_bits(),
+-                expected_sigmoid,
+-                "sigmoid({value})"
+-            );
+-        }
+-        assert!(silu_scalar(f32::NAN).is_nan());
+-        assert!(sigmoid_scalar(f32::NAN).is_nan());
+-    }
+-
+     #[test]
+     fn silu_matches_reference_values_for_f32() {
+         let device = CpuDevice::new();
+diff --git a/crates/claymore-tensor/src/lib.rs b/crates/claymore-tensor/src/lib.rs
+index 0aae662..19a0c42 100644
+--- a/crates/claymore-tensor/src/lib.rs
++++ b/crates/claymore-tensor/src/lib.rs
+@@ -9,12 +9,14 @@ pub mod activations;
+ pub mod aten_topk;
+ pub mod bf16;
+ pub mod clover_gdn;
+-#[cfg(test)]
+-mod clover_gdn_upstream_fixtures;
++/// Pinned upstream CPU differential fixtures (generated by
++/// `tools/m11/gen_cpu_reference.py`). Exported so model adapters can assert
++/// backend parity against the same audited goldens without duplicating them.
++pub mod clover_gdn_upstream_fixtures;
+ pub mod contracts;
+ pub mod diffusion;
+ pub mod ops;
+-pub use activations::{sigmoid, sigmoid_scalar, silu, silu_scalar};
++pub use activations::{sigmoid, silu};
+ pub use aten_topk::top_k_largest;
+ pub use bf16::Bf16;
+ pub use clover_gdn::{
+
+## 5. Where the revert happened
+merge 57d7a2c = 57d7a2c merge(m11): sync M11.4 with fully validated M11.3
+parents: 51ed01a 8fc48af -> ^1 M11.4 side 51ed01a, ^2 M11.3 side 8fc48af
+--- merge result vs M11.4-side parent (kept it):
+(empty = merge kept the pre-B1 M11.4 files)
+--- merge result vs M11.3-side parent (B1 content of 8fc48af):
+ crates/claymore-model-clover/src/moe.rs   | 15 +++++++++++----
+ crates/claymore-tensor/src/activations.rs | 31 ++-----------------------------
+ crates/claymore-tensor/src/lib.rs         |  8 +++++---
+ 3 files changed, 18 insertions(+), 36 deletions(-)
+
+## 6. Second sync merge 205c120 did not restore it
+--- vs M11.3-side parent af5ea07:
+ crates/claymore-model-clover/src/moe.rs   | 15 +++++++++++----
+ crates/claymore-tensor/src/activations.rs | 31 ++-----------------------------
+ crates/claymore-tensor/src/lib.rs         |  8 +++++---
+ 3 files changed, 18 insertions(+), 36 deletions(-)
+--- vs M11.4-side parent 77fb08e:
+(empty = 205c120 kept 77fb08e's content, i.e. the PR body's « Le tree M11.4 a été préservé »)
+
+## 7. No commit after the reverts restores B1 (path-filtered log up to HEAD)
+205c120 merge(m11): sync M11.4 with final M11.3 architect amendments
+(empty = files untouched since 57d7a2c)

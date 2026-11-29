@@ -1,0 +1,48 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.17s
+     Running tests/m11_4_review_regressions.rs (target/debug/build/claymore-runtime/1cc26a9850ad0c90/out/m11_4_review_regressions-1cc26a9850ad0c90)
+
+running 5 tests
+test p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation ... FAILED
+test p1_c_a_moved_instance_keeps_driving_its_key ... FAILED
+test p1_c_a_terminal_notification_after_a_failed_cleanup_releases_exactly_once ... ok
+test p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one ... FAILED
+test p1_c_two_generations_alternate_without_mixing_instances ... FAILED
+
+failures:
+
+---- p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation stdout ----
+
+thread 'p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation' (3804090) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:701:5:
+a closed adapter instance was re-registered with Ok(DiffusionExecutorKey { orchestrator: 1, id: 2 })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- p1_c_a_moved_instance_keeps_driving_its_key stdout ----
+
+thread 'p1_c_a_moved_instance_keeps_driving_its_key' (3804091) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:725:51:
+called `Result::unwrap()` on an `Err` value: AdapterBindingMismatch { executor: DiffusionExecutorKey { orchestrator: 2, id: 1 } }
+
+---- p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one stdout ----
+
+thread 'p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one' (3804093) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:756:5:
+replacement instance (address reused: true) drove the old key: Ok(StepCompleted { session_id: DiffusionSessionId(1), task_id: DiffusionTaskId(TaskId(1)), step: PrepareBlock { block: BlockId(0) } })
+
+---- p1_c_two_generations_alternate_without_mixing_instances stdout ----
+
+thread 'p1_c_two_generations_alternate_without_mixing_instances' (3804094) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:849:5:
+a closed adapter instance was re-registered with Ok(DiffusionExecutorKey { orchestrator: 5, id: 3 })
+
+
+failures:
+    p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation
+    p1_c_a_moved_instance_keeps_driving_its_key
+    p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one
+    p1_c_two_generations_alternate_without_mixing_instances
+
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p claymore-runtime --test m11_4_review_regressions`

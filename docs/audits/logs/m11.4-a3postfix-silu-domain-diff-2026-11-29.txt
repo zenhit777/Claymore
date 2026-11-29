@@ -1,0 +1,16 @@
+2026-11-29T00:50:27+01:00
+bf16_domain_finite;silu_bits_diff=2885;max_ulp=42396026;sigmoid_bits_diff=2324;max_ulp=1589500
+sample: silu x=1.0078125 canonical=0x3f3d0239(0.73831517) preb1=0x3f3d023a(0.7383152) ulp=1
+sample: silu x=1.0390625 canonical=0x3f447c68(0.7675233) preb1=0x3f447c69(0.76752335) ulp=1
+sample: silu x=1.046875 canonical=0x3f465de3(0.7748701) preb1=0x3f465de2(0.77487004) ulp=1
+sample: silu x=1.0703125 canonical=0x3f4c092c(0.79701495) preb1=0x3f4c092d(0.797015) ulp=1
+sample: silu x=1.078125 canonical=0x3f4def32(0.8044311) preb1=0x3f4def33(0.80443114) ulp=1
+sample: silu x=1.0859375 canonical=0x3f4fd655(0.8118642) preb1=0x3f4fd654(0.81186414) ulp=1
+sample: silu x=1.171875 canonical=0x3f650b8c(0.89470744) preb1=0x3f650b8d(0.8947075) ulp=1
+sample: silu x=1.1796875 canonical=0x3f66ff4d(0.9023331) preb1=0x3f66ff4e(0.90233314) ulp=1
+sample: silu x=1.265625 canonical=0x3f7cb7bb(0.9871785) preb1=0x3f7cb7ba(0.98717844) ulp=1
+sample: silu x=1.28125 canonical=0x3f805b4e(1.0027864) preb1=0x3f805b4d(1.0027863) ulp=1
+sample: silu x=1.2890625 canonical=0x3f815bac(1.0106101) preb1=0x3f815bad(1.0106102) ulp=1
+sample: silu x=1.3359375 canonical=0x3f8766c2(1.0578234) preb1=0x3f8766c3(1.0578235) ulp=1
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+EXIT_CODE=0

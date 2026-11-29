@@ -203,34 +203,25 @@ impl CloverMoeRouter {
                 .map(|masks| &masks[token / tokens_per_batch]);
             // Keep exactly top-k entries even when the coreset has fewer than
             // k experts: masked experts remain -inf with zero route weight,
-            // matching torch.topk over the masked full expert dimension.
-            let mut candidates: Vec<usize> = (0..self.num_experts).collect();
-            candidates.sort_by(|&left, &right| {
-                let left_score = if valid[token] && batch_mask.is_some_and(|mask| !mask[left]) {
-                    f32::NEG_INFINITY
-                } else {
-                    row[left]
-                };
-                let right_score = if valid[token] && batch_mask.is_some_and(|mask| !mask[right]) {
-                    f32::NEG_INFINITY
-                } else {
-                    row[right]
-                };
-                right_score
-                    .total_cmp(&left_score)
-                    .then_with(|| left.cmp(&right))
-            });
+            // matching torch.topk over the masked full expert dimension. The
+            // batch mask is folded into the score row, then the canonical
+            // order (descending score, ties by ascending expert id) selects.
+            let mut scores: Vec<f32> = row.to_vec();
+            if valid[token] {
+                if let Some(mask) = batch_mask {
+                    for (expert, &allowed) in mask.iter().enumerate() {
+                        if !allowed {
+                            scores[expert] = f32::NEG_INFINITY;
+                        }
+                    }
+                }
+            }
+            let mut candidates = claymore_tensor::stable_descending_order(&scores);
             candidates.truncate(self.experts_per_token);
 
             let maximum = candidates
                 .iter()
-                .map(|&expert| {
-                    if valid[token] && batch_mask.is_some_and(|mask| !mask[expert]) {
-                        f32::NEG_INFINITY
-                    } else {
-                        row[expert]
-                    }
-                })
+                .map(|&expert| scores[expert])
                 .fold(f32::NEG_INFINITY, f32::max);
             if !maximum.is_finite() {
                 return Err(CloverMoeError::EmptyTokenRoute { token });
@@ -238,10 +229,13 @@ impl CloverMoeRouter {
             let mut selected = Vec::with_capacity(candidates.len());
             let mut denominator = 0.0f32;
             for &expert in &candidates {
-                let score = if valid[token] && batch_mask.is_some_and(|mask| !mask[expert]) {
+                // A -inf score (coreset or batch masked) contributes exactly
+                // zero weight; a finite score gets the shifted-exponential
+                // softmax numerator.
+                let score = if scores[expert] == f32::NEG_INFINITY {
                     0.0
                 } else {
-                    (row[expert] - maximum).exp()
+                    (scores[expert] - maximum).exp()
                 };
                 selected.push(score);
                 denominator += score;
@@ -320,14 +314,8 @@ fn select_block_coreset(
             continue;
         }
         let row = &logits[token * expert_count..(token + 1) * expert_count];
-        let mut ids: Vec<usize> = (0..expert_count).collect();
-        ids.sort_by(|&left, &right| {
-            row[right]
-                .total_cmp(&row[left])
-                .then_with(|| left.cmp(&right))
-        });
-        ids.truncate(top_k);
-        for expert in ids {
+        let ids = claymore_tensor::stable_descending_order(row);
+        for &expert in ids.iter().take(top_k) {
             totals[expert] += probabilities[token][expert];
         }
     }
@@ -347,12 +335,7 @@ fn select_block_coreset(
         *value /= total_mass;
     }
 
-    let mut order: Vec<usize> = (0..expert_count).collect();
-    order.sort_by(|&left, &right| {
-        totals[right]
-            .total_cmp(&totals[left])
-            .then_with(|| left.cmp(&right))
-    });
+    let order = claymore_tensor::stable_descending_order(&totals);
     let mut selected = Vec::new();
     let mut cumulative = 0.0f32;
     for expert in order {

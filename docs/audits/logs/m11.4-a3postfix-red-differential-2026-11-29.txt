@@ -1,0 +1,6 @@
+2026-11-29T00:47:47+01:00
+### RED: cargo test --release -p claymore-model-clover --test m11_4_upstream_differential --locked --no-run (A3.4 wired to absent helper)
+error[E0425]: cannot find function `stable_descending_order` in crate `claymore_tensor`
+    --> crates/claymore-model-clover/tests/m11_4_upstream_differential.rs:1086:38
+error: could not compile `claymore-model-clover` (test "m11_4_upstream_differential") due to 1 previous error
+EXIT_CODE=101

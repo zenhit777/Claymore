@@ -31,8 +31,8 @@ L'audit observe également que le tokenizer rapide émet 248077 identifiants, al
 **Exclusions explicites et décisions ouvertes**
 
 - Le point proposé initialement sur l'utilisation de `[248046, 248044]` comme ensemble terminal est retiré de A2. C'est une décision de comportement du moteur, pas un contrat de métadonnées.
-- **A2-B — OUVERTE :** la sémantique de terminaison EOS sera décidée dans l'incrément qui implémente la boucle de génération (M11.4), après lecture du code de génération upstream épinglé. D'ici là, aucun ensemble terminal ne doit être codé en dur ; la liste de `generation_config.json` est une donnée d'entrée, pas une règle d'exécution.
-- **A2-B — OUVERTE :** le traitement des 243 lignes d'embedding excédentaires (masquage ou rejet à l'échantillonnage) n'est pas tranché. Le moteur ne doit pas supposer que tout identifiant de `[0, 248320)` est un jeton valide.
+- **A2-B — historique, désormais tranchée :** la sémantique EOS/STOP est fixée dans la décision finale ci-dessous.
+- **A2-B — historique, désormais tranchée :** les 243 lignes sont traitées selon les politiques explicites Reject/Mask définies dans la décision finale ci-dessous.
 - Les décisions de fin de bloc/EOS en cours de diffusion restent hors du périmètre de A2.
 
 **Périmètre**
@@ -48,3 +48,46 @@ Cette décision fixe la frontière des contrats de métadonnées. Elle n'implém
 **Référence probante**
 
 Verdict de l'architecte sur la PR #53, HEAD `f62c31c5396ed6aaadfcc538f2515c1fbaca3edf`, commentaire GitHub du 2026-11-27. Audit : `docs/audits/m11.1-clover-checkpoint-audit-2026-11-26.md`, section 9 ; `docs/audits/fixtures/clover-tokenizer-fixtures.json`, champ `eos_pad_layers`.
+
+
+## A2-B — décision finale de génération (architecte, 2026-11-28)
+
+**Statut : TRANCHÉE par le verdict architecte sur la PR #56** (issuecomment-7246678042). Cette décision complète A2 sans réécrire les métadonnées brutes du checkpoint.
+
+### 1. Les 243 lignes de tête sans identifiant tokenizer
+
+Deux politiques typées, explicites et sans valeur par défaut :
+
+- **Reject — politique de conformité** : conserver la normalisation softmax amont sur la tête complète ; si l'argmax tombe hors du vocabulaire tokenizer, retourner une erreur typée.
+- **Mask — politique de service autorisée avec écart déclaré** : exclure les 243 lignes du dénominateur de confiance. Les rapports doivent nommer explicitement la politique utilisée.
+
+Invariant commun : aucun ID supérieur ou égal à tokenizer_vocab_size ne peut être publié, compté dans les pénalités, ni utilisé comme EOS, STOP, PAD ou think-end. Le choix reste une donnée explicite de la requête ; aucun défaut n'est introduit.
+
+### 2. Ensemble terminal EOS / STOP
+
+Aucune règle moteur codée en dur. L'ensemble terminal est une donnée de requête : eos_token_ids union stop_token_ids.
+
+Pour tout usage chat, le host doit alimenter eos_token_ids depuis generation_config.json, dont la valeur épinglée est [248046, 248044]. Sans cette donnée, <|im_end|> ne termine pas la génération.
+
+Le repli vers config.eos_token_id (248044 seul) n'est toléré que si la reproduction amont est documentée avec sa ligne source exacte ; en l'absence de cette preuve, le repli est supprimé. M11.4 choisit donc l'absence de repli : EOS omis signifie liste EOS vide ; les STOP explicitement fournis restent actifs.
+
+### 3. Fin en cours de bloc
+
+Acceptée telle que livrée : les étapes restantes sont Skipped et les blocs fantômes ne sont pas comptés.
+
+### 4. PAD
+
+Le PAD est Option<u32>, fourni uniquement par la requête / host depuis generation_config.json (pad_token_id = 248044) lorsqu'il existe. None signifie aucun PAD, aucune rampe PAD et output().pad_token_id == None. Ni config.pad_token_id, ni le premier EOS/STOP, ni zéro ne sont des replis autorisés.
+
+## D1 — durcissements non bloquants du contrat M9 (2026-11-28)
+
+- AdapterInstanceId reste un jeton Copy pour l'API actuelle ; son contrat interdit de copier/cloner l'identité dans une autre instance d'adaptateur. Une implémentation qui clone un adaptateur doit émettre une identité neuve.
+- Les bornes + 'static ont été retirées de register_executor, validate_binding, run_one et cancel_with_executor ; elles ne sont pas requises par la liaison d'identité.
+- completed_steps compte les étapes terminées, y compris Skipped. Les métriques de travail exécuté restent séparées et n'incrémentent pas les compteurs d'exécution pour Skipped.
+
+## Gates de fidélité et de M11.5
+
+- Issue #57 suit la conformité numérique amont : routage naturel et arithmétique GDN causale. Elle est un prérequis obligatoire de #52.
+- Issue #37 reste ouverte et est également un prérequis de #52 : l'isolation typée des TaskId livrée par M11.4 ne remplace pas le graphe unique transfert/prefetch/diffusion.
+- Issue #36 reste ouverte jusqu'à intégration de l'appel de réclamation dans le host et test de croissance multi-sessions au niveau ScheduledRuntime.
+- Aucune validation CUDA/VRAM n'est incluse dans ces décisions ; toute session matérielle requiert une autorisation explicite ponctuelle du propriétaire.

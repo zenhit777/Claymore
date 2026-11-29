@@ -1,0 +1,55 @@
+running 11 tests
+test p1_a_foreign_orchestrators_executor_key_is_rejected ... FAILED
+test p1_a_reclaimed_executor_key_cannot_admit_a_new_session ... FAILED
+test p1_a_step_of_session_a_must_not_run_on_adapter_b ... ok
+test p1_alternate_driving_with_the_wrong_adapter_is_rejected ... FAILED
+test p2_a_deferred_notification_must_not_reach_a_foreign_adapter ... ok
+test p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification ... FAILED
+test p4_failed_cleanup_stays_pending_until_owner_retry_succeeds ... FAILED
+test p5_boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test p5_pre_step_cancellation_counts_every_cancelled_step ... ok
+test p6_one_run_flushes_all_pending_notifications_in_session_order ... ok
+test p7_diffusion_task_ids_must_not_reach_the_request_scheduler ... ok
+
+failures:
+
+---- p1_a_foreign_orchestrators_executor_key_is_rejected stdout ----
+
+thread 'p1_a_foreign_orchestrators_executor_key_is_rejected' (3751796) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:519:5:
+assertion failed: matches!(second.submit(plan(), CancellationToken::new(), TaskPriority::Normal,
+    key_first), Err(DiffusionError::UnknownExecutor(_)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- p1_a_reclaimed_executor_key_cannot_admit_a_new_session stdout ----
+
+thread 'p1_a_reclaimed_executor_key_cannot_admit_a_new_session' (3751797) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:554:5:
+assertion failed: matches!(orchestrator.submit(plan(), CancellationToken::new(),
+    TaskPriority::Normal, key), Err(DiffusionError::UnknownExecutor(_)))
+
+---- p1_alternate_driving_with_the_wrong_adapter_is_rejected stdout ----
+
+thread 'p1_alternate_driving_with_the_wrong_adapter_is_rejected' (3751799) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:432:5:
+adapter B executed steps of session A: [PrepareBlock { block: BlockId(0) }]
+
+---- p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification stdout ----
+
+thread 'p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification' (3751801) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:482:5:
+adapter B received the terminal notification of session DiffusionSessionId(1): [DiffusionSessionId(1)]
+
+---- p4_failed_cleanup_stays_pending_until_owner_retry_succeeds stdout ----
+
+thread 'p4_failed_cleanup_stays_pending_until_owner_retry_succeeds' (3751802) panicked at crates/claymore-runtime/tests/m11_4_review_regressions.rs:389:5:
+assertion failed: matches!(orchestrator.run_one(key, &mut adapter),
+    Err(DiffusionError::UnknownExecutor(retired)) if retired == key)
+
+
+failures:
+    p1_a_foreign_orchestrators_executor_key_is_rejected
+    p1_a_reclaimed_executor_key_cannot_admit_a_new_session
+    p1_alternate_driving_with_the_wrong_adapter_is_rejected
+    p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification
+    p4_failed_cleanup_stays_pending_until_owner_retry_succeeds
+
+test result: FAILED. 6 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p claymore-runtime --test m11_4_review_regressions`

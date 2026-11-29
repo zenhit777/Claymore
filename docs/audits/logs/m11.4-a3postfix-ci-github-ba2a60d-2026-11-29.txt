@@ -1,0 +1,16 @@
+# GitHub Actions check-runs on ba2a60d252e22d46ee5cfe3a0c82ba2270af6987 (head of PR #56) — fetched 2026-11-29T01:01:23+01:00 via GET /repos/zenhit777/Claymore/commits/<sha>/check-runs
+Minimum supported Rust 1.86 | status=completed conclusion=success | run=https://github.com/zenhit777/Claymore/actions/runs/46204250510 | job=https://github.com/zenhit777/Claymore/actions/runs/46204250510/job/141163167104 | started=2026-11-29T00:00:13Z completed=2026-11-29T00:01:01Z
+Format, test, and lint | status=completed conclusion=success | run=https://github.com/zenhit777/Claymore/actions/runs/46204250510 | job=https://github.com/zenhit777/Claymore/actions/runs/46204250510/job/141163166928 | started=2026-11-29T00:00:13Z completed=2026-11-29T00:00:56Z
+Format, test, and lint | status=completed conclusion=success | run=https://github.com/zenhit777/Claymore/actions/runs/46204246491 | job=https://github.com/zenhit777/Claymore/actions/runs/46204246491/job/141163154972 | started=2026-11-29T00:00:11Z completed=2026-11-29T00:00:54Z
+Minimum supported Rust 1.86 | status=completed conclusion=success | run=https://github.com/zenhit777/Claymore/actions/runs/46204246491 | job=https://github.com/zenhit777/Claymore/actions/runs/46204246491/job/141163154798 | started=2026-11-29T00:00:10Z completed=2026-11-29T00:01:01Z
+
+# --- MSRV failure evidence on d716f44 (job 141162698694, run 46204104929) ---
+2026-11-28T23:58:59.4017622Z [0m   [0m[0m[1m[38;5;12m--> [0m[0mcrates/claymore-model-clover/tests/m11_4_upstream_logits_forensics.rs:161:6[0m
+2026-11-28T23:58:59.4112847Z [0m    [0m[0m[1m[38;5;12m= [0m[0m[1mnote[0m[0m: `-D clippy::needless-lifetimes` implied by `-D warnings`[0m
+2026-11-28T23:59:00.1701709Z ##[error]Process completed with exit code 101.
+
+# GitHub Actions check-runs on 0d585a7 (docs-only head) — fetched 2026-11-29T01:03:26+01:00
+Format, test, and lint | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204408203/job/141163645896 | completed=2026-11-29T00:02:47Z
+Minimum supported Rust 1.86 | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204408203/job/141163645781 | completed=2026-11-29T00:02:45Z
+Format, test, and lint | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204404284/job/141163633829 | completed=2026-11-29T00:02:43Z
+Minimum supported Rust 1.86 | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204404284/job/141163633506 | completed=2026-11-29T00:02:33Z

@@ -1,0 +1,16 @@
+# rouge TDD: test de caractérisation silu/sigmoid vs noyaux torch CPU (fixture M11.4) — HEAD 2cd560e
+# commande: cargo test -p claymore-tensor --lib --locked -- torch_parity
+
+thread 'activations::torch_parity::silu_and_sigmoid_match_the_torch_cpu_kernels' (3907759) panicked at crates/claymore-tensor/src/activations.rs:257:13:
+assertion `left == right` failed: silu_scalar(1.0078125) = 0x3F3D0239, torch = 0x3F3D023A
+  left: 1060962873
+ right: 1060962874
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    activations::torch_parity::silu_and_sigmoid_match_the_torch_cpu_kernels
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 123 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p claymore-tensor --lib`

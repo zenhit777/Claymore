@@ -341,6 +341,29 @@ pub fn softmax_last_dim(device: &dyn Device, input: &Tensor) -> Result<Tensor, O
     write_numeric(device, &output, shape.to_vec(), dtype)
 }
 
+/// Canonical descending order of `scores`: values compared with
+/// [`f32::total_cmp`], ties broken by ascending index — the exact semantics of
+/// `torch.argsort(scores, descending=True, stable=True)`, the ranking rule the
+/// pinned upstream reference uses for every top-k decision (MoE routing,
+/// coreset selection, sampling).
+///
+/// The tie rule is part of the numeric fidelity contract, not an
+/// implementation detail: real BF16 score rows contain exact ties, so a
+/// comparator that leaves equal values in an implementation-defined order
+/// (e.g. `sort_unstable` on the value alone) can drop a reference top-k member
+/// and even change across compiler versions. Every top-k site must order
+/// through this function so the rule cannot drift between call sites again.
+#[must_use]
+pub fn stable_descending_order(scores: &[f32]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|&left, &right| {
+        scores[right]
+            .total_cmp(&scores[left])
+            .then_with(|| left.cmp(&right))
+    });
+    order
+}
+
 /// RMS normalization on the final dimension with an explicit scale vector of
 /// the same dtype as the input.
 ///
@@ -418,6 +441,34 @@ mod tests {
             Numeric::BF16(values) => values,
             Numeric::F32(_) => panic!("expected a BF16 tensor"),
         }
+    }
+
+    #[test]
+    fn stable_descending_order_breaks_equal_scores_by_ascending_index() {
+        // Upstream ties a top-k boundary on real data: in the pinned M11.4
+        // reference, preview logits row 2 has ids 3389 and 3711 both at
+        // exactly 16.875, and the boundary of the recorded top-10 falls
+        // between equal values. `torch.argsort(..., descending=True,
+        // stable=True)` keeps the ascending index order for ties; the
+        // canonical order must reproduce that, not an arbitrary permutation.
+        let scores = [18.5_f32, 17.0, 16.875, 16.875, 17.375];
+        assert_eq!(stable_descending_order(&scores), vec![0, 4, 1, 2, 3]);
+    }
+
+    #[test]
+    fn stable_descending_order_orders_special_values_like_total_cmp() {
+        // The tie rule is total order over the bit patterns: -inf is the
+        // smallest score (top-k masked), +inf above every finite score, NaN
+        // above everything, and equal patterns keep ascending indices.
+        let scores = [
+            1.0_f32,
+            f32::NAN,
+            f32::NEG_INFINITY,
+            f32::INFINITY,
+            1.0,
+            f32::NEG_INFINITY,
+        ];
+        assert_eq!(stable_descending_order(&scores), vec![1, 3, 0, 4, 2, 5]);
     }
 
     #[test]

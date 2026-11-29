@@ -11,7 +11,9 @@
 //! the scheduler only carries step descriptors, while the canvas and the
 //! backend state stay inside this adapter.
 
-use claymore_runtime::diffusion::{DiffusionExecutor, DiffusionStep};
+use claymore_runtime::diffusion::{
+    AdapterInstanceId, DiffusionExecutor, DiffusionStep, DiffusionStepOutcome,
+};
 use claymore_runtime::CancellationToken;
 use thiserror::Error;
 
@@ -134,6 +136,12 @@ pub struct GemmaDiffusionExecutor<B> {
     committed: Vec<CommittedBlock>,
     cancellation: CancellationToken,
     last_error: Option<GemmaExecutorError>,
+    /// Identity of this executor instance (M11.4 review P1 c): minted once at
+    /// construction, moved with the instance, never an address.
+    adapter_instance: AdapterInstanceId,
+    /// Set at `on_session_end`: the canvas and committed blocks are
+    /// request-local, so the instance cannot serve another session (P1 c).
+    closed: bool,
 }
 
 impl<B> GemmaDiffusionExecutor<B> {
@@ -180,6 +188,8 @@ impl<B> GemmaDiffusionExecutor<B> {
             committed: Vec::new(),
             cancellation: CancellationToken::new(),
             last_error: None,
+            adapter_instance: AdapterInstanceId::new(),
+            closed: false,
         })
     }
 
@@ -412,7 +422,7 @@ impl<B: DiffusionGemmaBackend> GemmaDiffusionExecutor<B> {
 }
 
 impl<B: DiffusionGemmaBackend> DiffusionExecutor for GemmaDiffusionExecutor<B> {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<(), String> {
+    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
         if self.cancellation.is_cancelled() {
             let error = GemmaExecutorError::Cancelled;
             self.last_error = Some(GemmaExecutorError::Cancelled);
@@ -425,13 +435,32 @@ impl<B: DiffusionGemmaBackend> DiffusionExecutor for GemmaDiffusionExecutor<B> {
             DiffusionStep::CommitBlock { block } => self.commit(block),
         };
         match outcome {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(DiffusionStepOutcome::Executed),
             Err(error) => {
                 let message = error.to_string();
                 self.last_error = Some(error);
                 Err(message)
             }
         }
+    }
+
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.adapter_instance
+    }
+
+    /// The canvas and committed blocks are request-local: after a terminal
+    /// session this instance cannot serve another one (M11.4 review P1 c).
+    fn accepts_new_session(&self) -> bool {
+        !self.closed
+    }
+
+    fn on_session_end(
+        &mut self,
+        _session_id: claymore_runtime::DiffusionSessionId,
+        _state: claymore_runtime::DiffusionSessionState,
+    ) -> Result<(), String> {
+        self.closed = true;
+        Ok(())
     }
 }
 
@@ -666,12 +695,18 @@ mod tests {
         ])
         .unwrap();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        let executor_key = orchestrator.register_executor(&executor).unwrap();
         let session = orchestrator
-            .submit(plan, CancellationToken::new(), TaskPriority::Normal)
+            .submit(
+                plan,
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                executor_key,
+            )
             .unwrap();
         let mut outcomes = Vec::new();
         loop {
-            let outcome = orchestrator.run_one(&mut executor).unwrap();
+            let outcome = orchestrator.run_one(executor_key, &mut executor).unwrap();
             let terminal = matches!(
                 outcome,
                 claymore_runtime::diffusion::DiffusionRunOutcome::SessionCompleted { .. }

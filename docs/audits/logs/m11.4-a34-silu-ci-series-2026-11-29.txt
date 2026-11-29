@@ -1,0 +1,1563 @@
+# Série CI locale miroir de .github/workflows/rust.yml (fmt séparé, exit 0) — 19 étapes, CI_SERIES_RC=0 — 2026-11-29T01:38:15+01:00
+### cargo test --workspace --all-targets --locked
+   Compiling claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+   Compiling claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+   Compiling claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+warning: unused dependency `claymore-cuda`
+  --> crates/claymore-cli/Cargo.toml:13:1
+   |
+13 | claymore-cuda = { path = "../claymore-cuda" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-cuda`
+warning: `claymore-cli` (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.61s
+     Running unittests src/lib.rs (target/debug/build/claymore-checkpoint/7ddda1c091129820/out/claymore_checkpoint-7ddda1c091129820)
+
+running 15 tests
+test safetensors::tests::reads_valid_bf16_and_f32_tensors_without_whole_shard_copy ... ok
+test safetensors::tests::detects_a_file_truncated_after_open ... ok
+test safetensors::tests::rejects_metadata_that_is_not_a_string_map ... ok
+test sha256::tests::matches_fips_vectors ... ok
+test strict_json::tests::accepts_exact_integral_float_metadata_without_rounding ... ok
+test sha256::tests::streaming_updates_handle_padding_boundaries ... ok
+test strict_json::tests::preserves_order_and_types ... ok
+test sha256::tests::streaming_reader_handles_short_reads ... ok
+test strict_json::tests::rejects_duplicate_keys_at_every_level ... ok
+test safetensors::tests::rejects_malformed_json_duplicate_names_and_empty_names ... ok
+test safetensors::tests::rejects_truncated_and_oversized_headers ... ok
+test safetensors::tests::rejects_unsupported_dtypes_and_bad_entries ... ok
+test safetensors::tests::reads_a_tensor_range_relative_to_the_payload_not_to_the_file ... ok
+test safetensors::tests::rejects_shape_mismatch_alignment_overlap_gap_and_bounds ... ok
+test sha256::tests::streaming_updates_preserve_partial_blocks_across_calls ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (target/debug/build/claymore-cli/2818a9aa83d3346f/out/claymore_cli-2818a9aa83d3346f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-core/a6ef2af87d040140/out/claymore_core-a6ef2af87d040140)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-cuda/da0b72b105677d72/out/claymore_cuda-da0b72b105677d72)
+
+running 1 test
+test tests::disabled_backend_reports_actionable_error ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-device/9ef719dc041b696a/out/claymore_device-9ef719dc041b696a)
+
+running 14 tests
+test tests::allocation_failure_is_reported_as_out_of_memory ... ok
+test tests::borrowed_completion_token_keeps_buffers_borrowed_until_drop ... ok
+test tests::completion_token_exposes_query_and_wait_semantics ... ok
+test tests::cpu_buffer_explicit_release_is_checked_and_blocks_access ... ok
+test tests::cloned_device_handle_shares_instance_identity ... ok
+test tests::cpu_device_allocates_and_roundtrips_bytes ... ok
+test tests::cpu_capabilities_match_supported_operations_and_memory_tiers ... ok
+test tests::cpu_device_copies_between_owned_buffers ... ok
+test tests::cpu_device_rejects_async_copy_when_capability_is_absent ... ok
+test tests::cpu_device_rejects_out_of_bounds_access ... ok
+test tests::cpu_device_rejects_unsupported_pinned_memory ... ok
+test tests::independent_devices_reject_each_others_buffers_for_all_operations ... ok
+test tests::size_overflow_is_distinct_from_allocation_failure ... ok
+test tests::zero_sized_allocation_is_rejected ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-memory/fbc27062698e9ee6/out/claymore_memory-fbc27062698e9ee6)
+
+running 34 tests
+test device::tests::completion_horizon_cannot_be_moved_backwards ... ok
+test device::tests::aliased_copy_is_rejected_without_mutating_the_buffer ... ok
+test device::tests::cpu_adapter_rejects_duplicate_ids_and_non_monotonic_ticks ... ok
+test device::tests::cpu_adapter_allocates_copies_and_releases_buffers ... ok
+test device::tests::cpu_adapter_uses_memory_policy_for_deterministic_eviction ... ok
+test device::tests::device_capabilities_are_reported_consistently_by_manager ... ok
+test device::tests::expert_allocations_must_use_vram ... ok
+test device::tests::expert_cache_max_is_enforced_by_cpu_device_manager ... ok
+test device::tests::failed_backend_release_keeps_buffer_and_accounting_for_retry ... ok
+test device::tests::release_confirms_backend_release_before_removing_accounting ... ok
+test device::tests::in_flight_guard_prevents_release_and_eviction_until_horizon ... ok
+test device::tests::zero_sized_allocation_is_rejected_without_accounting ... ok
+test executor::tests::executor_rejects_compute_queue_without_consuming_operation ... ok
+test executor::tests::failed_prerequisite_discards_cancelled_memory_payloads ... ok
+test executor::tests::memory_executor_reports_operation_counts_and_bytes ... ok
+test executor::tests::scheduler_drives_cpu_memory_operations_in_dependency_order ... ok
+test lifecycle::tests::monotonic_tick_accepts_equal_and_forward_transitions ... ok
+test lifecycle::tests::monotonic_tick_rejects_backward_transition ... ok
+test lifecycle::tests::release_horizon_is_inclusive_and_never_early ... ok
+test tests::adaptive_eviction_prefers_the_lower_reload_cost ... ok
+test tests::adaptive_eviction_prioritizes_coldness_before_reload_cost ... ok
+test tests::adaptive_eviction_treats_unknown_reload_cost_as_zero_only_after_heat_and_recency ... ok
+test tests::admission_succeeds_without_eviction_when_under_limit ... ok
+test tests::confirm_eviction_releases_accounted_capacity ... ok
+test tests::detects_duplicate_allocations ... ok
+test tests::equal_priority_evictions_use_lexicographic_allocation_id ... ok
+test tests::expert_cache_admission_enforces_max_and_selects_only_idle_experts ... ok
+test tests::in_flight_allocations_are_never_selected ... ok
+test tests::joint_expert_admission_prioritizes_expert_victim_over_older_general_allocation ... ok
+test tests::joint_expert_admission_uses_one_minimal_vram_victim_set ... ok
+test tests::lru_plan_selects_oldest_idle_allocation ... ok
+test tests::rejects_invalid_budget_relationships ... ok
+test tests::vram_soft_budget_triggers_proactive_eviction_before_hard_ceiling ... ok
+test tests::vram_soft_target_is_best_effort_but_hard_ceiling_is_mandatory ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-model-clover/dae2c277780b3d36/out/claymore_model_clover-dae2c277780b3d36)
+
+running 103 tests
+test checkpoint::tests::index_parser_rejects_path_traversal_and_duplicate_json_keys ... ok
+test checkpoint::tests::shard_name_parser_requires_a_complete_safe_sequence ... ok
+test checkpoint::tests::pinned_digest_manifest_covers_all_weight_artifacts ... ok
+test config::tests::pinned_digests_match_the_published_audit_evidence ... ok
+test config::tests::parses_and_validates_the_pinned_architecture ... ok
+test config::tests::rejects_invalid_probability_and_rope_values ... ok
+test config::tests::rejects_layer_pattern_and_geometry_drift ... ok
+test config::tests::rejects_pinned_auto_map_and_initializer_drift ... ok
+test config::tests::rejects_unknown_fields_and_duplicate_known_fields ... ok
+test config::tests::rejects_non_bf16_weights_and_invalid_moe_top_k ... ok
+test checkpoint::tests::inspect_rejects_f32_gdn_sidecars_for_the_pinned_release ... ok
+test checkpoint::tests::load_plan_is_deterministic_and_splits_large_tensors_into_bounded_chunks ... ok
+test cpu_backend::tests::attention_respects_prefix_holes_and_invalid_queries ... ok
+test checkpoint::tests::inspect_validates_model_shard_and_indexed_gdn_sidecars ... ok
+test cpu_backend::tests::attention_stage_matches_pinned_upstream_attention_fixture ... ok
+test cpu_backend::tests::gdn_causal_conv_stage_matches_pinned_conv_fixture ... ok
+test cpu_backend::tests::gdn_norm_gate_stage_matches_pinned_rmsnorm_fixture ... ok
+test cpu_backend::tests::gdn_preview_conv_stage_matches_pinned_block_fixture ... ok
+test cpu_backend::tests::causal_error_after_recurrent_stage_leaves_no_state_mutation ... ok
+test cpu_backend::tests::embed_rejects_out_of_vocabulary_tokens ... ok
+test cpu_backend::tests::forward_moe_honours_cancellation_before_transfer ... ok
+test cpu_backend::tests::gdn_gates_stage_matches_pinned_gate_fixture ... ok
+test cpu_backend::tests::attention_rollback_on_io_failure_keeps_cache ... ok
+test cpu_backend::tests::causal_forward_appends_exact_keys_and_values ... ok
+test cpu_backend::tests::rope_stage_matches_pinned_partial_rope_fixtures ... ok
+test cpu_backend::tests::preview_forward_leaves_gdn_states_bitwise_identical ... ok
+test cpu_backend::tests::moe_matches_execute_moe_cpu_reference ... ok
+test cpu_backend::tests::router_logits_match_reference_projection ... ok
+test cpu_backend::tests::missing_expert_weights_surface_as_error ... ok
+test cpu_backend::tests::expert_cache_respects_memory_pressure ... ok
+test cpu_backend::tests::reset_session_after_an_lru_eviction_reports_no_phantom_release_failure ... ok
+test cpu_backend::tests::preview_forward_does_not_mutate_kv_cache ... ok
+test cpu_backend::tests::invalid_tokens_do_not_advance_gdn_state ... ok
+test cpu_backend::tests::zero_centered_norm_stage_matches_pinned_norm_fixture ... ok
+test cpu_backend::tests::graph_forward_with_backend_produces_finite_logits ... ok
+test cpu_backend::tests::gdn_forward_matches_independent_primitive_chain ... ok
+test executor::tests::a_backend_cleanup_failure_reaches_the_session_and_keeps_the_adapter_closed ... ok
+test cpu_backend::tests::two_backends_isolate_gdn_state ... ok
+test executor::tests::a_closed_adapter_refuses_a_second_plan_instead_of_reusing_request_state ... ok
+test executor::tests::a_failed_causal_replay_publishes_no_tokens ... ok
+test cpu_backend::tests::retrying_reset_session_releases_every_resident_expert ... ok
+test cpu_backend::tests::zero_weight_routes_skip_expert_loading ... ok
+test executor::tests::rejects_prompt_when_complete_preview_blocks_exceed_context ... ok
+test executor::tests::cancellation_before_first_step_releases_request_state ... ok
+test executor::tests::cancellation_after_a_committed_block_keeps_only_that_block ... ok
+test cpu_backend::tests::reset_session_clears_all_clean_state ... ok
+test cpu_backend::tests::padding_positions_keep_cache_alignment ... ok
+test executor::tests::cancellation_during_preview_is_observed_after_the_safe_step ... ok
+test executor::tests::concurrent_requests_keep_independent_generation_and_backend_state ... ok
+test executor::tests::eos_is_checked_in_output_order_after_the_whole_block_resolves ... ok
+test cpu_backend::tests::reset_session_reports_failed_releases_and_keeps_residency_retryable ... ok
+test cpu_backend::tests::causal_forward_advances_gdn_states_with_exact_chunking ... ok
+test executor::tests::executes_multiple_lowconfidence_blocks_with_causal_replay ... ok
+test executor::tests::expert_failure_is_terminal_and_releases_clean_state ... ok
+test generation::tests::eos_and_stop_ids_are_unioned_without_collapsing_config_metadata ... ok
+test generation::tests::length_penalty_ramps_only_over_committed_response_positions ... ok
+test executor::tests::unmapped_head_rows_follow_only_the_explicit_request_policy ... ok
+test generation::tests::length_penalty_ramps_the_explicit_pad_token_as_well ... ok
+test generation::tests::penalty_state_counts_only_committed_response_tokens ... ok
+test generation::tests::pad_is_optional_and_only_request_sourced ... ok
+test generation::tests::plan_schedules_multiple_complete_denoising_blocks ... ok
+test generation::tests::refuses_to_guess_policy_for_unmapped_model_head_rows ... ok
+test generation::tests::rejects_a_think_end_token_outside_the_tokenizer_vocabulary ... ok
+test generation::tests::sampling_confidence_uses_unscaled_logits ... ok
+test generation::tests::think_end_bias_is_disabled_by_committed_or_visible_close_tokens ... ok
+test graph::tests::causal_graph_skips_lm_head_and_coreset ... ok
+test graph::tests::each_pinned_layer_uses_configured_top_eight_and_bf16_router_scores ... ok
+test graph::tests::injected_layer_references_match_residual_path_and_same_position_logits ... ok
+test graph::tests::preview_block_size_must_divide_the_configured_block ... ok
+test graph::tests::production_graph_requires_and_preserves_the_pinned_forty_layer_pattern ... ok
+test graph::tests::rejects_context_overflow_before_backend_execution ... ok
+test graph::tests::traverses_gdn_full_attention_and_moe_in_layer_order ... ok
+test moe::tests::all_invalid_block_has_deterministic_noop_coreset ... ok
+test moe::tests::block_coreset_is_computed_independently_per_batch_item ... ok
+test moe::tests::coreset_aggregates_top_k_mass_only_over_valid_tokens ... ok
+test moe::tests::dispatch_groups_experts_in_deterministic_order ... ok
+test moe::tests::non_finite_logits_fail_closed ... ok
+test moe::tests::coreset_is_not_applied_outside_preview ... ok
+test moe::tests::routed_and_shared_expert_outputs_are_combined_in_bf16 ... ok
+test moe::tests::router_preserves_top_eight_and_normalizes_selected_weights ... ok
+test moe::tests::router_projection_uses_bf16_linear_output ... ok
+test moe::tests::stable_top_k_breaks_equal_logits_by_expert_index ... ok
+test moe::tests::zero_weight_masked_experts_are_not_required_by_cpu_execution ... ok
+test residency::tests::block_compute_waits_for_all_routed_and_shared_expert_chunks ... ok
+test residency::tests::expert_load_plan_rejects_non_bf16_and_incomplete_chunk_coverage ... ok
+test residency::tests::expert_load_tasks_intersect_tensor_chunks_without_exceeding_bound ... ok
+test residency::tests::failed_chunk_read_rolls_back_the_admitted_expert ... ok
+test residency::tests::prefetch_order_is_priority_then_layer_then_expert ... ok
+test residency::tests::prefetch_set_keeps_unmasked_routes_for_invalid_tokens ... ok
+test residency::tests::prefetch_set_uses_coreset_not_masked_top_k_experts ... ok
+test residency::tests::scheduler_graph_carries_only_ids_and_compute_dependency ... ok
+test cpu_backend::tests::two_backends_isolate_kv_state ... ok
+test residency::tests::cpu_cache_streams_and_protects_expert_residency ... ok
+test residency::tests::prefetch_ordered_loads_requests_in_deterministic_priority_order ... ok
+test weights::tests::checkpoint_linear_rejects_bad_shapes_and_missing_tensors ... ok
+test residency::tests::shared_expert_weights_use_the_same_bounded_cache_and_in_flight_guards ... ok
+test residency::tests::in_flight_expert_is_not_evicted_under_cache_pressure ... ok
+test residency::tests::expert_stream_rejects_a_shard_replaced_with_different_tensor_offsets ... ok
+test residency::tests::failed_rollback_preserves_the_root_error_and_can_be_retried ... ok
+test weights::tests::resolves_full_attention_projection_shapes_and_reads_qk_norms ... ok
+test weights::tests::gathers_one_routed_expert_and_shared_expert_from_stacked_safetensors ... ok
+test weights::tests::resolves_gdn_projection_names_and_reads_compact_parameters ... ok
+test weights::tests::checkpoint_linear_streams_bf16_rows_and_matches_reference ... ok
+
+test result: ok. 103 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/bin/inspect_checkpoint.rs (target/debug/build/claymore-model-clover/36f7b14e2ba6435a/out/inspect_checkpoint-36f7b14e2ba6435a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_low_confidence.rs (target/debug/build/claymore-model-clover/3afc688326070a87/out/m11_4_low_confidence-3afc688326070a87)
+
+running 16 tests
+test a_session_cancelled_before_its_first_step_runs_no_forward ... ok
+test complete_preview_blocks_beyond_the_context_are_refused_before_any_forward ... ok
+test cancellation_during_expert_streaming_is_terminal_and_clears_state ... ok
+test prefill_commits_state_and_previews_leave_it_untouched ... ok
+test expert_stream_io_failure_is_terminal_and_clears_state ... ok
+test incremental_causal_replay_matches_a_single_shot_prefill ... ok
+test session_completion_clears_backend_state ... ok
+test low_confidence_accepts_the_first_block_and_eos_truncates_it ... ok
+test p10_blocks_completed_counts_only_effective_commits ... ok
+test unmapped_head_rows_follow_the_explicit_policy_on_the_real_backend ... ok
+test stop_token_ids_truncate_the_block_on_the_real_backend ... ok
+test active_penalties_are_validated_and_executed_end_to_end ... ok
+test pad_token_id_is_explicit_and_the_mask_row_is_reserved ... ok
+test greedy_trajectory_is_reproducible_across_fresh_backends ... ok
+test strict_threshold_falls_back_through_every_iteration ... ok
+test concurrent_sessions_stay_isolated_with_independent_resource_budgets ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/m11_4_pinned_checkpoint.rs (target/debug/build/claymore-model-clover/773d10d80865830f/out/m11_4_pinned_checkpoint-773d10d80865830f)
+
+running 2 tests
+test pinned_checkpoint_preview_and_causal_forward_preserve_state_contracts ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+test pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_upstream_differential.rs (target/debug/build/claymore-model-clover/d17f2d2f705fefdf/out/m11_4_upstream_differential-d17f2d2f705fefdf)
+
+running 2 tests
+test natural_routing_matches_upstream_to_the_routing_frontier ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+test pinned_upstream_routing_matches_the_full_numeric_chain ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_upstream_logits_forensics.rs (target/debug/build/claymore-model-clover/191f5f0964cf2171/out/m11_4_upstream_logits_forensics-191f5f0964cf2171)
+
+running 1 test
+test preview_logit_ranking_forensics_on_the_pinned_checkpoint ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-model-gemma/1a45242130b1bb77/out/claymore_model_gemma-1a45242130b1bb77)
+
+running 52 tests
+test canvas::tests::committed_positions_cannot_be_overwritten ... ok
+test canvas::tests::default_canvas_has_audited_length_and_starts_masked ... ok
+test canvas::tests::invalid_confidence_and_threshold_are_rejected ... ok
+test canvas::tests::invalid_batch_is_rejected_without_partial_mutation ... ok
+test canvas::tests::iteration_commits_only_confident_positions ... ok
+test config::tests::layer_geometry_matches_the_weight_shapes ... ok
+test config::tests::accepts_exactly_the_pinned_configuration ... ok
+test config::tests::parses_bf16_config_without_assuming_optional_fields ... ok
+test config::tests::rejects_inconsistent_layer_geometry ... ok
+test config::tests::rejects_unknown_layer_types_and_bad_rope_parameters ... ok
+test checkpoint::tests::expected_inventory_for_the_pinned_configuration_has_1047_entries ... ok
+test config::tests::pinned_validation_refuses_any_material_change ... ok
+test executor::tests::cancellation_is_observed_at_the_step_boundary ... ok
+test config::tests::rejects_zero_dimensions ... ok
+test executor::tests::steps_out_of_order_are_refused_with_typed_errors ... ok
+test executor::tests::the_reference_emits_the_argmax_canvas ... ok
+test executor::tests::denoising_commits_the_entropy_bound_prefix_and_renoises_the_rest ... ok
+test executor::tests::backend_failures_are_typed_and_recorded ... ok
+test executor::tests::the_whole_block_runs_through_the_m9_orchestrator ... ok
+test generation::tests::accepts_and_pins_the_audited_generation_config ... ok
+test config::tests::rejects_implicit_or_unsupported_precision ... ok
+test generation::tests::missing_fields_are_not_silently_defaulted ... ok
+test generation::tests::rejects_invalid_policies_and_pin_drift ... ok
+test generation_loop::tests::entropy_of_a_uniform_distribution_is_high ... ok
+test generation_loop::tests::pinned_policy_matches_the_audited_generation_config ... ok
+test generation_loop::tests::entropy_of_a_peaked_distribution_is_below_the_bound ... ok
+test generation_loop::tests::policy_validation_rejects_broken_bounds ... ok
+test generation_loop::tests::acceptance_keeps_low_entropy_positions_and_renoises_the_rest ... ok
+test rng::tests::is_deterministic_and_bounded ... ok
+test generation_loop::tests::stability_and_confidence_stop_the_loop ... ok
+test rng::tests::single_value_bound_is_zero ... ok
+test sampling::tests::acceptance_always_accepts_the_lowest_entropy_token ... ok
+test rng::tests::known_sequence_is_pinned ... ok
+test checkpoint::tests::rejects_duplicate_tensor_across_shards ... ok
+test sampling::tests::entropy_of_uniform_and_peaked_rows_matches_definition ... ok
+test sampling::tests::acceptance_rejects_invalid_entropy_and_shapes ... ok
+test sampling::tests::policy_builders_produce_the_pinned_sampler_values ... ok
+test sampling::tests::renoise_only_replaces_non_accepted_positions ... ok
+test sampling::tests::acceptance_is_the_reference_entropy_bound_prefix ... ok
+test sampling::tests::sampling_is_deterministic_for_a_fixed_seed ... ok
+test sampling::tests::entropy_rejects_nan_infinite_and_empty_inputs ... ok
+test checkpoint::tests::rejects_missing_directory_config_and_generation_config ... ok
+test checkpoint::tests::structural_open_does_not_claim_pin_compliance ... ok
+test checkpoint::tests::opens_a_consistent_synthetic_checkpoint_and_reads_tensors ... ok
+test checkpoint::tests::rejects_total_size_mismatch_and_mixed_dtypes ... ok
+test checkpoint::tests::rejects_malformed_indexes_and_unsafe_shard_names ... ok
+test checkpoint::tests::rejects_missing_shard_unexpected_tensor_wrong_shard_and_missing_tensor ... ok
+test sampling::tests::argmax_uses_first_index_on_ties_and_rejects_nan ... ok
+test sampling::tests::temperature_scaling_is_applied_before_sampling ... ok
+test sampling::tests::stability_requires_the_reference_history_window ... ok
+test stream::tests::decoder_plan_matches_the_pinned_inventory_shape_rules ... ok
+test stream::tests::lru_victims_free_the_oldest_first_and_stop_at_the_soft_budget ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/verify_checkpoint.rs (target/debug/build/claymore-model-gemma/72d7fe6ab54d098d/out/verify_checkpoint-72d7fe6ab54d098d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/decoder_layer_bisect.rs (target/debug/build/claymore-model-gemma/8359c1fd4c69ac44/out/decoder_layer_bisect-8359c1fd4c69ac44)
+
+running 1 test
+test decoder_layers_reproduce_the_reference_when_fed_reference_inputs_and_caches ... ignored, requires the pinned checkpoint (release profile)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/golden_cpu.rs (target/debug/build/claymore-model-gemma/4f0df8764dadca00/out/golden_cpu-4f0df8764dadca00)
+
+running 7 tests
+test decoder_chain_drift_is_tracked_against_pinned_upstream ... ignored, requires the pinned checkpoint and venv-pinned golden files (release profile)
+test encoder0_router_matches_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test encoder_chain_drift_is_tracked_against_pinned_upstream ... ignored, requires the pinned checkpoint and venv-pinned golden files (release profile)
+test encoder_layer0_projections_match_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test encoder_layers_match_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test text_embedding_matches_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test vision_chain_drift_is_tracked_against_pinned_upstream ... ignored, requires the pinned checkpoint and venv-pinned golden files (release profile)
+
+test result: ok. 0 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/golden_cpu_layer_bisect.rs (target/debug/build/claymore-model-gemma/00fce69ef34d0788/out/golden_cpu_layer_bisect-00fce69ef34d0788)
+
+running 1 test
+test encoder_layers_reproduce_the_reference_when_fed_reference_inputs ... ignored, requires the pinned checkpoint (release profile)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_order_parity.rs (target/debug/build/claymore-model-gemma/ce2f911cf71a5f0f/out/kernel_order_parity-ce2f911cf71a5f0f)
+
+running 9 tests
+test masked_rows_keep_the_reference_conventions ... ok
+test regenerate_glibc_2_39_reference_tables ... ignored, rewrites the committed reference tables; only sound on the glibc 2.39 reference host
+test report_divergence_against_installed_libm ... ignored
+test softmax_kernel_order_matches_the_reference_bit_for_bit ... ok
+test rms_norm_kernel_order_matches_the_reference_bit_for_bit ... ok
+test portable_expf_matches_glibc ... ok
+test portable_tanhf_matches_glibc ... ok
+test scatter_add_kernel_order_matches_the_reference_bit_for_bit ... ok
+test portable_expm1f_matches_glibc ... ok
+
+test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/kernel_provenance.rs (target/debug/build/claymore-model-gemma/4a3d07b1f3bc9a63/out/kernel_provenance-4a3d07b1f3bc9a63)
+
+running 2 tests
+test every_versioned_ptx_and_cuda_source_is_in_the_manifest ... ok
+test cuda_sources_and_ptx_match_the_committed_provenance_manifest ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/m10_reference.rs (target/debug/build/claymore-model-gemma/e057fc140861f541/out/m10_reference-e057fc140861f541)
+
+running 2 tests
+test every_bisect_fixture_family_is_present ... ok
+test committed_reference_set_matches_the_pinned_manifest ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+
+     Running tests/real_checkpoint.rs (target/debug/build/claymore-model-gemma/df0d20d4fe2e4f44/out/real_checkpoint-df0d20d4fe2e4f44)
+
+running 3 tests
+test pinned_checkpoint_matches_the_audited_inventory ... ok
+test pinned_checkpoint_reads_bounded_real_weight_payloads ... ok
+test pinned_checkpoint_rejects_a_missing_shard ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vision_layer_bisect.rs (target/debug/build/claymore-model-gemma/b2dc934268f48b74/out/vision_layer_bisect-b2dc934268f48b74)
+
+running 1 test
+test vision_layers_reproduce_the_reference_when_fed_reference_inputs ... ignored, requires the pinned checkpoint (release profile)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-runtime/9d24593c5ba927b1/out/claymore_runtime-9d24593c5ba927b1)
+
+running 60 tests
+test diffusion::tests::a_step_never_routes_to_an_unregistered_executor_key ... ok
+test diffusion::tests::a_key_may_drive_at_most_one_open_session_at_a_time ... ok
+test diffusion::tests::a_failed_session_cleanup_is_reported_on_the_session ... ok
+test diffusion::tests::a_panicking_adapter_fails_the_session_instead_of_leaking_the_task ... ok
+test diffusion::tests::a_step_of_one_session_never_runs_on_another_sessions_adapter ... ok
+test diffusion::tests::adapter_instance_identity_survives_a_move_and_differs_across_instances ... ok
+test diffusion::tests::boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test diffusion::tests::cancel_with_executor_flushes_cleanup_immediately_at_a_safe_boundary ... ok
+test diffusion::tests::cancel_with_executor_rejects_a_foreign_key ... ok
+test diffusion::tests::a_terminal_notification_never_resets_a_foreign_adapter ... ok
+test diffusion::tests::cancellation_during_a_step_notifies_adapter_after_the_step_returns ... ok
+test diffusion::tests::cancellation_during_successful_step_counts_effect_before_cancel ... ok
+test diffusion::tests::cancellation_is_observed_at_step_boundary ... ok
+test diffusion::tests::diffusion_task_ids_are_typed_and_never_leak_raw_scheduler_ids ... ok
+test diffusion::tests::closed_sessions_are_reclaimed_only_after_notification_delivery ... ok
+test diffusion::tests::equal_priority_sessions_are_fifo_and_not_interleaved ... ok
+test diffusion::tests::executes_multiple_blocks_in_deterministic_order ... ok
+test diffusion::tests::failure_cancels_remaining_dependent_steps ... ok
+test diffusion::tests::failure_does_not_cancel_an_independent_session ... ok
+test diffusion::tests::invalid_plans_reject_empty_wrong_block_and_missing_validation ... ok
+test diffusion::tests::plan_rejects_missing_validation_and_non_contiguous_denoising ... ok
+test diffusion::tests::pre_cancelled_session_is_terminal_without_scheduler_tasks ... ok
+test diffusion::tests::one_run_one_flushes_all_pending_terminal_notifications_in_order ... ok
+test diffusion::tests::pre_step_cancellation_counts_every_cancelled_step ... ok
+test diffusion::tests::queued_cancel_flushes_adapter_cleanup_on_next_safe_runtime_call ... ok
+test diffusion::tests::queued_cancellation_and_failure_dependants_count_exactly_once ... ok
+test diffusion::tests::queued_session_can_be_cancelled_before_execution ... ok
+test diffusion::tests::token_cancellation_after_admission_prevents_step_execution ... ok
+test diffusion::tests::skipped_steps_never_count_as_completed_work_or_blocks ... ok
+test profile::tests::profile_rejects_expert_cache_outside_model_working_set ... ok
+test profile::tests::profile_rejects_host_working_set_plus_pinned_over_budget ... ok
+test profile::tests::profile_rejects_pinned_budget_that_overcommits_disjoint_host_envelopes ... ok
+test profile::tests::profile_rejects_unsupported_stream_topology ... ok
+test profile::tests::profile_rejects_working_set_over_soft_vram_budget ... ok
+test profile::tests::reference_rtx5090_profile_loads_and_converts_to_runtime_budgets ... ok
+test scheduled::tests::diffusion_and_request_task_identifier_spaces_cannot_be_confused ... ok
+test scheduled::tests::dependent_request_waits_for_predecessor_completion ... ok
+test scheduled::tests::failed_transfer_discards_dependent_request_payload ... ok
+test scheduled::tests::failed_request_cancels_dependent_request ... ok
+test scheduled::tests::pre_cancelled_request_cancels_scheduler_task ... ok
+test scheduled::tests::request_submitted_after_cancelled_dependency_is_cancelled_and_payload_pruned ... ok
+test scheduled::tests::hardware_profile_supplies_scheduler_configuration ... ok
+test scheduled::tests::request_submitted_after_failed_dependency_is_cancelled_and_payload_pruned ... ok
+test scheduled::tests::scheduled_runtime_collects_compute_request_metrics ... ok
+test scheduled::tests::scheduled_runtime_facade_drives_diffusion_sessions ... ok
+test scheduled::tests::queued_cancellation_prevents_strategy_execution ... ok
+test scheduled::tests::strategy_panic_fails_request_and_cancels_dependent_work ... ok
+test scheduled::tests::transfer_task_and_compute_request_share_one_dependency_graph ... ok
+test tests::cancellation_takes_precedence_over_a_simultaneous_strategy_error ... ok
+test tests::cancellation_during_strategy_discards_output ... ok
+test tests::pre_cancelled_request_never_enters_strategy ... ok
+test tests::invalid_runtime_configuration_is_rejected ... ok
+test tests::oversized_input_is_rejected_before_request_id_is_consumed ... ok
+test tests::runtime_executes_a_model_neutral_request_end_to_end ... ok
+test tests::strategy_failure_is_reported_as_failed_request ... ok
+test scheduled::tests::scheduled_runtime_reserves_compute_queue_for_request_payloads ... ok
+test tests::strategy_receives_its_own_request_id_and_metadata ... ok
+test tests::request_id_exhaustion_is_reported_without_wrapping ... ok
+test tests::request_ids_are_monotonic_and_runtime_state_is_reused ... ok
+test tests::strategy_panic_propagates_and_consumes_the_request_id ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/diffusion_orchestration.rs (target/debug/build/claymore-runtime/3fc6772d7b7a9fbe/out/diffusion_orchestration-3fc6772d7b7a9fbe)
+
+running 5 tests
+test pre_cancelled_plan_is_visible_but_never_scheduled ... ok
+test retry_uses_a_new_session_instead_of_resuming_terminal_state ... ok
+test synthetic_cancellation_is_observed_at_a_safe_boundary ... ok
+test synthetic_failure_isolated_and_reported_without_gpu ... ok
+test synthetic_multiblock_session_reports_progress_and_phase_metrics ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_review_regressions.rs (target/debug/build/claymore-runtime/1cc26a9850ad0c90/out/m11_4_review_regressions-1cc26a9850ad0c90)
+
+running 18 tests
+test p1_a_foreign_orchestrators_executor_key_is_rejected ... ok
+test p1_a_reclaimed_executor_key_cannot_admit_a_new_session ... ok
+test p1_a_step_of_session_a_must_not_run_on_adapter_b ... ok
+test p1_alternate_driving_with_the_wrong_adapter_is_rejected ... ok
+test p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation ... ok
+test p1_c_a_moved_instance_keeps_driving_its_key ... ok
+test p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one ... ok
+test p1_c_a_terminal_notification_after_a_failed_cleanup_releases_exactly_once ... ok
+test p1_one_adapter_instance_cannot_hold_two_live_keys ... ok
+test p1_c_two_generations_alternate_without_mixing_instances ... ok
+test p2_a_deferred_notification_must_not_reach_a_foreign_adapter ... ok
+test p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification ... ok
+test p4_failed_cleanup_stays_pending_until_owner_retry_succeeds ... ok
+test p5_boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test p5_pre_step_cancellation_counts_every_cancelled_step ... ok
+test p6_one_run_flushes_all_pending_notifications_in_session_order ... ok
+test p7_diffusion_task_ids_must_not_reach_the_request_scheduler ... ok
+test p8_retention_stays_bounded_when_the_host_reclaims_each_result ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-scheduler/c3838fc0abceb3ce/out/claymore_scheduler-c3838fc0abceb3ce)
+
+running 20 tests
+test executor::tests::executor_failure_fails_task_and_cancels_dependents ... ok
+test executor::tests::each_runner_drives_only_its_own_queue ... ok
+test executor::tests::runner_reports_idle_without_invoking_executor ... ok
+test executor::tests::runner_executes_on_caller_and_releases_dependents_only_after_success ... ok
+test tests::cancellation_cursor_returns_only_new_events ... ok
+test tests::cancellation_index_tracks_direct_and_transitive_cancellations ... ok
+test tests::cancelling_running_prefetch_releases_concurrency_slot ... ok
+test executor::tests::queue_runner_metrics_are_scoped_to_its_logical_queue ... ok
+test tests::cancelling_prefetch_releases_lookahead_capacity ... ok
+test tests::dependent_task_becomes_ready_only_after_completion ... ok
+test tests::dispatches_by_priority_then_fifo_within_each_queue ... ok
+test tests::duplicate_and_unknown_dependencies_are_rejected ... ok
+test tests::failed_dependency_cancels_descendants_but_not_unrelated_work ... ok
+test tests::invalid_configuration_is_rejected ... ok
+test tests::prefetch_concurrency_and_lookahead_are_bounded ... ok
+test tests::queues_are_independent ... ok
+test tests::running_tasks_cannot_be_cancelled_or_completed_twice ... ok
+test tests::submission_cancels_tasks_with_already_failed_or_cancelled_dependencies ... ok
+test tests::terminal_records_are_compacted_and_remain_inspectable_as_dependencies ... ok
+test tests::zero_prefetch_concurrency_disables_prefetch_admission ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/claymore-tensor/11d21412b717d594/out/claymore_tensor-11d21412b717d594)
+
+running 124 tests
+test activations::tests::scalar_activation_contract_is_bit_exact_at_extremes ... ok
+test activations::tests::sigmoid_has_stable_finite_and_infinite_semantics ... ok
+test activations::tests::silu_matches_reference_values_for_f32 ... ok
+test activations::tests::silu_has_explicit_nan_and_infinity_semantics ... ok
+test activations::tests::silu_preserves_bf16_output_dtype_and_rounds_once ... ok
+test aten_topk::tests::keeps_every_expert_of_a_tied_group ... ok
+test aten_topk::tests::reproduces_the_pinned_upstream_tie_order ... ok
+test aten_topk::tests::reproduces_the_pinned_upstream_tie_order_from_the_raw_logits ... ok
+test aten_topk::tests::selects_the_largest_values ... ok
+test bf16::tests::equality_compares_raw_bits_not_numeric_value ... ok
+test bf16::tests::exact_values_convert_in_both_directions ... ok
+test bf16::tests::fp32_grid_rounds_monotonically ... ok
+test bf16::tests::special_values_and_limits_are_defined ... ok
+test clover_gdn::tests::bf16_preview_output_is_rounded_once_after_fp32_accumulation ... ok
+test clover_gdn::tests::block_preview_competes_local_value_with_gate_decayed_history_bucket ... ok
+test clover_gdn::tests::causal_and_preview_convolutions_match_pinned_upstream_cpu_fixtures ... ok
+test clover_gdn::tests::block_preview_preserves_nan_from_invalid_queries_and_values ... ok
+test clover_gdn::tests::causal_conv_advances_only_valid_tokens_and_preserves_history_on_padding ... ok
+test bf16::tests::subnormal_rounding_and_halfway_to_zero ... ok
+test bf16::tests::round_to_nearest_even_ties_and_neighbours ... ok
+test bf16::tests::nan_widening_quiets_and_from_f32_canonicalizes_for_every_pattern ... ok
+test clover_gdn::tests::causal_conv_masks_invalid_values_but_preserves_nan_multiplication ... ok
+test clover_gdn::tests::causal_conv_propagates_nan_and_infinite_limits ... ok
+test clover_gdn::tests::clover_full_attention_mask_commit_matches_pinned_upstream_fixture ... ok
+test bf16::tests::every_bf16_value_roundtrips_through_fp32 ... ok
+test bf16::tests::bitwise_roundtrip_is_exact_for_every_16_bit_pattern ... ok
+test clover_gdn::tests::convolution_shape_error_does_not_mutate_caller_history ... ok
+test activations::torch_parity::silu_and_sigmoid_match_the_torch_cpu_kernels ... ok
+test clover_gdn::tests::full_attention_mask_distinguishes_bidirectional_preview_and_causal_commit ... ok
+test clover_gdn::tests::full_attention_mask_supports_empty_prefix_and_partial_final_block ... ok
+test clover_gdn::tests::gdn_block_preview_matches_pinned_upstream_cpu_fixture ... ok
+test clover_gdn::tests::gdn_gate_bf16_beta_is_rounded_explicitly ... ok
+test bf16::tests::widening_is_monotonic_in_magnitude_for_all_non_nan_patterns ... ok
+test clover_gdn::tests::gdn_gate_derivation_matches_softplus_decay_and_sigmoid_beta ... ok
+test clover_gdn::tests::gdn_gates_match_pinned_upstream_cpu_fixture ... ok
+test clover_gdn::tests::gdn_gates_propagate_nan_and_define_infinite_limits ... ok
+test bf16::tests::widening_is_exactly_sign_symmetric_for_every_pattern ... ok
+test clover_gdn::tests::invalid_tokens_do_not_change_recurrent_state ... ok
+test clover_gdn::tests::preview_convolution_reads_future_context_without_mutating_history ... ok
+test clover_gdn::tests::preview_is_read_only_and_masks_invalid_tokens ... ok
+test clover_gdn::tests::preview_rejects_bad_calibration_lengths ... ok
+test clover_gdn::tests::preview_with_all_tokens_invalid_returns_zero_without_nan ... ok
+test clover_gdn::tests::recurrent_commit_chunking_preserves_prefix_state_across_block_boundary ... ok
+test clover_gdn::tests::recurrent_commit_matches_pinned_upstream_cpu_fixture ... ok
+test clover_gdn::tests::recurrent_commit_preserves_nan_output_for_invalid_query_without_state_commit ... ok
+test clover_gdn::tests::recurrent_commit_updates_fp32_state_and_emits_value_reads ... ok
+test clover_gdn::tests::shape_error_does_not_partially_mutate_state ... ok
+test clover_gdn::tests::upstream_fixture_provenance_is_pinned ... ok
+test contracts::tests::bf16_is_dispatched_and_executed_by_the_cpu_reference ... ok
+test contracts::tests::contract_rejects_non_contiguous_and_mixed_devices ... ok
+test contracts::tests::cpu_capabilities_cover_both_dtypes_for_every_operation ... ok
+test contracts::tests::cpu_dispatch_refuses_vram_inputs_without_implicit_transfer ... ok
+test contracts::tests::cuda_launch_grid_limits_are_axis_specific_and_typed ... ok
+test contracts::tests::dispatch_executes_through_the_cpu_reference_backend ... ok
+test contracts::tests::dispatch_explains_an_exact_match ... ok
+test contracts::tests::dispatch_rejects_unknown_and_unsupported_backends_without_fallback ... ok
+test contracts::tests::fp16_is_not_claimed_as_supported ... ok
+test contracts::tests::scale_factor_shape_is_validated_and_explained ... ok
+test contracts::tests::scale_uses_the_elementwise_launch_grid_rule ... ok
+test diffusion::tests::attention_applies_the_additive_mask ... ok
+test contracts::tests::shape_signature_is_backend_neutral_and_checked_without_gpu ... ok
+test diffusion::tests::attention_maps_grouped_query_heads_to_the_right_kv_head ... ok
+test diffusion::tests::attention_matches_a_hand_computed_single_head_case ... ok
+test diffusion::tests::attention_output_gate_applies_sigmoid_before_elementwise_product ... ok
+test diffusion::tests::attention_output_gate_rejects_shape_mismatch ... ok
+test diffusion::tests::attention_m11_policy_keeps_fp32_scores ... ok
+test diffusion::tests::attention_m10_policy_materializes_bf16_scores ... ok
+test diffusion::tests::attention_propagates_nan_without_sanitising_it ... ok
+test diffusion::tests::canvas_prefix_mask_keeps_encoder_and_canvas_visible ... ok
+test diffusion::tests::attention_rejects_invalid_shapes_scales_and_head_counts ... ok
+test diffusion::tests::clover_full_attention_16_query_heads_map_to_two_kv_heads ... ok
+test diffusion::tests::clover_partial_rope_rotates_only_first_quarter_of_head ... ok
+test diffusion::tests::fully_masked_rows_produce_zeros_instead_of_nan ... ok
+test diffusion::tests::default_rope_matches_the_upstream_formula ... ok
+test diffusion::tests::gather_rows_and_scatter_add_round_trip_indices ... ok
+test diffusion::tests::clover_full_attention_pipeline_matches_pinned_upstream_cpu_fixture ... ok
+test diffusion::tests::gather_rows_rejects_index_dtype_and_fractional_indices ... ok
+test diffusion::tests::gelu_mul_up_matches_the_pinned_activation ... ok
+test diffusion::tests::linear_rejects_shape_and_dtype_mismatches ... ok
+test diffusion::tests::clover_partial_rope_production_configuration_matches_pinned_fixture ... ok
+test diffusion::tests::embed_gather_scales_rows_by_the_explicit_factor ... ok
+test diffusion::tests::masks_describe_causal_sliding_and_padding_visibility ... ok
+test diffusion::tests::mask_validation_rejects_fully_masked_rows ... ok
+test diffusion::tests::proportional_rope_keeps_the_full_frequency_vector_and_zeroes_the_tail ... ok
+test diffusion::tests::partial_rope_matches_pinned_upstream_bf16_fixture ... ok
+test diffusion::tests::rope_parameters_are_validated ... ok
+test diffusion::tests::router_top_k_selects_normalized_top_weights ... ok
+test diffusion::tests::row_mask_zeroes_flagged_rows ... ok
+test diffusion::tests::rotary_embedding_is_identity_at_position_zero_and_rotates_pairs ... ok
+test diffusion::tests::scale_bias_applies_explicit_vectors ... ok
+test diffusion::tests::rope_tables_repeat_the_frequencies_and_are_identity_at_position_zero ... ok
+test diffusion::tests::scale_broadcasts_an_explicit_factor ... ok
+test ops::tests::bf16_ops_reject_mixed_dtype_and_unsupported_dtype ... ok
+test diffusion::tests::linear_matches_the_explicit_projection ... ok
+test diffusion::tests::router_top_k_applies_per_expert_scale_and_rejects_bad_top_k ... ok
+test ops::tests::bf16_rms_norm_uses_bf16_scale_and_fp32_reduction ... ok
+test ops::tests::bf16_softmax_is_stable_and_normalized_after_rounding ... ok
+test ops::tests::clover_gdn_rms_norm_gate_matches_pinned_upstream_cpu_fixture ... ok
+test ops::tests::clover_zero_centered_rms_norm_matches_pinned_upstream_cpu_fixture ... ok
+test diffusion::tests::scale_scalar_rounds_once_and_keeps_the_scalar_in_fp32 ... ok
+test diffusion::tests::rotary_embedding_rejects_mismatched_tables ... ok
+test ops::tests::gdn_rms_norm_applies_silu_gate_before_single_output_rounding ... ok
+test ops::tests::matmul_matches_reference_result ... ok
+test ops::tests::rms_norm_applies_explicit_scale ... ok
+test ops::tests::mul_is_elementwise_and_rejects_mixed_dtype ... ok
+test ops::tests::add_is_elementwise_and_rejects_implicit_broadcast ... ok
+test diffusion::tests::widening_is_the_only_cross_dtype_operation_and_is_exact ... ok
+test ops::tests::softmax_is_stable_for_large_logits ... ok
+test ops::tests::stable_descending_order_orders_special_values_like_total_cmp ... ok
+test ops::tests::bf16_add_rounds_only_the_output ... ok
+test ops::tests::bf16_matmul_accumulates_in_fp32 ... ok
+test diffusion::tests::soft_cap_saturates_at_the_cap ... ok
+test ops::tests::zero_centered_rms_norm_adds_one_in_fp32 ... ok
+test ops::tests::bf16_shape_scale_layout_and_epsilon_errors_are_typed ... ok
+test ops::tests::stable_descending_order_breaks_equal_scores_by_ascending_index ... ok
+test tests::contiguous_layout_uses_checked_element_strides ... ok
+test tests::rejects_rank_mismatch_zero_dimensions_and_overflow ... ok
+test tests::bf16_storage_uses_two_bytes_per_element_and_releases_explicitly ... ok
+test tests::non_contiguous_layout_is_not_misreported_as_contiguous ... ok
+test tests::tensor_rejects_misaligned_byte_offsets ... ok
+test tests::storage_capacity_is_checked_including_offset ... ok
+test tests::view_cannot_escape_parent_tensor_span ... ok
+test tests::tensor_accepts_aligned_nonzero_byte_offsets ... ok
+test tests::strided_view_checks_byte_span_and_borrows_storage ... ok
+
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+### EXIT=0 : cargo test --workspace --all-targets --locked
+### stub built
+### cargo test -p claymore-memory --features cuda-driver --lib --locked
+   Compiling claymore-scheduler v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-scheduler)
+   Compiling claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+   Compiling claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.98s
+     Running unittests src/lib.rs (target/debug/build/claymore-memory/99e070b797d2b090/out/claymore_memory-99e070b797d2b090)
+
+running 65 tests
+test cuda::tests::cuda_manager_reports_device_memory ... ignored, requires a CUDA driver and a usable NVIDIA device
+test cuda::tests::hardware_poll_retires_completed_transfer_before_admission_without_wait ... ignored, requires a CUDA driver and a usable NVIDIA device
+test cuda::tests::injected_create_event_failure_leaves_every_allocation_releasable ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_event_record_failure_with_successful_sync_lifts_every_guard ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_event_record_failure_with_sync_error_preserves_gpu_guards ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_launch_failure_with_successful_sync_releases_every_allocation ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_launch_failure_with_sync_error_poisons_and_pins_all_allocations ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_m10_event_record_failure_with_successful_sync_lifts_every_guard ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_m10_launch_failure_with_successful_sync_releases_every_allocation ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_m10_launch_failure_with_sync_error_poisons_and_pins_all_allocations ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_m10_partial_guard_failure_with_successful_sync_lifts_only_installed_guards ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_partial_guard_failure_with_successful_sync_lifts_only_installed_guards ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_partial_guard_failure_with_sync_error_poisons_and_pins_all_allocations ... ignored, requires a CUDA driver; fault injection targets the real manager
+test cuda::tests::injected_event_synchronization_failure_preserves_pending_event_and_guards ... ok
+test cuda::tests::failed_backend_release_retains_policy_ownership_until_retry_succeeds ... ok
+test cuda::tests::injected_not_ready_event_keeps_event_and_allocation_guard ... ok
+test cuda::tests::injected_query_failure_preserves_pending_event_and_every_guard ... ok
+test cuda::tests::injected_stream_synchronization_error_is_not_treated_as_success ... ok
+test cuda::tests::launch_recovery_keeps_guard_while_another_pending_transfer_uses_allocation ... ok
+test cuda::tests::launch_recovery_poisons_and_pins_every_touched_allocation_when_sync_fails ... ok
+test cuda::tests::logical_ticks_must_be_monotonic ... ok
+test cuda::tests::manager_tracker_poll_and_admission_share_the_production_state ... ok
+test cuda::tests::manager_tracker_wait_and_shared_event_retirement_preserve_guards ... ok
+test cuda::tests::manager_tracker_wait_failure_keeps_event_and_every_guard ... ok
+test cuda::tests::release_guard_rejects_tick_before_safe_horizon ... ok
+test cuda::tests::successful_event_retirement_lifts_guards_only_after_last_shared_event ... ok
+test cuda::tests::transfer_token_clones_share_completion_state ... ok
+test cuda::tests::unrelated_event_query_error_fails_closed_before_admission_planning ... ok
+test cuda_executor::tests::taking_read_result_transfers_ownership_and_removes_retained_bytes ... ok
+test cuda_tensor::tests::cuda_backend_uses_the_dtype_neutral_name ... ok
+test cuda_tensor::tests::cuda_capabilities_declare_only_implemented_f32_and_bf16_vram_ops ... ok
+test device::tests::aliased_copy_is_rejected_without_mutating_the_buffer ... ok
+test device::tests::completion_horizon_cannot_be_moved_backwards ... ok
+test device::tests::cpu_adapter_allocates_copies_and_releases_buffers ... ok
+test device::tests::cpu_adapter_rejects_duplicate_ids_and_non_monotonic_ticks ... ok
+test device::tests::cpu_adapter_uses_memory_policy_for_deterministic_eviction ... ok
+test device::tests::device_capabilities_are_reported_consistently_by_manager ... ok
+test device::tests::expert_allocations_must_use_vram ... ok
+test device::tests::expert_cache_max_is_enforced_by_cpu_device_manager ... ok
+test device::tests::failed_backend_release_keeps_buffer_and_accounting_for_retry ... ok
+test device::tests::release_confirms_backend_release_before_removing_accounting ... ok
+test device::tests::in_flight_guard_prevents_release_and_eviction_until_horizon ... ok
+test device::tests::zero_sized_allocation_is_rejected_without_accounting ... ok
+test executor::tests::executor_rejects_compute_queue_without_consuming_operation ... ok
+test executor::tests::failed_prerequisite_discards_cancelled_memory_payloads ... ok
+test executor::tests::memory_executor_reports_operation_counts_and_bytes ... ok
+test lifecycle::tests::monotonic_tick_rejects_backward_transition ... ok
+test tests::adaptive_eviction_prefers_the_lower_reload_cost ... ok
+test lifecycle::tests::release_horizon_is_inclusive_and_never_early ... ok
+test tests::adaptive_eviction_prioritizes_coldness_before_reload_cost ... ok
+test tests::adaptive_eviction_treats_unknown_reload_cost_as_zero_only_after_heat_and_recency ... ok
+test tests::admission_succeeds_without_eviction_when_under_limit ... ok
+test tests::confirm_eviction_releases_accounted_capacity ... ok
+test tests::detects_duplicate_allocations ... ok
+test tests::equal_priority_evictions_use_lexicographic_allocation_id ... ok
+test tests::expert_cache_admission_enforces_max_and_selects_only_idle_experts ... ok
+test tests::joint_expert_admission_uses_one_minimal_vram_victim_set ... ok
+test executor::tests::scheduler_drives_cpu_memory_operations_in_dependency_order ... ok
+test tests::joint_expert_admission_prioritizes_expert_victim_over_older_general_allocation ... ok
+test tests::in_flight_allocations_are_never_selected ... ok
+test tests::lru_plan_selects_oldest_idle_allocation ... ok
+test lifecycle::tests::monotonic_tick_accepts_equal_and_forward_transitions ... ok
+test tests::vram_soft_target_is_best_effort_but_hard_ceiling_is_mandatory ... ok
+test tests::vram_soft_budget_triggers_proactive_eviction_before_hard_ceiling ... ok
+test tests::rejects_invalid_budget_relationships ... ok
+
+test result: ok. 52 passed; 0 failed; 13 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+### EXIT=0 : cargo test -p claymore-memory --features cuda-driver --lib --locked
+### cargo test -p claymore-cuda --features cuda-driver --lib --locked
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/claymore-cuda/acefa3b772ab5f48/out/claymore_cuda-acefa3b772ab5f48)
+
+running 11 tests
+test compute::tests::bf16_ptx_declares_round_to_nearest_even_and_fp32_accumulation ... ok
+test compute::tests::grid_rounding_and_axis_limits_are_explicit ... ok
+test driver::tests::driver_error_conversion_preserves_operation_and_code ... ok
+test driver::tests::hardware_device_buffer_free_is_explicit_and_idempotent ... ignored, requires a CUDA driver and a usable NVIDIA device
+test driver::tests::hardware_stream_synchronize_completes_async_copy ... ignored, requires a CUDA driver and a usable NVIDIA device
+test driver::tests::hardware_streams_are_explicitly_non_blocking ... ignored, requires a CUDA driver and a usable NVIDIA device
+test driver::tests::event_query_status_conversion_distinguishes_complete_pending_and_driver_failure ... ok
+test driver::tests::resources_must_share_the_same_context ... ok
+test tests::disabled_backend_reports_actionable_error ... ok
+test compute::tests::embedded_ptx_targets_blackwell_sm_120 ... ok
+test driver::tests::zero_sized_allocations_are_rejected_before_driver_calls ... ok
+
+test result: ok. 8 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+### EXIT=0 : cargo test -p claymore-cuda --features cuda-driver --lib --locked
+### cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
+warning: unused dependency `claymore-core`
+  --> crates/claymore-cuda/Cargo.toml:13:1
+   |
+13 | claymore-core = { path = "../claymore-core" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-core`
+warning: `claymore-cuda` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+### EXIT=0 : cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
+### cargo check -p claymore-memory --features cuda-driver --all-targets --locked
+    Checking claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+    Checking claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Checking claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.24s
+### EXIT=0 : cargo check -p claymore-memory --features cuda-driver --all-targets --locked
+### cargo check -p claymore-cli --features cuda-driver --locked
+    Checking claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+### EXIT=0 : cargo check -p claymore-cli --features cuda-driver --locked
+### cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.02s
+### EXIT=0 : cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
+### cargo clippy --workspace --all-targets --locked -- -D warnings
+    Checking claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+    Checking claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Checking claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Checking claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+    Checking claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+warning: unused dependency `claymore-cuda`
+  --> crates/claymore-cli/Cargo.toml:13:1
+   |
+13 | claymore-cuda = { path = "../claymore-cuda" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-cuda`
+warning: `claymore-cli` (manifest) generated 1 warning
+warning: unused dependency `thiserror`
+  --> crates/claymore-core/Cargo.toml:10:1
+   |
+10 | thiserror.workspace = true
+   | ^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `thiserror`
+warning: `claymore-core` (manifest) generated 1 warning
+warning: unused dependency `claymore-core`
+  --> crates/claymore-cuda/Cargo.toml:13:1
+   |
+13 | claymore-core = { path = "../claymore-core" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-core`
+warning: `claymore-cuda` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.48s
+### EXIT=0 : cargo clippy --workspace --all-targets --locked -- -D warnings
+### cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
+    Checking claymore-cuda v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cuda)
+    Checking claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Checking claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Checking claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+warning: unused dependency `claymore-core`
+  --> crates/claymore-cuda/Cargo.toml:13:1
+   |
+13 | claymore-core = { path = "../claymore-core" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-core`
+warning: `claymore-cuda` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.30s
+### EXIT=0 : cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
+### cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.31s
+### EXIT=0 : cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
+### rustup run 1.86 cargo test --workspace --all-targets --locked
+   Compiling claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+   Compiling claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+   Compiling claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.00s
+     Running unittests src/lib.rs (target/debug/deps/claymore_checkpoint-e955be3f7089ce06)
+
+running 15 tests
+test sha256::tests::matches_fips_vectors ... ok
+test sha256::tests::streaming_updates_handle_padding_boundaries ... ok
+test strict_json::tests::preserves_order_and_types ... ok
+test strict_json::tests::rejects_duplicate_keys_at_every_level ... ok
+test strict_json::tests::accepts_exact_integral_float_metadata_without_rounding ... ok
+test sha256::tests::streaming_reader_handles_short_reads ... ok
+test safetensors::tests::detects_a_file_truncated_after_open ... ok
+test safetensors::tests::rejects_truncated_and_oversized_headers ... ok
+test safetensors::tests::reads_a_tensor_range_relative_to_the_payload_not_to_the_file ... ok
+test safetensors::tests::reads_valid_bf16_and_f32_tensors_without_whole_shard_copy ... ok
+test safetensors::tests::rejects_malformed_json_duplicate_names_and_empty_names ... ok
+test safetensors::tests::rejects_metadata_that_is_not_a_string_map ... ok
+test safetensors::tests::rejects_unsupported_dtypes_and_bad_entries ... ok
+test safetensors::tests::rejects_shape_mismatch_alignment_overlap_gap_and_bounds ... ok
+test sha256::tests::streaming_updates_preserve_partial_blocks_across_calls ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (target/debug/deps/claymore_cli-84135de545918584)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_core-31c25e8176766056)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_cuda-7465ef25c84f863e)
+
+running 1 test
+test tests::disabled_backend_reports_actionable_error ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_device-f4d58bd8342d77fe)
+
+running 14 tests
+test tests::allocation_failure_is_reported_as_out_of_memory ... ok
+test tests::borrowed_completion_token_keeps_buffers_borrowed_until_drop ... ok
+test tests::cloned_device_handle_shares_instance_identity ... ok
+test tests::completion_token_exposes_query_and_wait_semantics ... ok
+test tests::cpu_buffer_explicit_release_is_checked_and_blocks_access ... ok
+test tests::cpu_capabilities_match_supported_operations_and_memory_tiers ... ok
+test tests::cpu_device_allocates_and_roundtrips_bytes ... ok
+test tests::cpu_device_copies_between_owned_buffers ... ok
+test tests::cpu_device_rejects_async_copy_when_capability_is_absent ... ok
+test tests::cpu_device_rejects_out_of_bounds_access ... ok
+test tests::cpu_device_rejects_unsupported_pinned_memory ... ok
+test tests::independent_devices_reject_each_others_buffers_for_all_operations ... ok
+test tests::zero_sized_allocation_is_rejected ... ok
+test tests::size_overflow_is_distinct_from_allocation_failure ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_memory-33b7f5f745f5a940)
+
+running 34 tests
+test device::tests::aliased_copy_is_rejected_without_mutating_the_buffer ... ok
+test device::tests::completion_horizon_cannot_be_moved_backwards ... ok
+test device::tests::cpu_adapter_allocates_copies_and_releases_buffers ... ok
+test device::tests::cpu_adapter_rejects_duplicate_ids_and_non_monotonic_ticks ... ok
+test device::tests::cpu_adapter_uses_memory_policy_for_deterministic_eviction ... ok
+test device::tests::device_capabilities_are_reported_consistently_by_manager ... ok
+test device::tests::expert_allocations_must_use_vram ... ok
+test device::tests::expert_cache_max_is_enforced_by_cpu_device_manager ... ok
+test device::tests::failed_backend_release_keeps_buffer_and_accounting_for_retry ... ok
+test device::tests::in_flight_guard_prevents_release_and_eviction_until_horizon ... ok
+test device::tests::release_confirms_backend_release_before_removing_accounting ... ok
+test device::tests::zero_sized_allocation_is_rejected_without_accounting ... ok
+test executor::tests::executor_rejects_compute_queue_without_consuming_operation ... ok
+test executor::tests::failed_prerequisite_discards_cancelled_memory_payloads ... ok
+test executor::tests::memory_executor_reports_operation_counts_and_bytes ... ok
+test executor::tests::scheduler_drives_cpu_memory_operations_in_dependency_order ... ok
+test lifecycle::tests::monotonic_tick_accepts_equal_and_forward_transitions ... ok
+test lifecycle::tests::monotonic_tick_rejects_backward_transition ... ok
+test lifecycle::tests::release_horizon_is_inclusive_and_never_early ... ok
+test tests::adaptive_eviction_prefers_the_lower_reload_cost ... ok
+test tests::adaptive_eviction_prioritizes_coldness_before_reload_cost ... ok
+test tests::adaptive_eviction_treats_unknown_reload_cost_as_zero_only_after_heat_and_recency ... ok
+test tests::admission_succeeds_without_eviction_when_under_limit ... ok
+test tests::confirm_eviction_releases_accounted_capacity ... ok
+test tests::detects_duplicate_allocations ... ok
+test tests::expert_cache_admission_enforces_max_and_selects_only_idle_experts ... ok
+test tests::equal_priority_evictions_use_lexicographic_allocation_id ... ok
+test tests::in_flight_allocations_are_never_selected ... ok
+test tests::joint_expert_admission_prioritizes_expert_victim_over_older_general_allocation ... ok
+test tests::joint_expert_admission_uses_one_minimal_vram_victim_set ... ok
+test tests::lru_plan_selects_oldest_idle_allocation ... ok
+test tests::rejects_invalid_budget_relationships ... ok
+test tests::vram_soft_budget_triggers_proactive_eviction_before_hard_ceiling ... ok
+test tests::vram_soft_target_is_best_effort_but_hard_ceiling_is_mandatory ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_model_clover-233f100586d74931)
+
+running 103 tests
+test checkpoint::tests::index_parser_rejects_path_traversal_and_duplicate_json_keys ... ok
+test checkpoint::tests::shard_name_parser_requires_a_complete_safe_sequence ... ok
+test checkpoint::tests::pinned_digest_manifest_covers_all_weight_artifacts ... ok
+test config::tests::parses_and_validates_the_pinned_architecture ... ok
+test config::tests::pinned_digests_match_the_published_audit_evidence ... ok
+test config::tests::rejects_invalid_probability_and_rope_values ... ok
+test config::tests::rejects_layer_pattern_and_geometry_drift ... ok
+test config::tests::rejects_pinned_auto_map_and_initializer_drift ... ok
+test config::tests::rejects_unknown_fields_and_duplicate_known_fields ... ok
+test cpu_backend::tests::attention_stage_matches_pinned_upstream_attention_fixture ... ok
+test config::tests::rejects_non_bf16_weights_and_invalid_moe_top_k ... ok
+test checkpoint::tests::inspect_validates_model_shard_and_indexed_gdn_sidecars ... ok
+test cpu_backend::tests::gdn_causal_conv_stage_matches_pinned_conv_fixture ... ok
+test cpu_backend::tests::attention_respects_prefix_holes_and_invalid_queries ... ok
+test checkpoint::tests::load_plan_is_deterministic_and_splits_large_tensors_into_bounded_chunks ... ok
+test cpu_backend::tests::gdn_gates_stage_matches_pinned_gate_fixture ... ok
+test cpu_backend::tests::gdn_norm_gate_stage_matches_pinned_rmsnorm_fixture ... ok
+test cpu_backend::tests::gdn_preview_conv_stage_matches_pinned_block_fixture ... ok
+test cpu_backend::tests::causal_error_after_recurrent_stage_leaves_no_state_mutation ... ok
+test checkpoint::tests::inspect_rejects_f32_gdn_sidecars_for_the_pinned_release ... ok
+test cpu_backend::tests::missing_expert_weights_surface_as_error ... ok
+test cpu_backend::tests::gdn_forward_matches_independent_primitive_chain ... ok
+test cpu_backend::tests::forward_moe_honours_cancellation_before_transfer ... ok
+test cpu_backend::tests::embed_rejects_out_of_vocabulary_tokens ... ok
+test cpu_backend::tests::moe_matches_execute_moe_cpu_reference ... ok
+test cpu_backend::tests::expert_cache_respects_memory_pressure ... ok
+test cpu_backend::tests::padding_positions_keep_cache_alignment ... ok
+test cpu_backend::tests::zero_centered_norm_stage_matches_pinned_norm_fixture ... ok
+test cpu_backend::tests::graph_forward_with_backend_produces_finite_logits ... ok
+test cpu_backend::tests::attention_rollback_on_io_failure_keeps_cache ... ok
+test cpu_backend::tests::rope_stage_matches_pinned_partial_rope_fixtures ... ok
+test cpu_backend::tests::preview_forward_leaves_gdn_states_bitwise_identical ... ok
+test cpu_backend::tests::invalid_tokens_do_not_advance_gdn_state ... ok
+test cpu_backend::tests::zero_weight_routes_skip_expert_loading ... ok
+test cpu_backend::tests::reset_session_clears_all_clean_state ... ok
+test cpu_backend::tests::reset_session_after_an_lru_eviction_reports_no_phantom_release_failure ... ok
+test cpu_backend::tests::causal_forward_appends_exact_keys_and_values ... ok
+test executor::tests::a_backend_cleanup_failure_reaches_the_session_and_keeps_the_adapter_closed ... ok
+test executor::tests::a_closed_adapter_refuses_a_second_plan_instead_of_reusing_request_state ... ok
+test executor::tests::a_failed_causal_replay_publishes_no_tokens ... ok
+test executor::tests::cancellation_after_a_committed_block_keeps_only_that_block ... ok
+test executor::tests::expert_failure_is_terminal_and_releases_clean_state ... ok
+test executor::tests::rejects_prompt_when_complete_preview_blocks_exceed_context ... ok
+test cpu_backend::tests::preview_forward_does_not_mutate_kv_cache ... ok
+test executor::tests::cancellation_before_first_step_releases_request_state ... ok
+test executor::tests::concurrent_requests_keep_independent_generation_and_backend_state ... ok
+test executor::tests::unmapped_head_rows_follow_only_the_explicit_request_policy ... ok
+test cpu_backend::tests::causal_forward_advances_gdn_states_with_exact_chunking ... ok
+test generation::tests::length_penalty_ramps_the_explicit_pad_token_as_well ... ok
+test executor::tests::cancellation_during_preview_is_observed_after_the_safe_step ... ok
+test generation::tests::eos_and_stop_ids_are_unioned_without_collapsing_config_metadata ... ok
+test generation::tests::length_penalty_ramps_only_over_committed_response_positions ... ok
+test generation::tests::pad_is_optional_and_only_request_sourced ... ok
+test executor::tests::executes_multiple_lowconfidence_blocks_with_causal_replay ... ok
+test executor::tests::eos_is_checked_in_output_order_after_the_whole_block_resolves ... ok
+test cpu_backend::tests::router_logits_match_reference_projection ... ok
+test generation::tests::penalty_state_counts_only_committed_response_tokens ... ok
+test generation::tests::plan_schedules_multiple_complete_denoising_blocks ... ok
+test graph::tests::injected_layer_references_match_residual_path_and_same_position_logits ... ok
+test generation::tests::refuses_to_guess_policy_for_unmapped_model_head_rows ... ok
+test generation::tests::rejects_a_think_end_token_outside_the_tokenizer_vocabulary ... ok
+test generation::tests::sampling_confidence_uses_unscaled_logits ... ok
+test generation::tests::think_end_bias_is_disabled_by_committed_or_visible_close_tokens ... ok
+test graph::tests::causal_graph_skips_lm_head_and_coreset ... ok
+test graph::tests::production_graph_requires_and_preserves_the_pinned_forty_layer_pattern ... ok
+test moe::tests::all_invalid_block_has_deterministic_noop_coreset ... ok
+test graph::tests::each_pinned_layer_uses_configured_top_eight_and_bf16_router_scores ... ok
+test graph::tests::rejects_context_overflow_before_backend_execution ... ok
+test moe::tests::coreset_is_not_applied_outside_preview ... ok
+test moe::tests::block_coreset_is_computed_independently_per_batch_item ... ok
+test moe::tests::coreset_aggregates_top_k_mass_only_over_valid_tokens ... ok
+test graph::tests::traverses_gdn_full_attention_and_moe_in_layer_order ... ok
+test moe::tests::dispatch_groups_experts_in_deterministic_order ... ok
+test moe::tests::non_finite_logits_fail_closed ... ok
+test cpu_backend::tests::retrying_reset_session_releases_every_resident_expert ... ok
+test graph::tests::preview_block_size_must_divide_the_configured_block ... ok
+test moe::tests::routed_and_shared_expert_outputs_are_combined_in_bf16 ... ok
+test moe::tests::router_projection_uses_bf16_linear_output ... ok
+test moe::tests::router_preserves_top_eight_and_normalizes_selected_weights ... ok
+test cpu_backend::tests::two_backends_isolate_gdn_state ... ok
+test moe::tests::stable_top_k_breaks_equal_logits_by_expert_index ... ok
+test moe::tests::zero_weight_masked_experts_are_not_required_by_cpu_execution ... ok
+test residency::tests::block_compute_waits_for_all_routed_and_shared_expert_chunks ... ok
+test residency::tests::expert_load_tasks_intersect_tensor_chunks_without_exceeding_bound ... ok
+test residency::tests::failed_chunk_read_rolls_back_the_admitted_expert ... ok
+test cpu_backend::tests::reset_session_reports_failed_releases_and_keeps_residency_retryable ... ok
+test residency::tests::prefetch_order_is_priority_then_layer_then_expert ... ok
+test residency::tests::prefetch_set_uses_coreset_not_masked_top_k_experts ... ok
+test residency::tests::prefetch_set_keeps_unmasked_routes_for_invalid_tokens ... ok
+test residency::tests::scheduler_graph_carries_only_ids_and_compute_dependency ... ok
+test residency::tests::expert_load_plan_rejects_non_bf16_and_incomplete_chunk_coverage ... ok
+test residency::tests::failed_rollback_preserves_the_root_error_and_can_be_retried ... ok
+test weights::tests::resolves_gdn_projection_names_and_reads_compact_parameters ... ok
+test cpu_backend::tests::two_backends_isolate_kv_state ... ok
+test residency::tests::prefetch_ordered_loads_requests_in_deterministic_priority_order ... ok
+test residency::tests::expert_stream_rejects_a_shard_replaced_with_different_tensor_offsets ... ok
+test residency::tests::in_flight_expert_is_not_evicted_under_cache_pressure ... ok
+test weights::tests::checkpoint_linear_rejects_bad_shapes_and_missing_tensors ... ok
+test residency::tests::shared_expert_weights_use_the_same_bounded_cache_and_in_flight_guards ... ok
+test weights::tests::checkpoint_linear_streams_bf16_rows_and_matches_reference ... ok
+test residency::tests::cpu_cache_streams_and_protects_expert_residency ... ok
+test weights::tests::gathers_one_routed_expert_and_shared_expert_from_stacked_safetensors ... ok
+test weights::tests::resolves_full_attention_projection_shapes_and_reads_qk_norms ... ok
+
+test result: ok. 103 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/bin/inspect_checkpoint.rs (target/debug/deps/inspect_checkpoint-c8f2fe628f8e899b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_low_confidence.rs (target/debug/deps/m11_4_low_confidence-edd973f3e4ef36da)
+
+running 16 tests
+test a_session_cancelled_before_its_first_step_runs_no_forward ... ok
+test cancellation_during_expert_streaming_is_terminal_and_clears_state ... ok
+test complete_preview_blocks_beyond_the_context_are_refused_before_any_forward ... ok
+test expert_stream_io_failure_is_terminal_and_clears_state ... ok
+test low_confidence_accepts_the_first_block_and_eos_truncates_it ... ok
+test incremental_causal_replay_matches_a_single_shot_prefill ... ok
+test p10_blocks_completed_counts_only_effective_commits ... ok
+test prefill_commits_state_and_previews_leave_it_untouched ... ok
+test session_completion_clears_backend_state ... ok
+test pad_token_id_is_explicit_and_the_mask_row_is_reserved ... ok
+test unmapped_head_rows_follow_the_explicit_policy_on_the_real_backend ... ok
+test stop_token_ids_truncate_the_block_on_the_real_backend ... ok
+test strict_threshold_falls_back_through_every_iteration ... ok
+test active_penalties_are_validated_and_executed_end_to_end ... ok
+test greedy_trajectory_is_reproducible_across_fresh_backends ... ok
+test concurrent_sessions_stay_isolated_with_independent_resource_budgets ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/m11_4_pinned_checkpoint.rs (target/debug/deps/m11_4_pinned_checkpoint-b0581d6c0929f83f)
+
+running 2 tests
+test pinned_checkpoint_preview_and_causal_forward_preserve_state_contracts ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+test pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_upstream_differential.rs (target/debug/deps/m11_4_upstream_differential-5028aa51e90b38f3)
+
+running 2 tests
+test natural_routing_matches_upstream_to_the_routing_frontier ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+test pinned_upstream_routing_matches_the_full_numeric_chain ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_upstream_logits_forensics.rs (target/debug/deps/m11_4_upstream_logits_forensics-d37c20983cf40394)
+
+running 1 test
+test preview_logit_ranking_forensics_on_the_pinned_checkpoint ... ignored, requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_model_gemma-64773283eebc0d9a)
+
+running 52 tests
+test canvas::tests::default_canvas_has_audited_length_and_starts_masked ... ok
+test canvas::tests::committed_positions_cannot_be_overwritten ... ok
+test canvas::tests::invalid_batch_is_rejected_without_partial_mutation ... ok
+test canvas::tests::iteration_commits_only_confident_positions ... ok
+test canvas::tests::invalid_confidence_and_threshold_are_rejected ... ok
+test config::tests::accepts_exactly_the_pinned_configuration ... ok
+test config::tests::layer_geometry_matches_the_weight_shapes ... ok
+test config::tests::rejects_implicit_or_unsupported_precision ... ok
+test config::tests::rejects_unknown_layer_types_and_bad_rope_parameters ... ok
+test executor::tests::cancellation_is_observed_at_the_step_boundary ... ok
+test config::tests::pinned_validation_refuses_any_material_change ... ok
+test executor::tests::denoising_commits_the_entropy_bound_prefix_and_renoises_the_rest ... ok
+test executor::tests::steps_out_of_order_are_refused_with_typed_errors ... ok
+test executor::tests::the_reference_emits_the_argmax_canvas ... ok
+test generation::tests::accepts_and_pins_the_audited_generation_config ... ok
+test executor::tests::the_whole_block_runs_through_the_m9_orchestrator ... ok
+test checkpoint::tests::expected_inventory_for_the_pinned_configuration_has_1047_entries ... ok
+test generation::tests::missing_fields_are_not_silently_defaulted ... ok
+test config::tests::rejects_inconsistent_layer_geometry ... ok
+test generation::tests::rejects_invalid_policies_and_pin_drift ... ok
+test config::tests::parses_bf16_config_without_assuming_optional_fields ... ok
+test config::tests::rejects_zero_dimensions ... ok
+test generation_loop::tests::acceptance_keeps_low_entropy_positions_and_renoises_the_rest ... ok
+test generation_loop::tests::entropy_of_a_peaked_distribution_is_below_the_bound ... ok
+test executor::tests::backend_failures_are_typed_and_recorded ... ok
+test generation_loop::tests::pinned_policy_matches_the_audited_generation_config ... ok
+test generation_loop::tests::stability_and_confidence_stop_the_loop ... ok
+test generation_loop::tests::entropy_of_a_uniform_distribution_is_high ... ok
+test rng::tests::is_deterministic_and_bounded ... ok
+test rng::tests::known_sequence_is_pinned ... ok
+test generation_loop::tests::policy_validation_rejects_broken_bounds ... ok
+test checkpoint::tests::rejects_missing_directory_config_and_generation_config ... ok
+test rng::tests::single_value_bound_is_zero ... ok
+test sampling::tests::acceptance_always_accepts_the_lowest_entropy_token ... ok
+test sampling::tests::acceptance_rejects_invalid_entropy_and_shapes ... ok
+test sampling::tests::entropy_of_uniform_and_peaked_rows_matches_definition ... ok
+test sampling::tests::argmax_uses_first_index_on_ties_and_rejects_nan ... ok
+test sampling::tests::sampling_is_deterministic_for_a_fixed_seed ... ok
+test sampling::tests::renoise_only_replaces_non_accepted_positions ... ok
+test checkpoint::tests::rejects_duplicate_tensor_across_shards ... ok
+test sampling::tests::entropy_rejects_nan_infinite_and_empty_inputs ... ok
+test sampling::tests::policy_builders_produce_the_pinned_sampler_values ... ok
+test sampling::tests::acceptance_is_the_reference_entropy_bound_prefix ... ok
+test checkpoint::tests::rejects_total_size_mismatch_and_mixed_dtypes ... ok
+test sampling::tests::temperature_scaling_is_applied_before_sampling ... ok
+test stream::tests::decoder_plan_matches_the_pinned_inventory_shape_rules ... ok
+test stream::tests::lru_victims_free_the_oldest_first_and_stop_at_the_soft_budget ... ok
+test sampling::tests::stability_requires_the_reference_history_window ... ok
+test checkpoint::tests::structural_open_does_not_claim_pin_compliance ... ok
+test checkpoint::tests::opens_a_consistent_synthetic_checkpoint_and_reads_tensors ... ok
+test checkpoint::tests::rejects_missing_shard_unexpected_tensor_wrong_shard_and_missing_tensor ... ok
+test checkpoint::tests::rejects_malformed_indexes_and_unsafe_shard_names ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/verify_checkpoint.rs (target/debug/deps/verify_checkpoint-9709b6096d9ebce3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/decoder_layer_bisect.rs (target/debug/deps/decoder_layer_bisect-5c6c43af6a9ef497)
+
+running 1 test
+test decoder_layers_reproduce_the_reference_when_fed_reference_inputs_and_caches ... ignored, requires the pinned checkpoint (release profile)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/golden_cpu.rs (target/debug/deps/golden_cpu-de5e029df8a04e41)
+
+running 7 tests
+test decoder_chain_drift_is_tracked_against_pinned_upstream ... ignored, requires the pinned checkpoint and venv-pinned golden files (release profile)
+test encoder0_router_matches_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test encoder_chain_drift_is_tracked_against_pinned_upstream ... ignored, requires the pinned checkpoint and venv-pinned golden files (release profile)
+test encoder_layer0_projections_match_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test encoder_layers_match_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test text_embedding_matches_pinned_upstream_on_the_real_checkpoint ... ignored, requires the pinned checkpoint and stage golden files (release profile)
+test vision_chain_drift_is_tracked_against_pinned_upstream ... ignored, requires the pinned checkpoint and venv-pinned golden files (release profile)
+
+test result: ok. 0 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/golden_cpu_layer_bisect.rs (target/debug/deps/golden_cpu_layer_bisect-976cebc46d6d6630)
+
+running 1 test
+test encoder_layers_reproduce_the_reference_when_fed_reference_inputs ... ignored, requires the pinned checkpoint (release profile)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/kernel_order_parity.rs (target/debug/deps/kernel_order_parity-cfcf134e851c1276)
+
+running 9 tests
+test masked_rows_keep_the_reference_conventions ... ok
+test regenerate_glibc_2_39_reference_tables ... ignored, rewrites the committed reference tables; only sound on the glibc 2.39 reference host
+test report_divergence_against_installed_libm ... ignored
+test rms_norm_kernel_order_matches_the_reference_bit_for_bit ... ok
+test softmax_kernel_order_matches_the_reference_bit_for_bit ... ok
+test portable_expf_matches_glibc ... ok
+test portable_tanhf_matches_glibc ... ok
+test scatter_add_kernel_order_matches_the_reference_bit_for_bit ... ok
+test portable_expm1f_matches_glibc ... ok
+
+test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/kernel_provenance.rs (target/debug/deps/kernel_provenance-c6dae14f04955235)
+
+running 2 tests
+test every_versioned_ptx_and_cuda_source_is_in_the_manifest ... ok
+test cuda_sources_and_ptx_match_the_committed_provenance_manifest ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/m10_reference.rs (target/debug/deps/m10_reference-88485fb4df6f5da7)
+
+running 2 tests
+test every_bisect_fixture_family_is_present ... ok
+test committed_reference_set_matches_the_pinned_manifest ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.16s
+
+     Running tests/real_checkpoint.rs (target/debug/deps/real_checkpoint-18fdacda33e8adfd)
+
+running 3 tests
+test pinned_checkpoint_matches_the_audited_inventory ... ok
+test pinned_checkpoint_reads_bounded_real_weight_payloads ... ok
+test pinned_checkpoint_rejects_a_missing_shard ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/vision_layer_bisect.rs (target/debug/deps/vision_layer_bisect-131ac584fcf4dc9d)
+
+running 1 test
+test vision_layers_reproduce_the_reference_when_fed_reference_inputs ... ignored, requires the pinned checkpoint (release profile)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_runtime-9f34018b9dba445f)
+
+running 60 tests
+test diffusion::tests::a_failed_session_cleanup_is_reported_on_the_session ... ok
+test diffusion::tests::a_panicking_adapter_fails_the_session_instead_of_leaking_the_task ... ok
+test diffusion::tests::a_key_may_drive_at_most_one_open_session_at_a_time ... ok
+test diffusion::tests::a_step_never_routes_to_an_unregistered_executor_key ... ok
+test diffusion::tests::a_terminal_notification_never_resets_a_foreign_adapter ... ok
+test diffusion::tests::adapter_instance_identity_survives_a_move_and_differs_across_instances ... ok
+test diffusion::tests::a_step_of_one_session_never_runs_on_another_sessions_adapter ... ok
+test diffusion::tests::boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test diffusion::tests::cancel_with_executor_flushes_cleanup_immediately_at_a_safe_boundary ... ok
+test diffusion::tests::cancel_with_executor_rejects_a_foreign_key ... ok
+test diffusion::tests::cancellation_during_a_step_notifies_adapter_after_the_step_returns ... ok
+test diffusion::tests::cancellation_during_successful_step_counts_effect_before_cancel ... ok
+test diffusion::tests::cancellation_is_observed_at_step_boundary ... ok
+test diffusion::tests::closed_sessions_are_reclaimed_only_after_notification_delivery ... ok
+test diffusion::tests::diffusion_task_ids_are_typed_and_never_leak_raw_scheduler_ids ... ok
+test diffusion::tests::equal_priority_sessions_are_fifo_and_not_interleaved ... ok
+test diffusion::tests::executes_multiple_blocks_in_deterministic_order ... ok
+test diffusion::tests::failure_cancels_remaining_dependent_steps ... ok
+test diffusion::tests::invalid_plans_reject_empty_wrong_block_and_missing_validation ... ok
+test diffusion::tests::failure_does_not_cancel_an_independent_session ... ok
+test diffusion::tests::pre_cancelled_session_is_terminal_without_scheduler_tasks ... ok
+test diffusion::tests::pre_step_cancellation_counts_every_cancelled_step ... ok
+test diffusion::tests::one_run_one_flushes_all_pending_terminal_notifications_in_order ... ok
+test diffusion::tests::plan_rejects_missing_validation_and_non_contiguous_denoising ... ok
+test diffusion::tests::queued_cancellation_and_failure_dependants_count_exactly_once ... ok
+test diffusion::tests::queued_session_can_be_cancelled_before_execution ... ok
+test diffusion::tests::queued_cancel_flushes_adapter_cleanup_on_next_safe_runtime_call ... ok
+test diffusion::tests::skipped_steps_never_count_as_completed_work_or_blocks ... ok
+test profile::tests::profile_rejects_pinned_budget_that_overcommits_disjoint_host_envelopes ... ok
+test diffusion::tests::token_cancellation_after_admission_prevents_step_execution ... ok
+test profile::tests::profile_rejects_expert_cache_outside_model_working_set ... ok
+test profile::tests::profile_rejects_unsupported_stream_topology ... ok
+test profile::tests::profile_rejects_working_set_over_soft_vram_budget ... ok
+test profile::tests::profile_rejects_host_working_set_plus_pinned_over_budget ... ok
+test profile::tests::reference_rtx5090_profile_loads_and_converts_to_runtime_budgets ... ok
+test scheduled::tests::failed_request_cancels_dependent_request ... ok
+test scheduled::tests::failed_transfer_discards_dependent_request_payload ... ok
+test scheduled::tests::hardware_profile_supplies_scheduler_configuration ... ok
+test scheduled::tests::pre_cancelled_request_cancels_scheduler_task ... ok
+test scheduled::tests::diffusion_and_request_task_identifier_spaces_cannot_be_confused ... ok
+test tests::invalid_runtime_configuration_is_rejected ... ok
+test scheduled::tests::queued_cancellation_prevents_strategy_execution ... ok
+test tests::oversized_input_is_rejected_before_request_id_is_consumed ... ok
+test scheduled::tests::transfer_task_and_compute_request_share_one_dependency_graph ... ok
+test tests::pre_cancelled_request_never_enters_strategy ... ok
+test scheduled::tests::dependent_request_waits_for_predecessor_completion ... ok
+test tests::request_id_exhaustion_is_reported_without_wrapping ... ok
+test tests::cancellation_during_strategy_discards_output ... ok
+test scheduled::tests::request_submitted_after_cancelled_dependency_is_cancelled_and_payload_pruned ... ok
+test tests::cancellation_takes_precedence_over_a_simultaneous_strategy_error ... ok
+test scheduled::tests::request_submitted_after_failed_dependency_is_cancelled_and_payload_pruned ... ok
+test scheduled::tests::scheduled_runtime_reserves_compute_queue_for_request_payloads ... ok
+test scheduled::tests::scheduled_runtime_collects_compute_request_metrics ... ok
+test scheduled::tests::strategy_panic_fails_request_and_cancels_dependent_work ... ok
+test tests::strategy_failure_is_reported_as_failed_request ... ok
+test tests::request_ids_are_monotonic_and_runtime_state_is_reused ... ok
+test scheduled::tests::scheduled_runtime_facade_drives_diffusion_sessions ... ok
+test tests::strategy_panic_propagates_and_consumes_the_request_id ... ok
+test tests::strategy_receives_its_own_request_id_and_metadata ... ok
+test tests::runtime_executes_a_model_neutral_request_end_to_end ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/diffusion_orchestration.rs (target/debug/deps/diffusion_orchestration-49e97d074c385d8b)
+
+running 5 tests
+test pre_cancelled_plan_is_visible_but_never_scheduled ... ok
+test retry_uses_a_new_session_instead_of_resuming_terminal_state ... ok
+test synthetic_failure_isolated_and_reported_without_gpu ... ok
+test synthetic_multiblock_session_reports_progress_and_phase_metrics ... ok
+test synthetic_cancellation_is_observed_at_a_safe_boundary ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_review_regressions.rs (target/debug/deps/m11_4_review_regressions-5a45bf563c63d0aa)
+
+running 18 tests
+test p1_a_foreign_orchestrators_executor_key_is_rejected ... ok
+test p1_a_reclaimed_executor_key_cannot_admit_a_new_session ... ok
+test p1_a_step_of_session_a_must_not_run_on_adapter_b ... ok
+test p1_alternate_driving_with_the_wrong_adapter_is_rejected ... ok
+test p1_c_a_moved_instance_keeps_driving_its_key ... ok
+test p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation ... ok
+test p1_c_a_terminal_notification_after_a_failed_cleanup_releases_exactly_once ... ok
+test p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one ... ok
+test p1_one_adapter_instance_cannot_hold_two_live_keys ... ok
+test p1_c_two_generations_alternate_without_mixing_instances ... ok
+test p2_a_deferred_notification_must_not_reach_a_foreign_adapter ... ok
+test p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification ... ok
+test p4_failed_cleanup_stays_pending_until_owner_retry_succeeds ... ok
+test p5_boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test p5_pre_step_cancellation_counts_every_cancelled_step ... ok
+test p6_one_run_flushes_all_pending_notifications_in_session_order ... ok
+test p7_diffusion_task_ids_must_not_reach_the_request_scheduler ... ok
+test p8_retention_stays_bounded_when_the_host_reclaims_each_result ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_scheduler-4a032853b2b0c9a5)
+
+running 20 tests
+test executor::tests::each_runner_drives_only_its_own_queue ... ok
+test executor::tests::executor_failure_fails_task_and_cancels_dependents ... ok
+test executor::tests::queue_runner_metrics_are_scoped_to_its_logical_queue ... ok
+test tests::cancellation_cursor_returns_only_new_events ... ok
+test tests::cancellation_index_tracks_direct_and_transitive_cancellations ... ok
+test tests::cancelling_prefetch_releases_lookahead_capacity ... ok
+test tests::cancelling_running_prefetch_releases_concurrency_slot ... ok
+test tests::dependent_task_becomes_ready_only_after_completion ... ok
+test tests::dispatches_by_priority_then_fifo_within_each_queue ... ok
+test executor::tests::runner_reports_idle_without_invoking_executor ... ok
+test executor::tests::runner_executes_on_caller_and_releases_dependents_only_after_success ... ok
+test tests::duplicate_and_unknown_dependencies_are_rejected ... ok
+test tests::failed_dependency_cancels_descendants_but_not_unrelated_work ... ok
+test tests::invalid_configuration_is_rejected ... ok
+test tests::prefetch_concurrency_and_lookahead_are_bounded ... ok
+test tests::queues_are_independent ... ok
+test tests::running_tasks_cannot_be_cancelled_or_completed_twice ... ok
+test tests::submission_cancels_tasks_with_already_failed_or_cancelled_dependencies ... ok
+test tests::terminal_records_are_compacted_and_remain_inspectable_as_dependencies ... ok
+test tests::zero_prefetch_concurrency_disables_prefetch_admission ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/claymore_tensor-5786f0040597a12c)
+
+running 124 tests
+test activations::tests::scalar_activation_contract_is_bit_exact_at_extremes ... ok
+test activations::tests::silu_has_explicit_nan_and_infinity_semantics ... ok
+test activations::tests::sigmoid_has_stable_finite_and_infinite_semantics ... ok
+test activations::tests::silu_matches_reference_values_for_f32 ... ok
+test activations::tests::silu_preserves_bf16_output_dtype_and_rounds_once ... ok
+test aten_topk::tests::keeps_every_expert_of_a_tied_group ... ok
+test aten_topk::tests::reproduces_the_pinned_upstream_tie_order ... ok
+test aten_topk::tests::reproduces_the_pinned_upstream_tie_order_from_the_raw_logits ... ok
+test aten_topk::tests::selects_the_largest_values ... ok
+test bf16::tests::equality_compares_raw_bits_not_numeric_value ... ok
+test bf16::tests::exact_values_convert_in_both_directions ... ok
+test bf16::tests::round_to_nearest_even_ties_and_neighbours ... ok
+test bf16::tests::special_values_and_limits_are_defined ... ok
+test bf16::tests::fp32_grid_rounds_monotonically ... ok
+test bf16::tests::subnormal_rounding_and_halfway_to_zero ... ok
+test clover_gdn::tests::bf16_preview_output_is_rounded_once_after_fp32_accumulation ... ok
+test clover_gdn::tests::causal_and_preview_convolutions_match_pinned_upstream_cpu_fixtures ... ok
+test clover_gdn::tests::causal_conv_propagates_nan_and_infinite_limits ... ok
+test clover_gdn::tests::convolution_shape_error_does_not_mutate_caller_history ... ok
+test bf16::tests::widening_is_monotonic_in_magnitude_for_all_non_nan_patterns ... ok
+test bf16::tests::nan_widening_quiets_and_from_f32_canonicalizes_for_every_pattern ... ok
+test clover_gdn::tests::full_attention_mask_distinguishes_bidirectional_preview_and_causal_commit ... ok
+test clover_gdn::tests::gdn_block_preview_matches_pinned_upstream_cpu_fixture ... ok
+test clover_gdn::tests::gdn_gate_bf16_beta_is_rounded_explicitly ... ok
+test bf16::tests::bitwise_roundtrip_is_exact_for_every_16_bit_pattern ... ok
+test bf16::tests::every_bf16_value_roundtrips_through_fp32 ... ok
+test clover_gdn::tests::gdn_gate_derivation_matches_softplus_decay_and_sigmoid_beta ... ok
+test clover_gdn::tests::gdn_gates_propagate_nan_and_define_infinite_limits ... ok
+test clover_gdn::tests::gdn_gates_match_pinned_upstream_cpu_fixture ... ok
+test clover_gdn::tests::causal_conv_masks_invalid_values_but_preserves_nan_multiplication ... ok
+test clover_gdn::tests::invalid_tokens_do_not_change_recurrent_state ... ok
+test clover_gdn::tests::clover_full_attention_mask_commit_matches_pinned_upstream_fixture ... ok
+test clover_gdn::tests::preview_convolution_reads_future_context_without_mutating_history ... ok
+test clover_gdn::tests::block_preview_competes_local_value_with_gate_decayed_history_bucket ... ok
+test clover_gdn::tests::preview_is_read_only_and_masks_invalid_tokens ... ok
+test clover_gdn::tests::preview_rejects_bad_calibration_lengths ... ok
+test clover_gdn::tests::causal_conv_advances_only_valid_tokens_and_preserves_history_on_padding ... ok
+test clover_gdn::tests::block_preview_preserves_nan_from_invalid_queries_and_values ... ok
+test clover_gdn::tests::preview_with_all_tokens_invalid_returns_zero_without_nan ... ok
+test bf16::tests::widening_is_exactly_sign_symmetric_for_every_pattern ... ok
+test clover_gdn::tests::full_attention_mask_supports_empty_prefix_and_partial_final_block ... ok
+test clover_gdn::tests::recurrent_commit_chunking_preserves_prefix_state_across_block_boundary ... ok
+test clover_gdn::tests::recurrent_commit_matches_pinned_upstream_cpu_fixture ... ok
+test activations::torch_parity::silu_and_sigmoid_match_the_torch_cpu_kernels ... ok
+test clover_gdn::tests::recurrent_commit_preserves_nan_output_for_invalid_query_without_state_commit ... ok
+test clover_gdn::tests::recurrent_commit_updates_fp32_state_and_emits_value_reads ... ok
+test clover_gdn::tests::shape_error_does_not_partially_mutate_state ... ok
+test clover_gdn::tests::upstream_fixture_provenance_is_pinned ... ok
+test contracts::tests::bf16_is_dispatched_and_executed_by_the_cpu_reference ... ok
+test contracts::tests::contract_rejects_non_contiguous_and_mixed_devices ... ok
+test contracts::tests::cpu_capabilities_cover_both_dtypes_for_every_operation ... ok
+test contracts::tests::cpu_dispatch_refuses_vram_inputs_without_implicit_transfer ... ok
+test contracts::tests::cuda_launch_grid_limits_are_axis_specific_and_typed ... ok
+test contracts::tests::dispatch_executes_through_the_cpu_reference_backend ... ok
+test contracts::tests::dispatch_explains_an_exact_match ... ok
+test contracts::tests::dispatch_rejects_unknown_and_unsupported_backends_without_fallback ... ok
+test contracts::tests::fp16_is_not_claimed_as_supported ... ok
+test contracts::tests::scale_factor_shape_is_validated_and_explained ... ok
+test contracts::tests::scale_uses_the_elementwise_launch_grid_rule ... ok
+test contracts::tests::shape_signature_is_backend_neutral_and_checked_without_gpu ... ok
+test diffusion::tests::attention_applies_the_additive_mask ... ok
+test diffusion::tests::attention_maps_grouped_query_heads_to_the_right_kv_head ... ok
+test diffusion::tests::attention_matches_a_hand_computed_single_head_case ... ok
+test diffusion::tests::attention_output_gate_applies_sigmoid_before_elementwise_product ... ok
+test diffusion::tests::attention_output_gate_rejects_shape_mismatch ... ok
+test diffusion::tests::attention_m10_policy_materializes_bf16_scores ... ok
+test diffusion::tests::attention_m11_policy_keeps_fp32_scores ... ok
+test diffusion::tests::attention_rejects_invalid_shapes_scales_and_head_counts ... ok
+test diffusion::tests::attention_propagates_nan_without_sanitising_it ... ok
+test diffusion::tests::canvas_prefix_mask_keeps_encoder_and_canvas_visible ... ok
+test diffusion::tests::clover_partial_rope_rotates_only_first_quarter_of_head ... ok
+test diffusion::tests::default_rope_matches_the_upstream_formula ... ok
+test diffusion::tests::clover_full_attention_16_query_heads_map_to_two_kv_heads ... ok
+test diffusion::tests::embed_gather_scales_rows_by_the_explicit_factor ... ok
+test diffusion::tests::clover_full_attention_pipeline_matches_pinned_upstream_cpu_fixture ... ok
+test diffusion::tests::fully_masked_rows_produce_zeros_instead_of_nan ... ok
+test diffusion::tests::gather_rows_and_scatter_add_round_trip_indices ... ok
+test diffusion::tests::gather_rows_rejects_index_dtype_and_fractional_indices ... ok
+test diffusion::tests::clover_partial_rope_production_configuration_matches_pinned_fixture ... ok
+test diffusion::tests::linear_matches_the_explicit_projection ... ok
+test diffusion::tests::mask_validation_rejects_fully_masked_rows ... ok
+test diffusion::tests::masks_describe_causal_sliding_and_padding_visibility ... ok
+test diffusion::tests::gelu_mul_up_matches_the_pinned_activation ... ok
+test diffusion::tests::linear_rejects_shape_and_dtype_mismatches ... ok
+test diffusion::tests::rope_parameters_are_validated ... ok
+test diffusion::tests::partial_rope_matches_pinned_upstream_bf16_fixture ... ok
+test diffusion::tests::rope_tables_repeat_the_frequencies_and_are_identity_at_position_zero ... ok
+test diffusion::tests::rotary_embedding_rejects_mismatched_tables ... ok
+test diffusion::tests::proportional_rope_keeps_the_full_frequency_vector_and_zeroes_the_tail ... ok
+test diffusion::tests::router_top_k_applies_per_expert_scale_and_rejects_bad_top_k ... ok
+test diffusion::tests::router_top_k_selects_normalized_top_weights ... ok
+test diffusion::tests::rotary_embedding_is_identity_at_position_zero_and_rotates_pairs ... ok
+test diffusion::tests::row_mask_zeroes_flagged_rows ... ok
+test diffusion::tests::scale_scalar_rounds_once_and_keeps_the_scalar_in_fp32 ... ok
+test diffusion::tests::soft_cap_saturates_at_the_cap ... ok
+test diffusion::tests::scale_bias_applies_explicit_vectors ... ok
+test ops::tests::bf16_add_rounds_only_the_output ... ok
+test diffusion::tests::scale_broadcasts_an_explicit_factor ... ok
+test ops::tests::bf16_matmul_accumulates_in_fp32 ... ok
+test ops::tests::bf16_ops_reject_mixed_dtype_and_unsupported_dtype ... ok
+test ops::tests::bf16_rms_norm_uses_bf16_scale_and_fp32_reduction ... ok
+test diffusion::tests::widening_is_the_only_cross_dtype_operation_and_is_exact ... ok
+test ops::tests::bf16_shape_scale_layout_and_epsilon_errors_are_typed ... ok
+test ops::tests::clover_zero_centered_rms_norm_matches_pinned_upstream_cpu_fixture ... ok
+test ops::tests::stable_descending_order_breaks_equal_scores_by_ascending_index ... ok
+test ops::tests::gdn_rms_norm_applies_silu_gate_before_single_output_rounding ... ok
+test ops::tests::bf16_softmax_is_stable_and_normalized_after_rounding ... ok
+test ops::tests::stable_descending_order_orders_special_values_like_total_cmp ... ok
+test ops::tests::zero_centered_rms_norm_adds_one_in_fp32 ... ok
+test ops::tests::clover_gdn_rms_norm_gate_matches_pinned_upstream_cpu_fixture ... ok
+test ops::tests::add_is_elementwise_and_rejects_implicit_broadcast ... ok
+test tests::bf16_storage_uses_two_bytes_per_element_and_releases_explicitly ... ok
+test tests::contiguous_layout_uses_checked_element_strides ... ok
+test ops::tests::matmul_matches_reference_result ... ok
+test tests::non_contiguous_layout_is_not_misreported_as_contiguous ... ok
+test tests::rejects_rank_mismatch_zero_dimensions_and_overflow ... ok
+test ops::tests::mul_is_elementwise_and_rejects_mixed_dtype ... ok
+test tests::tensor_accepts_aligned_nonzero_byte_offsets ... ok
+test tests::tensor_rejects_misaligned_byte_offsets ... ok
+test tests::view_cannot_escape_parent_tensor_span ... ok
+test tests::storage_capacity_is_checked_including_offset ... ok
+test tests::strided_view_checks_byte_span_and_borrows_storage ... ok
+test ops::tests::softmax_is_stable_for_large_logits ... ok
+test ops::tests::rms_norm_applies_explicit_scale ... ok
+
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+### EXIT=0 : rustup run 1.86 cargo test --workspace --all-targets --locked
+### rustup run 1.86 cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.02s
+### EXIT=0 : rustup run 1.86 cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
+### rustup run 1.86 cargo check -p claymore-memory --features cuda-driver --all-targets --locked
+    Checking claymore-scheduler v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-scheduler)
+    Checking claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+    Checking claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Checking claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.08s
+### EXIT=0 : rustup run 1.86 cargo check -p claymore-memory --features cuda-driver --all-targets --locked
+### rustup run 1.86 cargo check -p claymore-cli --features cuda-driver --locked
+    Checking claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.08s
+### EXIT=0 : rustup run 1.86 cargo check -p claymore-cli --features cuda-driver --locked
+### rustup run 1.86 cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.17s
+### EXIT=0 : rustup run 1.86 cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
+### rustup run 1.86 cargo clippy --workspace --all-targets --locked -- -D warnings
+    Checking claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+    Checking claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Checking claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Checking claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+    Checking claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.56s
+### EXIT=0 : rustup run 1.86 cargo clippy --workspace --all-targets --locked -- -D warnings
+### rustup run 1.86 cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
+    Checking claymore-cuda v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cuda)
+    Checking claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Checking claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Checking claymore-cli v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.22s
+### EXIT=0 : rustup run 1.86 cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
+### rustup run 1.86 cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
+    Checking claymore-model-gemma v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-gemma)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.28s
+### EXIT=0 : rustup run 1.86 cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
+### CI_SERIES_RC=0

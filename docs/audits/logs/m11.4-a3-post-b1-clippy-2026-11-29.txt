@@ -1,0 +1,31 @@
+# clippy local (stable 1.100.0) — le job CI 'Run Clippy' a été 'skipped' à cause de l'échec 'Check formatting'
+# exécuté: 2026-11-29T00:28:41+01:00  — commande: cargo clippy --workspace --all-targets --locked
+warning: unused dependency `claymore-cuda`
+  --> crates/claymore-cli/Cargo.toml:13:1
+   |
+13 | claymore-cuda = { path = "../claymore-cuda" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-cuda`
+warning: `claymore-cli` (manifest) generated 1 warning
+warning: unused dependency `thiserror`
+  --> crates/claymore-core/Cargo.toml:10:1
+   |
+10 | thiserror.workspace = true
+   | ^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `thiserror`
+warning: `claymore-core` (manifest) generated 1 warning
+warning: unused dependency `claymore-core`
+  --> crates/claymore-cuda/Cargo.toml:13:1
+   |
+13 | claymore-core = { path = "../claymore-core" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `claymore-core`
+warning: `claymore-cuda` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+exit=0

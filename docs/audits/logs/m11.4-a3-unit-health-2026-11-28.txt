@@ -1,0 +1,23 @@
+=== M11.4 A3 — CPU unit-suite health on HEAD c9b0ede (hardware-independent, no CUDA features) ===
+
+$ cargo test -p claymore-tensor --locked activations
+running 4 tests
+test activations::tests::sigmoid_has_stable_finite_and_infinite_semantics ... ok
+test activations::tests::silu_has_explicit_nan_and_infinity_semantics ... ok
+test activations::tests::silu_matches_reference_values_for_f32 ... ok
+test activations::tests::silu_preserves_bf16_output_dtype_and_rounds_once ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 116 filtered out; finished in 0.00s
+
+exit=0
+
+$ cargo test -p claymore-model-clover --locked --lib
+test cpu_backend::tests::two_backends_isolate_kv_state ... ok
+
+test result: ok. 103 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+exit=0
+
+$ grep -c scalar_activation_contract_is_bit_exact_at_extremes (HEAD vs af5ea07)
+HEAD:     crates/claymore-tensor/src/activations.rs:0
+af5ea07:  1

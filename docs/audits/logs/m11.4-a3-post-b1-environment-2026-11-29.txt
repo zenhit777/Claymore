@@ -1,0 +1,39 @@
+# M11.4 A3 post-B1 — CPU execution environment — 2026-11-29T00:20:36+01:00
+
+## kernel / host
+Linux Morpheus 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux
+ Static hostname: Morpheus
+       Icon name: computer-container
+         Chassis: container ☐
+      Machine ID: b0216916621444a48f9630e62726a764
+         Boot ID: 7b9c09054d1349b89d003f97c39fb58c
+  Virtualization: wsl
+
+## CPU
+model name	: AMD Ryzen 9 7950X3D 16-Core Processor
+threads=16
+
+## memory
+               total        used        free      shared  buff/cache   available
+Mem:           112Gi        47Gi       2.0Gi       1.4Gi        65Gi        65Gi
+
+## toolchain
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+LLVM 23.1.5
+
+## git identity
+50b521397349d47369d774b7fb8a376fbe8b3ed2
+feat/m11-4-clover-lowconfidence
+50b521397349d47369d774b7fb8a376fbe8b3ed2 2026-11-29 00:11:57 +0100 fix(m11-4): use canonical SiLU and sigmoid in MoE
+
+## GPU occupancy (read-only nvidia-smi, no VRAM allocation)
+name, memory.total [MiB], memory.used [MiB], utilization.gpu [%]
+NVIDIA GeForce RTX 5090, 32607 MiB, 31460 MiB, 2 %
+compute apps:
+pid, process_name, used_gpu_memory [MiB]
+3283176, [Not Found], [N/A]
+
+## features used by the A3 commands: none (--release --locked, default feature set, no cuda-driver)
+CLAYMORE_M11_DIFF_TOL: not set (verified below)
+CLAYMORE_M11_DIFF_TOL=<unset>

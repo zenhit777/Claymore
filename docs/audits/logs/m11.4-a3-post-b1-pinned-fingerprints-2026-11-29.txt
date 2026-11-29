@@ -1,0 +1,22 @@
+# pinned fingerprint check of the four reference files (mission M11.4 §6)
+# run: 2026-11-29T00:19:46+01:00 in /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b
+# pinned constants: crates/claymore-model-clover/src/config.rs (CONFIG_SHA256, INDEX_SHA256),
+#                 crates/claymore-model-clover/tests/m11_4_upstream_differential.rs (UPSTREAM_SOURCE_SHA256, UPSTREAM_SAMPLING_SHA256, UPSTREAM_REVISION)
+
+6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063  model.safetensors.index.json
+e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5  config.json
+2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c  modeling_clover_moe.py
+56768a0b23c4c7c26dc3b6f075741761ffada7d5fc2ff745c6aea5e3cc88011c  sampling_clover_moe.py
+
+expected (from the HEAD source):
+pub const CONFIG_SHA256: &str = "e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5";
+pub const INDEX_SHA256: &str = "6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063";
+const UPSTREAM_REVISION: &str = "4b0402b65e523d0183a14c431955438714cb16ff";
+const UPSTREAM_SOURCE_SHA256: &str =
+    "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c";
+const UPSTREAM_SAMPLING_SHA256: &str =
+    "56768a0b23c4c7c26dc3b6f075741761ffada7d5fc2ff745c6aea5e3cc88011c";
+
+upstream fixture + pinned config fixture:
+a74609abb65199f099ab15b3c33afbdb9d62675e7c21616a45499febf32d2144  docs/audits/fixtures/m114-upstream-reference.json
+dc885ea2a44a9c49df402072a21d36069c4b4e7e31fe27a22994ce677a2d7319  docs/audits/fixtures/clover-config.json

@@ -1,0 +1,17 @@
+=== M11.4 A3 — SiLU formula divergence diagnostic — 2026-11-28T23:00:00Z ===
+purpose: show that the local SiLU reintroduced in moe.rs at c9b0ede is NOT equivalent,
+bit for bit, to the canonical claymore-tensor silu_scalar pinned by B1.
+repro: rustc -O --edition 2021 docs/audits/scripts/m11.4-a3-silu-formula-divergence.rs -o /tmp/silu_check && /tmp/silu_check
+reference patterns (B1 bit-exact test at af5ea07): silu(-100)=0x8000_0a8c silu(-90)=0x81c8_c184
+
+sanity x=1 local=7.310586e-1 canon=7.310586e-1
+samples=20000000 bit_mismatches=4654799 rate=23.2740%
+max_abs_diff=9.536743e-7 at x=9.269711e0 local=9.268837e0 canonical=9.268836e0
+x=-1e2 local_bits=0x80000000 canonical_bits=0x80000a8c
+x=-9e1 local_bits=0x80000000 canonical_bits=0x81c8c184
+x=-1e0 local_bits=0xbe89b2b1 canonical_bits=0xbe89b2b1
+x=-0e0 local_bits=0x80000000 canonical_bits=0x80000000
+x=0e0 local_bits=0x00000000 canonical_bits=0x00000000
+x=1e0 local_bits=0x3f3b26a8 canonical_bits=0x3f3b26a8
+x=9e1 local_bits=0x42b40000 canonical_bits=0x42b40000
+x=1e2 local_bits=0x42c80000 canonical_bits=0x42c80000
