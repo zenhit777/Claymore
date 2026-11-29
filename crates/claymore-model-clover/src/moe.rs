@@ -20,8 +20,6 @@ pub enum CloverMoeError {
     NonFiniteLogit { token: usize, expert: usize },
     #[error("top-p must be finite and in (0, 1], got {0}")]
     InvalidTopP(f32),
-    #[error("token {token} has no finite route after coreset filtering")]
-    EmptyTokenRoute { token: usize },
     #[error("missing routed expert weights for expert {0}")]
     MissingExpert(usize),
     #[error("expert {expert} weight shape is invalid: {reason}")]
@@ -198,6 +196,7 @@ impl CloverMoeRouter {
         let mut dispatch: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
         for token in 0..token_count {
             let row = &logits[token * self.num_experts..(token + 1) * self.num_experts];
+            let probabilities = &probabilities[token];
             let batch_mask = allowed
                 .as_ref()
                 .map(|masks| &masks[token / tokens_per_batch]);
@@ -218,31 +217,25 @@ impl CloverMoeRouter {
             }
             let mut candidates = claymore_tensor::stable_descending_order(&scores);
             candidates.truncate(self.experts_per_token);
-
-            let maximum = candidates
-                .iter()
-                .map(|&expert| scores[expert])
-                .fold(f32::NEG_INFINITY, f32::max);
-            if !maximum.is_finite() {
-                return Err(CloverMoeError::EmptyTokenRoute { token });
-            }
+            // Issue #57 fidelity: route weights follow the pinned upstream
+            // sequence exactly — gather the full-row softmax probabilities of
+            // the selected experts (a coreset-masked expert has upstream
+            // probability exactly zero because upstream masks the logits
+            // before the softmax) and renormalize once by the selected sum
+            // clamped at 1e-12. A softmax re-derived only over the selected
+            // scores is algebraically identical but rounds differently.
             let mut selected = Vec::with_capacity(candidates.len());
             let mut denominator = 0.0f32;
             for &expert in &candidates {
-                // A -inf score (coreset or batch masked) contributes exactly
-                // zero weight; a finite score gets the shifted-exponential
-                // softmax numerator.
-                let score = if scores[expert] == f32::NEG_INFINITY {
+                let probability = if scores[expert] == f32::NEG_INFINITY {
                     0.0
                 } else {
-                    (scores[expert] - maximum).exp()
+                    probabilities[expert]
                 };
-                selected.push(score);
-                denominator += score;
+                selected.push(probability);
+                denominator += probability;
             }
-            if !denominator.is_finite() || denominator <= 0.0 {
-                return Err(CloverMoeError::EmptyTokenRoute { token });
-            }
+            let denominator = denominator.max(1e-12);
             let weights: Vec<f32> = selected
                 .into_iter()
                 .map(|value| value / denominator)
