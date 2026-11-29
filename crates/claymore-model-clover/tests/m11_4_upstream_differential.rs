@@ -720,7 +720,11 @@ fn compare_pass_layers(
                                 .take(6)
                                 .map(|value| *value as f32)
                                 .collect::<Vec<f32>>(),
-                            sampled_prefix(actual, stride, 6),
+                            sampled_prefix(
+                                &actual[row * config.hidden_size..(row + 1) * config.hidden_size],
+                                hidden_stride,
+                                6,
+                            ),
                         );
                     }
                 }
