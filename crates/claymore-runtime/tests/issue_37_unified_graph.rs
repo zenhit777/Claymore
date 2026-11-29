@@ -25,9 +25,9 @@ use std::rc::Rc;
 
 use claymore_runtime::{
     AdapterInstanceId, BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey,
-    DiffusionPlan, DiffusionRunOutcome, DiffusionSessionId, DiffusionStep, DiffusionStepOutcome,
-    ExecutionContext, GenerationStrategy, RequestInput, RequestOutput, RuntimeConfig,
-    ScheduledRuntime, ScheduledRuntimeError,
+    DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionSessionId, DiffusionStep,
+    DiffusionStepOutcome, ExecutionContext, GenerationStrategy, RequestInput, RequestOutput,
+    RuntimeConfig, ScheduledRuntime, ScheduledRuntimeError,
 };
 use claymore_scheduler::{
     ExecutionOutcome, QueueRunner, SchedulerConfig, SchedulerError, TaskExecutor, TaskId, TaskKind,
@@ -607,8 +607,12 @@ fn g_prefetch_window_and_graph_bounding_survive_unification() {
 
 /// A (instance identity, complementary mission) — the unified graph is one
 /// `Scheduler` *instance*, not two behaviourally-similar graphs: the host
-/// checks pointer identity directly, and the identity survives session
-/// churn, execution, cancellation and reclamation.
+/// checks identity directly through the **public opaque token**
+/// (`SharedGraphId`) and the boolean `diffusion_shares_graph()`, and the
+/// identity survives session churn, execution, cancellation and reclamation.
+/// No handle is reachable from here: the graph can neither be borrowed nor
+/// mutated through the public API (encapsulation guard: `SharedGraphId`
+/// doctest in `src/lib.rs`).
 #[test]
 fn a_scheduler_instance_is_shared_by_identity_and_survives_churn() {
     let mut runtime = host();
@@ -616,10 +620,25 @@ fn a_scheduler_instance_is_shared_by_identity_and_survives_churn() {
         runtime.diffusion_shares_graph(),
         "new() must share one graph"
     );
+    let graph = runtime.graph_identity();
+    assert_eq!(
+        graph,
+        runtime.diffusion_graph_identity(),
+        "the request plane and the diffusion orchestrator must report one identity"
+    );
+    // A standalone orchestrator owns a private graph: the token must separate
+    // it from the runtime's shared graph, so an equality here is meaningful.
+    let standalone = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+    assert_ne!(
+        graph,
+        standalone.graph_identity(),
+        "a private diffusion graph must not share the runtime identity"
+    );
 
     let mut adapter = Stepper::default();
     let (key, session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
     assert!(runtime.diffusion_shares_graph(), "after session admission");
+    assert_eq!(graph, runtime.graph_identity(), "identity after admission");
 
     // External work depends on a live step, then the session is cancelled
     // while live: the cascade must reach the dependent transfer through the
@@ -629,6 +648,7 @@ fn a_scheduler_instance_is_shared_by_identity_and_survives_churn() {
         DiffusionRunOutcome::StepCompleted { .. }
     ));
     assert!(runtime.diffusion_shares_graph(), "after execution");
+    assert_eq!(graph, runtime.graph_identity(), "identity after execution");
     // Depends on the last step, which is still pending: the first step is
     // already Completed and cannot be the cascade target.
     let victim = runtime
@@ -646,9 +666,19 @@ fn a_scheduler_instance_is_shared_by_identity_and_survives_churn() {
         runtime.diffusion_shares_graph(),
         "after cancellation cascade"
     );
+    assert_eq!(
+        graph,
+        runtime.graph_identity(),
+        "identity after the cancellation cascade"
+    );
 
     runtime.reclaim_diffusion_sessions();
     assert!(runtime.diffusion_shares_graph(), "after reclamation");
+    assert_eq!(
+        graph,
+        runtime.graph_identity(),
+        "identity after reclamation"
+    );
     assert_eq!(
         runtime.task(victim).unwrap().state,
         TaskState::Cancelled,
