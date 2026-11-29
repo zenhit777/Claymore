@@ -1,0 +1,149 @@
+# Issue #37 — Graphe d'ordonnancement unifié (diffusion, requêtes, transfert/prefetch) — 2026-11-29
+
+Rapport de validation dédié à l'issue [#37](https://github.com/zenhit777/Claymore/issues/37).
+Validation strictement CPU. TDD : rouge capturé avant correctif ; toutes les suites existantes
+(P1–P10 inclus) rejouées sans modification d'assertion en dehors du test de contrat explicité en §E.
+
+## A. Identification
+
+| Champ | Valeur |
+| --- | --- |
+| Dépôt / branche / PR | `zenhit777/Claymore` · `fix/issue-37-unified-scheduler-graph` (depuis `main` `a8c8d82`) · PR dédiée vers `main`, ouverte, non mergée |
+| Base | `main` `a8c8d82` (M11.3 `a12ad0f`, M11.4 `a8c8d82` mergés) — vérifiée |
+| Environnement | WSL2, Ryzen 9 7950X3D, stable ; aucun GPU/VRAM |
+| Ordonnancement dans la mission | #36 d'abord, conformément au mandat. La branche #37 est **indépendante** de #36 (aucune dépendance aux API de la PR #58). Les deux branches touchent les mêmes fichiers ; ordre de merge recommandé : #58 puis #37, résolution triviale (blocs de méthodes et exports additifs). |
+
+## B. État initial — défaut reproduit
+
+Sur `main`, `ScheduledRuntime::new` construisait **deux** `Scheduler` distincts :
+`Scheduler::new(scheduler_config)` pour requêtes/transfert/prefetch et `DiffusionOrchestrator::new(scheduler_config)`
+pour les pas de diffusion. Conséquences structurelles vérifiées par lecture et par test :
+
+1. Deux espaces d'identifiants opaques qui se chevauchent par construction (chaque compteur démarre à 1) ;
+   le test de contrat P7 de `scheduled.rs` épinglait ce chevauchement comme une fatalité.
+2. **La flèche de dépendance `diffusion → transfert` est inexprimable** : un `TaskSpec` du graphe
+   requêtes qui dépend d'un pas de diffusion renvoie `UnknownDependency` (l'id appartient à l'autre
+   graphe). Le prérequis M11.5 (« device transfer/prefetch and compute must share one graph ») n'est
+   pas satisfait.
+3. L'inspection d'un pas de diffusion côté hôte est impossible (`UnknownTask`).
+
+Rouge TDD : `crates/claymore-runtime/tests/issue_37_unified_graph.rs` — 13 erreurs de compilation
+(`DiffusionTaskId::as_raw`, `ScheduledRuntime::diffusion_session_tasks`,
+`ScheduledRuntimeError::DiffusionStepOnRequestApi` inexistants) —
+`docs/audits/logs/issue-37-red-2026-11-29.txt`. La cause comportementale (deux graphes) est la
+conséquence structurelle des deux appels `Scheduler::new` distincts.
+
+## C. Correctif — un seul graphe, typage préservé
+
+1. **Instance unique partagée** (`crates/claymore-runtime/src/scheduled.rs`) :
+   `ScheduledRuntime` construit un `Rc<RefCell<Scheduler>>` unique et passe une clone du handle à
+   `DiffusionOrchestrator::from_shared_scheduler`. Un `DiffusionOrchestrator::new(config)` autonome
+   conserve son graphe privé (adapteurs mono-locataires, tests existants intacts). Le scheduler
+   reste confined-thread (`Rc`/`RefCell`, jamais `Send`) : la discipline sémantique du contrat
+   existant est inchangée, seul le stockage change.
+2. **Identités** : un seul compteur → plus aucune collision possible dans un runtime
+   (`assert_ne!(task_id.as_raw(), request)` épinglé). `DiffusionTaskId` reste un newtype opaque ;
+   `as_raw()` expose nommément l'identité partagée pour déclarer des dépendances inter-domaines.
+3. **Chaînage inter-domaines** : `TaskSpec::depends_on(task.as_raw())` — transferts, prefetch et
+   requêtes peuvent dépendre d'un pas de diffusion ; `diffusion_session_tasks(session)` donne les
+   identifiants ordonnés des pas dès l'admission (la chaîne complète est soumise à l'admission),
+   donc le câblage est possible **avant** l'exécution. La chaîne complète
+   `diffusion → transfert → prefetch → requête calcul` est testée de bout en bout (test B).
+4. **Séparation typée conservée (contrat P7)** :
+   - `ScheduledRuntime::cancel_queued` refuse tout id possédé par une session de diffusion vivante
+     (`DiffusionStepOnRequestApi`) — annuler un pas par l'API requête laisserait la session
+     non-terminale avec un plan inexécutable.
+   - Le filtre de sélection diffusion (`start_next_where`) rejette les tâches étrangères au lieu de
+     les consommer : position FIFO préservée, déterminisme conservé (`None => false`).
+   - Le pilote requêtes (`run_one`) ne démarre que les tâches présentes dans la carte `pending`
+     (filtre ad hoc, carte déplacée hors/vers le borrow — aucun coût d'allocation).
+5. **Propagation** : annulation d'une session → ses pas passent `Cancelled` → les tâches liées
+   (transfert/préfetch/requête) sont annulées par propagation du graphe ; échec d'un pas → idem
+   (tests D/E). L'inverse (une dépendance externe bloquant un pas de diffusion) n'est **pas**
+   introduit — hors périmètre de la chaîne demandée, cf. §G.
+6. **Contrats mémoire/in-flight préservés** : la fenêtre de prefetch (`max_prefetches + lookahead`)
+   borne désormais l'ensemble du graphe partagé, y compris les prefetch déclarés via la façade
+   (test G) ; les tâches ne portent toujours aucun payload (le scheduler ne stocke que
+   `TaskRecord` : ids, kind, priorité, état, dépendances — vérifié par lecture) ; les résultats
+   requête restent la propriété du host (`pending`) jusqu'à consommation.
+7. **Rétention du graphe partagé** : `reclaim_session`/`reclaim_closed_sessions` appellent
+   `forget_terminal_tasks` sur le graphe partagé — après réclamation, les ids des pas sont effacés
+   du graphe commun (`UnknownTask`) et toute nouvelle dépendance sur cet historique effacable
+   échoue explicitement en `UnknownDependency` (test E/G, comportement déterministe et voulu).
+
+## D. Ce qui a été prouvé par test (vert)
+
+`cargo test -p claymore-runtime --locked` — `docs/audits/logs/issue-37-green-2026-11-29.txt`, exit 0.
+
+| Suite | Résultat |
+| --- | --- |
+| `tests/issue_37_unified_graph.rs` (9 tests, nouveau) | 9 passed |
+| `tests/m11_4_review_regressions.rs` (P1–P10, assertions inchangées) | 18 passed |
+| `tests/diffusion_orchestration.rs` | 5 passed |
+| unitaires runtime | 60 passed |
+
+Couverture :
+
+| Cas du mandat | Test | Contenu prouvé |
+| --- | --- | --- |
+| A identité/graphe partagé | `a_diffusion_and_requests_share_one_identity_and_one_inspectable_graph` | un compteur, inspection croisée `task(step.as_raw())` = `Completed`, la driving diffusion ne consomme pas la requête prête |
+| A typage | `a_cancel_queued_refuses_a_diffusion_step_id` | refus typé sans effet de bord |
+| B dépendances inter-domaines | `b_diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain` | chaque maillon `Blocked` puis `Ready` au bon moment ; chaque tâche de file exécutée exactement une fois, dans l'ordre |
+| C priorités/équité | `c_no_domain_starvation_and_shared_queue_priority` | requêtes et diffusion progressent toutes deux sous des pilotes alternés ; file partagée : High servi avant Low |
+| D annulation | `d_cancelling_a_diffusion_session_cancels_dependents_across_domains`, `d_cancelling_a_transfer_cancels_dependents_not_diffusion` | propagation bilatère via liens uniquement ; travail sans lien intact |
+| E échec amont | `e_a_failed_diffusion_step_cancels_dependents_and_frees_state` | pas en échec → chaîne et transfert dépendant `Cancelled` → session `Failed` ; historique réclamé → `UnknownDependency`/`UnknownTask` explicites |
+| F cycles | `f_cycles_are_impossible_and_impossible_edges_are_typed_errors` | dépendance doit préexister → cycle impossible par construction ; doublon et id effacé/étranger → erreurs typées |
+| G mémoire/in-flight | `g_prefetch_window_and_graph_bounding_survive_unification` | fenêtre prefetch bornée sur le graphe partagé ; reclaim purge le graphe partagé ; payloads requête host-ownership inchangés |
+
+Test de contrat modifié (assouplissement refusé — contrat explicitement déplacé par l'issue) :
+`scheduled::tests::diffusion_and_request_task_identifier_spaces_cannot_be_confused` — le commentaire
+« les deux compteurs se chevauchent par construction » décrivait le défaut corrigé ; le test est
+renforcé : ids nécessairement distincts + refus runtime de `cancel_queued` sur un id de pas.
+L'assertion P7 d'origine (aucune confusion compilable) est conservée intégralement.
+
+## E. Validation
+
+| Commande | Exit |
+| --- | --- |
+| `cargo test -p claymore-runtime --locked` | 0 (60+5+9+18) |
+| `cargo test --workspace --all-targets --locked` | 0 (28 lignes `test result: ok`, zéro FAILED, ignorés inchangés = gated checkpoint/GPU uniquement) |
+| `cargo fmt --all -- --check` | 0 |
+| `cargo clippy --workspace --all-targets --locked` | 0 warning nouveau (les 3 warnings `unused dependency` des manifests préexistent sur `main`, vérifié par `git stash`) |
+
+## F. Analyse de code (complément, pas preuve)
+
+- Aucun `payload` dans le graphe : `TaskRecord`/`TaskSnapshot` ne contiennent que des champs
+  `Copy`/`Vec<TaskId>` ; le chemin diffusion ne clone que des ids (vérifié par lecture de
+  `crates/claymore-scheduler/src/lib.rs` et des sites `Rc`/`clone` ajoutés — seul `Rc<RefCell<Scheduler>>`
+  est partagé, aucun clone de données modèle).
+- `borrow_mut` du graphe ne chevauche jamais `execute_step` de l'adaptateur (le bloc de sélection se
+  termine avant l'appel à l'exécuteur) — pas de ré-entrance possible depuis un adaptateur.
+
+## G. Limites et risques restants
+
+- **Non implémenté (hors périmètre de la chaîne demandée)** : dépendance *amont* d'un pas de
+  diffusion sur une tâche externe (ex. prefetch préconditionnant un Denoise). La chaîne exigée
+  (#37/M11.5 : « device transfer/prefetch and compute must share one graph ») est
+  `diffusion → transfert → prefetch → calcul`, donc les pas de diffusion y sont producteurs.
+  Injecter une dépendance externe dans une chaîne de session exigerait de réconcilier l'état de
+  session quand le scheduler annule des pas en cascade (risque de session coincée non terminale) ;
+  décision d'architecture à prendre avec le besoin réel M11.5, documentée ici.
+- `ready_count(Compute)` inclut désormais les pas de diffusion prôts — sémantique documentée sur
+  la méthode ; aucun appelant interne ne dépendait de la valeur ancienne.
+- **Non vérifié** : comportement CUDA réel des executors de transfert sur le graphe partagé
+  (aucun GPU autorisé/utile ici) ; la sémantique prouvée est celle du graphe déterministe et de ses
+  pilotes CPU. À rejouer dans la campagne M11.5 sous autorisation.
+- Chevauchement de fichiers avec la PR #58 (#36) : conflits de merge textuels attendus, résolution
+  triviale (ajouts de part et d'autre). Recommandation : merger #58 d'abord, puis rebase de #37.
+
+## H. Critères d'acceptation de l'issue #37
+
+| Critère | Statut |
+| --- | --- |
+| diffusion et transferts partagent réellement un graphe | **couvert** — une instance `Scheduler`, instance unique construite dans `ScheduledRuntime::new` (test A : compteur unique + inspection croisée) |
+| dépendances inter-domaines représentables et exécutables | **couvert** — test B (chaîne complète exécutée), tests D/E (propagation) |
+| priorités, équité, annulation, propagation d'échec déterministes | **couvert** — tests C/D/E |
+| cycles et situations impossibles détectés | **couvert** — acyclique par construction ; doublons/historique effacé → erreurs typées (test F) |
+| pas de régression mémoire ni de confusion d'identifiants | **couvert** — fenêtre prefetch bornée, payloads hors graphe, réclamation purge le graphe partagé (test G) ; typage P7 renforcé (test A + unitaires) |
+
+Issue #37 laissée ouverte, PR non mergée : acceptation par revue Tech-Lead/architecte.
