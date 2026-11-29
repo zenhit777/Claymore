@@ -88,3 +88,58 @@ donc CI-vertes complètes : #58 SUCCESS, #59 SUCCESS, #60 SUCCESS.
 - **Conflit connu #58×#59** : additif sur `scheduled.rs`/`diffusion.rs` ;
   fusionner #58 d'abord, rebase #37 ensuite (déjà écrit dans les deux corps
   de PR).
+
+## 8. Mission complémentaire (2026-11-30) — réserves d'audit, rejeu checkpoint
+
+Périmètre : réserver sans refaire le travail livré — audit de la frontière hôte #36, identité
+d'instance et non-blocage #37, primitif MoE bits et rejeu A3.x #57. Trois branches mises à jour,
+fusionnée aucune, PRs toujours « Refs ».
+
+| issue | nouveaux commits | fichiers touchés | tests ajoutés | rouge→vert |
+|---|---|---|---|---|
+| #36 | `1390560` `7239d39` `ac1d2cb` | `tests/issue_36_diffusion_retention.rs`, rapport §I | `h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero` (200 sessions × 4 formes, paire concurrente) — 10/10 | **vert direct** (épingle de non-régression : la charge ne révèle aucune fuite ; le rouge de la frontière reste `3022a91`) |
+| #37 | `6017888` `2a70e19` | `src/diffusion.rs` (+`shared_scheduler`), `src/scheduled.rs` (+`diffusion_shares_graph`), `tests/issue_37_unified_graph.rs`, rapport §G | `a_scheduler_instance_is_shared_by_identity_and_survives_churn`, `h_blocked_tasks_never_trap_the_planes_and_release_on_cancel` — 11/11 | vert direct (invariants d'identité et d'absence de piège ; le rouge initial du graphe reste `27daf49`) |
+| #57 | `c29f63f` `004e10d` `b337c09` `073cab2` `cf3f24e` | `tools/m11/gen_cpu_reference.py`, `clover_gdn_upstream_fixtures.rs` (régénéré additif, 26 constantes préexistantes byte-identiques), `tests/issue_57_moe_gate_differential.rs`, manifeste m11.2, rapport §M, 2 logs checkpoint | 2 tests chaîne MoE (bits amont + discriminant `MOE_OUTPUT_ALT`) — 2/2 ; A3.1-A3.4 **exécutés** (exit 0 ×2, 4 passés) | vert direct (bits amont conformes ; fixture discriminant prouvé) |
+
+### Décisions nouvelles
+- **#36** : aucun appelant de production de longue durée n'existe dans le dépôt (audit grep
+  consigné rapport §I) ; `ScheduledRuntime` confirmé frontière minimale correcte ; proposition
+  d'intégration hôte écrite ; aucun faux hôte inventé.
+- **#37** : l'unicité d'instance du graphe devient un invariant pub vérifiable
+  (`diffusion_shares_graph`, `Rc::ptr_eq`) ; le sens inverse (amont externe → pas de diffusion)
+  n'est exigé **ni par #37 ni par #52**, n'a aucune surface d'admission, et est documenté avec
+  ses conséquences (réconciliation d'état de session requise avant activation) — scheduler non
+  complexifié.
+- **#57** : première divergence localisée (élément >2⁻⁶ dès `router_logits` L00 à 4,2e-3, flip
+  d'ensemble d'experts dès L01, zéro en couche 0 ; KV L03, conv L04, ssm L13) ; verdict
+  **bruit d'accumulation amplifié causalement**, aucune cause structurelle, **aucune
+  modification de production** ; bornes GDN **proposées NON APPROUVÉES** (rapport §M-C5) ;
+  chaîne experte MoE épinglée bit-exacte et hors cause.
+
+### Commandes exécutées (sorties réelles consignées)
+- `nvidia-smi` (lecture seule) avant chaque run checkpoint : 31 513/32 607 MiB occupés,
+  98 % — **jamais alloué** ; runs CPU uniquement (65 GiB RAM).
+- `CLAYMORE_M11_CHECKPOINT=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b cargo test
+  --release --locked -p claymore-model-clover --test m11_4_pinned_checkpoint -- --ignored
+  --nocapture --test-threads=1` → exit 0 (2 passés, 108 s).
+- idem `--test m11_4_upstream_differential` → exit 0 (2 passés, 95,6 s) ; logs bruts versionnés
+  `docs/audits/logs/issue-57-checkpoint-{pinned,differential}-2026-11-30.txt`.
+- `CUDA_VISIBLE_DEVICES="" python3 tools/m11/gen_cpu_reference.py --out … --upstream-file
+  <checkpoint>/modeling_clover_moe.py` → sha amont vérifié `2584bd55…`, 84 tensors.
+- `cargo fmt --all -- --check` exit 0 sur les trois branches ; `cargo clippy --locked --workspace
+  --all-targets --all-features -- -D warnings` (avec stub cuda-driver) exit 0 sur les trois
+  branches ; `cargo test --locked --workspace --all-targets` exit 0 (#36 : 486 tests passed
+  relevés au dernier run ; runs par crate verts aussi sur #37 et #57).
+
+### Reste ouvert — décisions/ressources hors mandat
+1. **Approbation architecte** des bornes GDN proposées (§M-C5) avant usage comme clause de
+   dérogation #52 (M11.5 gate).
+2. **Activation du sens inverse** transfert/prefetch → pas de diffusion si un besoin M11.5 réel
+   émerge : exige d'abord la réconciliation d'état de session sous annulation cascade (décision
+   d'architecture, §G #37).
+3. **Campagne M11.5** (kernels CUDA, différentiels GPU, RTX 5090) : hors périmètre ; exige le
+   gate #57 clos/dérogation approuvée + autorisation matérielle dédiée (AGENTS.md).
+4. **Hôte de serving diffusion réel** : appliquer la proposition §I #36 quand le binaire existera.
+5. Rejeu A3.x **à contexte plus long** (courbes de croissance dépendent de la profondeur) avant
+   toute revendication serving ; et parité bits complète des états si l'architecte la juge
+   contractuelle (impliquerait l'ordre de réduction torch, hors contrat actuel).
