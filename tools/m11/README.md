@@ -58,3 +58,64 @@ BF16/F32 outputs. The predeclared comparison policy is a relative bound of
 `1e-6` absolute tolerance for FP32 gate values, and `2e-6` for the FP32
 recurrent state. This bounds CPU reduction-order differences without an
 arbitrary broad absolute tolerance.
+
+## Issue #57 — G2 / G3 / G5 instrumentation
+
+Three tools support the numerical-fidelity gates. None of them allocates VRAM,
+initialises CUDA or queries a device; each records the CPU environment it ran on.
+
+### `g2_dump.py` + `gen_issue57_stage_reference.py --g2-out` — G2, stage dump at real dimensions
+
+The first-divergence fixture keeps wide tensors strided so it stays reviewable;
+G2 needs the opposite. `--g2-out DIR` additionally writes the **complete** stage
+tensors of the three representative layers (first `linear_attention`, first
+`full_attention`, last `linear_attention` — computed from the pinned
+`layer_types`, so on this checkpoint L00, L03 and L38) as raw little-endian
+binaries, one file per stage and pass, with a `manifest.json` recording dtype,
+shape, element count, byte count and SHA-256 per file plus the environment
+(torch/python/platform, `cuda_used`, thread counts) and the pinned source,
+config and index digests.
+
+```console
+python3 tools/m11/gen_issue57_stage_reference.py \
+  --checkpoint /path/to/Clover-35B-A3B-Preview-4b0402b \
+  --reference docs/audits/fixtures/m114-upstream-reference.json \
+  --out /tmp/issue57-g2-reference.json \
+  --g2-out /tmp/g2-dump --g2-tokens 32
+```
+
+`--g2-plan-only` prints the chosen layers and the stage contract from the
+committed `docs/audits/fixtures/clover-config.json` without loading any weight
+(used to review the plan; `torch` must still be importable). The dump is a
+few MiB and stays **outside git**; the consumer is
+`crates/claymore-model-clover/tests/issue_57_g2_real_dims.rs`
+(`CLAYMORE_M11_G2_DIR`), which refuses to run when a file digest or a pinned
+digest disagrees with the manifest.
+
+`--g2-tokens` builds a deterministic prompt by cycling the pinned prompt ids:
+no RNG, no tokenizer call, same ids on every host. A non-default length skips
+the M11.4 fixture cross-validation, which is defined on the pinned prompt.
+
+### `gen_issue57_g3_prompts.py` — G3, the fixed prompt set
+
+`docs/audits/fixtures/issue57-g3-prompts.json` is generated, committed and
+regenerable: eight prompts (4, 8, 16, 31, 32, 33, 64, 128 tokens), all starting
+with the pinned M11.4 prompt ids, remaining ids drawn from a documented
+seeded LCG inside the plain BPE range of the pinned tokenizer fixture. The
+fixture records the generator constants and the digests of its sources, and
+every prompt carries its own SHA-256; the Rust harness recomputes them, so a
+silently edited fixture fails the CI test `g3_prompt_fixture_is_fixed_and_in_vocabulary`.
+
+### `g5_bounds.py` — G5, candidate bounds *derived*, never decided
+
+Reads a G3 report (`CLAYMORE_M11_G3_OUT` of `issue_57_g3_noise_floor`) and turns
+the measured worst-case **relative** deviations into power-of-two candidates in
+the same notation as the pinned bounds (`2^-7`, `1e-6`, `2e-6`, `1.0`). It rounds
+**up** only (a bound can never fall below what was measured), records the pinned
+bounds unchanged in `pinned_unchanged`, seals provenance (report digest, variant
+set, prompt digests), and writes `status: proposed_unapproved`: **no test may
+consume the file before the architect approves it in writing on #57** (gate G6).
+Any metric whose envelope reaches 1.0 is `escalate`d instead of bounded and the
+tool exits non-zero, because a bound there would mask a divergence that is no
+longer numerical noise. `--check` re-verifies an existing bounds file against a
+report, so the pair cannot drift apart.

@@ -60,6 +60,15 @@ from pathlib import Path
 
 import torch
 
+from g2_dump import (
+    G2_STAGES,
+    RawStageDumper,
+    choose_g2_layers,
+    deterministic_prompt,
+    plan_report,
+    write_manifest,
+)
+
 SOURCE_REVISION = "4b0402b65e523d0183a14c431955438714cb16ff"
 SOURCE_FILE = "modeling_clover_moe.py"
 SOURCE_SHA256 = "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c"
@@ -199,6 +208,11 @@ class StageRecorder:
                 "gdn_a_logit", "gdn_b_logit", "gdn_qkv_raw", "gdn_z",
                 "gdn_norm_in", "gdn_out", "gdn_y_norm_out", "conv_mixed",
                 "attn_q_raw", "attn_k_raw", "attn_v", "attn_o_in", "attn_out",
+                # The exact operand of the attention/GDN block: what upstream
+                # feeds the module after `input_layernorm`, i.e. the operand
+                # Clover's `forward_gdn` / `forward_full_attention` expect.
+                # Recorded for G2's real-dimension stage comparison.
+                "attn_norm_in",
                 "router_input", "router_logits", "post_norm", "moe_output",
                 "layer_input", "attention_output", "layer_output",
                 "expert_ids", "expert_weights", "einsum", "updated_state",
@@ -219,6 +233,12 @@ class StageRecorder:
             )
             self.handles.append(
                 attention.register_forward_hook(self._attention_hook(index))
+            )
+            # G2: the module's first positional argument is the post
+            # `input_layernorm` operand, i.e. exactly what Clover hands to
+            # `forward_gdn` / `forward_full_attention`.
+            self.handles.append(
+                attention.register_forward_pre_hook(self._attention_pre_hook(index))
             )
             if hasattr(layer, "linear_attn"):
                 gdn = layer.linear_attn
@@ -317,6 +337,12 @@ class StageRecorder:
     def _attention_hook(self, index: int):
         def hook(_module, _args, output):
             self.capture[index]["attention_output"].append(output[0].detach())
+
+        return hook
+
+    def _attention_pre_hook(self, index: int):
+        def hook(_module, args):
+            self.capture[index]["attn_norm_in"].append(args[0].detach())
 
         return hook
 
@@ -594,9 +620,12 @@ def validate_against_m114(fixture: dict, recorded: dict) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", required=True, type=Path)
-    parser.add_argument("--reference", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--checkpoint", type=Path,
+                        help="pinned Clover release directory (not needed by --g2-plan-only)")
+    parser.add_argument("--reference", type=Path,
+                        help="M11.4 reference JSON (not needed by --g2-plan-only)")
+    parser.add_argument("--out", type=Path,
+                        help="output JSON (not needed by --g2-plan-only)")
     parser.add_argument("--threads", type=int, default=0,
                         help="intra-op threads for the main replay (0 = torch default)")
     parser.add_argument("--noise-threads", type=int, default=1)
@@ -604,7 +633,36 @@ def main() -> int:
     parser.add_argument("--smoke-layers", type=int, default=0,
                         help="truncate the stack (plumbing check; skips validation)")
     parser.add_argument("--skip-validation", action="store_true")
+    parser.add_argument("--g2-out", type=Path, default=None,
+                        help="G2: also dump the complete stage tensors of the three "
+                             "representative layers as raw little-endian binaries "
+                             "plus a manifest (see tools/m11/g2_dump.py)")
+    parser.add_argument("--g2-tokens", type=int, default=len(PROMPT_TOKEN_IDS),
+                        help="G2: prompt length of the replay (real model dimensions; "
+                             "ids are deterministic, cycle of the pinned prompt)")
+    parser.add_argument("--g2-plan-only", action="store_true",
+                        help="print the G2 layer/stage plan from a committed config "
+                             "and exit without loading weights")
+    parser.add_argument("--g2-plan-config", type=Path,
+                        default=Path("docs/audits/fixtures/clover-config.json"))
     args = parser.parse_args()
+
+    if args.g2_plan_only:
+        raw_config = json.loads(args.g2_plan_config.read_text(encoding="utf-8"))
+        planned = choose_g2_layers(raw_config["layer_types"])
+        print(plan_report(planned, args.g2_tokens))
+        for role, index in sorted(planned.items()):
+            print(f"  {role:15s} L{index:02d} ({raw_config['layer_types'][index]})")
+        print("  stages: " + ", ".join(sorted(stage for _, stage in G2_STAGES)))
+        return 0
+
+    if args.g2_out is None and args.g2_tokens != len(PROMPT_TOKEN_IDS):
+        print("--g2-tokens requires --g2-out", file=sys.stderr)
+        return 2
+    if args.checkpoint is None or args.reference is None or args.out is None:
+        print("--checkpoint, --reference and --out are required "
+              "(except with --g2-plan-only)", file=sys.stderr)
+        return 2
 
     root = args.checkpoint.resolve()
     if not root.is_dir():
@@ -704,7 +762,23 @@ def main() -> int:
                     ],
                 }
 
-        token_ids = torch.tensor([PROMPT_TOKEN_IDS], dtype=torch.long)
+        prompt_ids = deterministic_prompt(PROMPT_TOKEN_IDS, args.g2_tokens)
+        g2_layers = choose_g2_layers(config.layer_types)
+        g2_dumper = (
+            RawStageDumper(args.g2_out, g2_layers) if args.g2_out is not None else None
+        )
+        if g2_dumper is not None:
+            print(plan_report(g2_layers, args.g2_tokens), flush=True)
+            if args.g2_tokens != len(PROMPT_TOKEN_IDS):
+                # The M11.4 fixture comparison is defined on the pinned 4-token
+                # prompt; a longer G2 replay cannot be validated against it.
+                print(
+                    f"G2 replay prompt has {args.g2_tokens} tokens: "
+                    "M11.4 fixture validation is skipped",
+                    flush=True,
+                )
+
+        token_ids = torch.tensor([prompt_ids], dtype=torch.long)
         valid = torch.ones_like(token_ids, dtype=torch.bool)
         recorded: dict = {}
 
@@ -715,6 +789,8 @@ def main() -> int:
                 use_cache=True, preview=True,
             )
             recorded["preview"] = record_layers(recorder, config, ROUTER_INPUT_LAYERS)
+            if g2_dumper is not None:
+                g2_dumper.dump_pass("preview", recorder.capture)
             print("preview recorded", flush=True)
 
             recorder.reset()
@@ -725,12 +801,14 @@ def main() -> int:
             recorded["prefill"] = record_layers(
                 recorder, config, ROUTER_INPUT_LAYERS, PER_TOKEN_FULL_LAYERS
             )
+            if g2_dumper is not None:
+                g2_dumper.dump_pass("prefill", recorder.capture)
             print("prefill recorded", flush=True)
 
             recorder.reset()
             model(
                 input_ids=torch.tensor([[CONTINUATION_TOKEN_ID]], dtype=torch.long),
-                attention_mask=torch.ones((1, len(PROMPT_TOKEN_IDS) + 1),
+                attention_mask=torch.ones((1, len(prompt_ids) + 1),
                                           dtype=torch.bool),
                 past_key_values=prefill.past_key_values,
                 use_cache=True, preview=False,
@@ -738,6 +816,8 @@ def main() -> int:
             recorded["continuation"] = record_layers(
                 recorder, config, ROUTER_INPUT_LAYERS, PER_TOKEN_FULL_LAYERS
             )
+            if g2_dumper is not None:
+                g2_dumper.dump_pass("continuation", recorder.capture)
             print("continuation recorded", flush=True)
 
             torch.set_num_threads(args.noise_threads)
@@ -768,7 +848,14 @@ def main() -> int:
         modeling.causal_conv_silu = recorder._causal_conv_original
         recorder.detach()
 
-        if not args.skip_validation and not args.smoke_layers:
+        validation_skipped = args.skip_validation or args.smoke_layers
+        if args.g2_tokens != len(PROMPT_TOKEN_IDS) and not args.g2_out:
+            validation_skipped = True
+        if not validation_skipped and args.g2_tokens != len(PROMPT_TOKEN_IDS):
+            print("G2 replay prompt differs from the pinned prompt: "
+                  "M11.4 fixture validation skipped", flush=True)
+            validation_skipped = True
+        if not validation_skipped:
             fixture = json.loads(args.reference.read_text())
             problems = validate_against_m114(fixture, recorded)
             if problems:
@@ -789,7 +876,8 @@ def main() -> int:
             "cuda_used": torch.cuda.is_initialized(),
             "main_threads": main_threads,
             "noise_threads": args.noise_threads,
-            "prompt_token_ids": PROMPT_TOKEN_IDS,
+            "prompt_token_ids": prompt_ids,
+            "pinned_prompt_token_ids": PROMPT_TOKEN_IDS,
             "continuation_token_id": CONTINUATION_TOKEN_ID,
             "per_token_state_layers": list(PER_TOKEN_STATE_LAYERS),
             "per_token_full_layers": list(PER_TOKEN_FULL_LAYERS),
@@ -803,6 +891,8 @@ def main() -> int:
                 "token_state": TOKEN_STATE_STRIDE,
             },
             "smoke_layers": args.smoke_layers,
+            "g2_layers": {role: index for role, index in g2_layers.items()},
+            "g2_tokens": args.g2_tokens,
             **recorded,
         }
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -810,6 +900,35 @@ def main() -> int:
             json.dumps(out, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
+        if g2_dumper is not None:
+            manifest = g2_dumper.manifest()
+            manifest.update(
+                {
+                    "source_revision": SOURCE_REVISION,
+                    "source_sha256": SOURCE_SHA256,
+                    "config_sha256": sha256_file(root / CONFIG_FILE),
+                    "index_sha256": sha256_file(root / INDEX_FILE),
+                    "torch_version": torch.__version__,
+                    "python_version": platform.python_version(),
+                    "platform": platform.platform(),
+                    "cuda_used": torch.cuda.is_initialized(),
+                    "main_threads": main_threads,
+                    "prompt_token_ids": prompt_ids,
+                    "pinned_prompt_token_ids": PROMPT_TOKEN_IDS,
+                    "continuation_token_id": CONTINUATION_TOKEN_ID,
+                    "hidden_size": int(config.hidden_size),
+                    "num_hidden_layers": int(config.num_hidden_layers),
+                    "num_experts": int(config.num_experts),
+                    "g2_tokens": args.g2_tokens,
+                }
+            )
+            write_manifest(args.g2_out / "manifest.json", manifest)
+            print(
+                f"wrote G2 dump {args.g2_out} ({len(manifest['files'])} files, "
+                f"{manifest['total_bytes']} bytes)",
+                flush=True,
+            )
+
         print(
             f"wrote {args.out} ({args.out.stat().st_size} bytes) "
             f"cuda_used={out['cuda_used']} main_threads={main_threads} "
