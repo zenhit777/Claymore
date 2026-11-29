@@ -540,13 +540,26 @@ impl DiffusionOrchestrator {
     }
 
     /// The scheduler instance this orchestrator drives (#37 identity
-    /// contract). Inside a [`crate::ScheduledRuntime`] this is the very same
-    /// `Scheduler` the request plane and the transfer/prefetch queues use —
-    /// [`crate::ScheduledRuntime::diffusion_shares_graph`] checks the
-    /// pointer identity. A standalone `DiffusionOrchestrator::new` owns a
-    /// private graph instead.
-    pub fn shared_scheduler(&self) -> &Rc<RefCell<Scheduler>> {
+    /// contract). **Crate-private**: a public `&Rc<RefCell<Scheduler>>` would
+    /// hand any consumer indirect mutable access to the shared graph — direct
+    /// borrows that bypass the typed façades and their ordering/FIFO
+    /// invariants, and a `RefCell` `BorrowMutError` triggerable from outside
+    /// while the runtime holds its own borrow. Inside the crate
+    /// [`crate::ScheduledRuntime::diffusion_shares_graph`] still performs the
+    /// `Rc::ptr_eq` identity check. Hosts compare identity through
+    /// [`Self::graph_identity`] / [`crate::SharedGraphId`], which carries no
+    /// access at all.
+    ///
+    /// A standalone `DiffusionOrchestrator::new` owns a private graph instead.
+    pub(crate) fn shared_scheduler(&self) -> &Rc<RefCell<Scheduler>> {
         &self.scheduler
+    }
+
+    /// Opaque identity of the task graph this orchestrator drives (#37).
+    /// Equal tokens mean the very same `Scheduler` instance; the token grants
+    /// no borrow, so identity can be asserted without reopening the graph.
+    pub fn graph_identity(&self) -> crate::SharedGraphId {
+        crate::SharedGraphId::of(&self.scheduler)
     }
 
     /// Issue the key bound to this adapter *instance*. The key admits exactly
@@ -763,6 +776,8 @@ impl DiffusionOrchestrator {
             // The shared graph is driven here with the owning session's
             // filter; the borrow never spans `execute_step`, so adapters can
             // never re-enter the graph while it is borrowed (issue #37).
+            // Pinned by `shared_graph_borrow_is_released_before_execute_step`,
+            // which takes `try_borrow_mut` from inside every step.
             let mut scheduler = self.scheduler.borrow_mut();
             scheduler.start_next_where(TaskKind::Compute, |task_id| {
                 // On the shared graph (issue #37) the Compute queue also
@@ -1382,6 +1397,99 @@ mod tests {
             },
         ])
         .is_err());
+    }
+
+    /// #37 borrow discipline, pinned from inside the adapter step: the
+    /// mutable borrow of the shared graph taken to *select* the next step must
+    /// be released **before** `execute_step` runs. The probe holds a clone of
+    /// the graph handle (a crate-internal clone — no host can obtain one) and
+    /// takes `try_borrow_mut` during every step: a surviving selection borrow
+    /// would surface as a rejected step, not a `BorrowMutError` panic.
+    #[test]
+    fn shared_graph_borrow_is_released_before_execute_step() {
+        struct Probe {
+            graph: Rc<RefCell<Scheduler>>,
+            id: AdapterInstanceId,
+            steps: std::cell::Cell<usize>,
+        }
+        impl DiffusionExecutor for Probe {
+            fn execute_step(
+                &mut self,
+                _step: DiffusionStep,
+            ) -> Result<DiffusionStepOutcome, String> {
+                self.steps.set(self.steps.get() + 1);
+                let Ok(guard) = self.graph.try_borrow_mut() else {
+                    return Err(
+                        "shared graph is still borrowed while the step executes".to_string()
+                    );
+                };
+                // Foreign work is still selectable while the graph is free,
+                // which is the property the request plane relies on.
+                assert_eq!(guard.ready_count(TaskKind::Transfer), 0);
+                drop(guard);
+                Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.id
+            }
+        }
+
+        let graph = Rc::new(RefCell::new(
+            Scheduler::new(SchedulerConfig::default()).expect("scheduler"),
+        ));
+        let mut orchestrator = DiffusionOrchestrator::from_shared_scheduler(Rc::clone(&graph));
+        let mut probe = Probe {
+            graph: Rc::clone(&graph),
+            id: AdapterInstanceId::new(),
+            steps: std::cell::Cell::new(0),
+        };
+        let key = orchestrator.register_executor(&probe).unwrap();
+        let session = orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap();
+        loop {
+            match orchestrator.run_one(key, &mut probe).unwrap() {
+                DiffusionRunOutcome::SessionCompleted { .. } => break,
+                DiffusionRunOutcome::StepCompleted { .. } => {}
+                other => panic!("unexpected outcome: {other:?}"),
+            }
+        }
+        assert_eq!(probe.steps.get(), plan().steps().len());
+        assert_eq!(
+            orchestrator.session(session).unwrap().state,
+            DiffusionSessionState::Completed
+        );
+        // The graph itself is free once the session is terminal: no borrow is
+        // leaked across a step boundary.
+        assert!(Rc::clone(&graph).try_borrow_mut().is_ok());
+    }
+
+    /// #37 identity contract, checked where the handle is still reachable:
+    /// the host-visible opaque token and the crate-internal `Rc::ptr_eq`
+    /// agree, two graphs get two tokens, and the token stays valid as long as
+    /// the graph lives without ever granting access to it.
+    #[test]
+    fn graph_identity_token_matches_the_pointer_identity() {
+        let first = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        let second = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        assert_eq!(first.graph_identity(), first.graph_identity());
+        assert_ne!(
+            first.graph_identity(),
+            second.graph_identity(),
+            "private graphs must not share an identity"
+        );
+
+        let graph = Rc::new(RefCell::new(
+            Scheduler::new(SchedulerConfig::default()).expect("scheduler"),
+        ));
+        let token = crate::SharedGraphId::of(&graph);
+        let orchestrator = DiffusionOrchestrator::from_shared_scheduler(Rc::clone(&graph));
+        assert!(Rc::ptr_eq(&graph, orchestrator.shared_scheduler()));
+        assert_eq!(token, orchestrator.graph_identity());
+        drop(orchestrator);
+        // The graph outlives the orchestrator: the identity is the graph's,
+        // not the orchestrator's.
+        assert_eq!(token, crate::SharedGraphId::of(&graph));
     }
 
     #[test]

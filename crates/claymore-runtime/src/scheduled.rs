@@ -151,6 +151,18 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     /// Since issue #37 the same graph also carries diffusion steps, so a
     /// transfer/prefetch task may depend on a diffusion step (and its
     /// readiness, cancellation and failure propagate through that edge).
+    ///
+    /// Reentrancy (#37): the graph borrow spans exactly `runner.run_one`, and
+    /// the runner is handed `&mut Scheduler` — never this runtime, never the
+    /// `Rc<RefCell<Scheduler>>` handle — so a callback cannot take a second
+    /// borrow of the graph while this one is held. A `BorrowMutError` on the
+    /// shared graph is unreachable from any public API of this crate: the
+    /// handle is never returned (`crate::SharedGraphId` carries identity
+    /// only), and every entry point takes `&mut self`, which safe Rust already
+    /// excludes from re-entering. The diffusion plane releases its borrow
+    /// before the adapter step runs
+    /// (`DiffusionOrchestrator::run_one`, pinned by
+    /// `shared_graph_borrow_is_released_before_execute_step`).
     pub fn run_queue_one<E: TaskExecutor>(
         &mut self,
         runner: &mut QueueRunner<E>,
@@ -517,8 +529,28 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     /// alone. This holds for every `ScheduledRuntime` from `new` for the
     /// runtime's whole lifetime; it exists so the contract is checkable from
     /// the host instead of inferred from green cross-domain tests.
+    ///
+    /// The identity is checked here with `Rc::ptr_eq` on the two handles, both
+    /// of which stay crate-private: no accessor returns a graph handle, so no
+    /// consumer can borrow or mutate the shared graph directly (see
+    /// [`crate::SharedGraphId`], the opaque identity token hosts can compare
+    /// instead — [`Self::graph_identity`] and
+    /// [`Self::diffusion_graph_identity`]).
     pub fn diffusion_shares_graph(&self) -> bool {
         Rc::ptr_eq(&self.scheduler, self.diffusion.shared_scheduler())
+    }
+
+    /// Opaque identity of the graph this runtime drives with its request,
+    /// transfer and prefetch planes (#37). Grants no access to the graph.
+    pub fn graph_identity(&self) -> crate::SharedGraphId {
+        crate::SharedGraphId::of(&self.scheduler)
+    }
+
+    /// Opaque identity of the graph the diffusion orchestrator drives (#37).
+    /// Equal to [`Self::graph_identity`] for every `ScheduledRuntime`; a
+    /// standalone [`DiffusionOrchestrator`] returns a different token.
+    pub fn diffusion_graph_identity(&self) -> crate::SharedGraphId {
+        crate::SharedGraphId::of(self.diffusion.shared_scheduler())
     }
 }
 
