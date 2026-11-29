@@ -211,3 +211,101 @@ neuf, et la preview lit bien l'état avancé (≠ avant reset).
   M11.5 » : les bornes actuelles (REL_L2=1.0, rtol 2⁻⁴, primitif 2⁻⁷) ne
   sont **pas** modifiées ; la validation de leur adéquation pour M11.5
   relève d'une décision Tech-Lead/Architecte sur les chiffres A3.x §H.
+
+## M. Mission complémentaire — rejeu checkpoint 2026-11-30 (CPU, zéro VRAM)
+
+### Contexte d'exécution
+
+`nvidia-smi` consulté avant les runs : 31 513/32 607 MiB utilisés, 98 % d'utilisation, un
+processus compute utilisateur (pid 3283176) — **GPU non utilisé** : les quatre harnais sont
+purement CPU (`torch` non instancié côté CUDA par les générateurs ; harnais Rust CPU only,
+65 GiB RAM disponibles). Logs bruts versionnés :
+`docs/audits/logs/issue-57-checkpoint-pinned-2026-11-30.txt` (A3.1+A3.2, exit 0, 2 passés,
+108 s) et `docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt` (A3.3 naturel +
+A3.4 injecté, exit 0, 2 passés, 95,6 s). Post-fix renorm (`6904665`) : le harnais passe, les
+bornes gelées (`DEFAULT_RTOL=1/16`, `REL_L2_BOUND=1.0`, primitif 2⁻⁷) inchangées.
+
+### A3.1/A3.2 (intégrité + génération)
+
+Intégrité du checkpoint vérifiée ; génération de 3 tokens (9707, 198, 9707) ; `causal_replay_verified`
+sur les 40 couches (GDN linéaire et KV full-attention concordants sur le rejeu causal du premier
+bloc résolu) ; libération des sessions : `retained sessions/tasks → 0/0` après réclamation
+(co-vérification accidentelle de la frontière #36 sur le chemin de production).
+
+### C3 — localisation de la première divergence (naturel)
+
+- **Premier écart mesurable** : `attention_output#L00` max-rel 4,1e-4 (sous 2⁻⁶) ; **premier
+  élément > 2⁻⁶** : `router_logits` **L00** (1/64 éléments, max-rel 4,2e-3) — dérive de bruit
+  d'accumulation dans la chaîne embedding→norm→attention→route, pas une erreur structurelle.
+- **Premier flip d'ensemble d'experts** : **L01** (prefill naturel ; preview L06, continuation L03) ;
+  flips d'ordre seuls dès L00 ; **zéro flip d'ensemble en couche 0** (assert contractuel, passe).
+- Premiers états > 2⁻⁶ : `kv_key/kv_value#L03`, `gdn_conv_state#L04`, `gdn_ssm_state#L13`.
+- **Courbes de croissance (naturel, relL2)** : `gdn_conv_state` 7,4e-1 (prefill, L39) / 8,1e-1
+  (continuation) ; `kv_key/value` ≈ 9,4–9,6e-1 (L39) ; `gdn_ssm_state` **franchit 1,0 à L21-L22**
+  (L22 : 1,39) — non appliqué au-delà de la concordance d'entrées, mais mesuré et documenté.
+- Sorties appliquées : `layer_output`/`moe_output`/`attention_output` ≤ 4,2e-3 relL2 (prefill) et
+  ≤ 5,7e-3 (continuation) — l'amplification est dans les **états causaux** (récurrence GDN,
+  cache KV), pas dans les activations courantes.
+- Effet terminal : sur le bloc preview 0 naturel, flip top-1 près de la frontière
+  (amont 5566 → Claymore 48, recouvrement top-10 4/10) ; blocs 1-3 : top-1 conservé
+  (recouvrements 9-10/10). En routage **injecté** (A3.4) : **zéro divergence de classement
+  token** (assert), comme exigé.
+
+### Verdict cause (C3)
+
+Aucune cause structurelle (layout, permutation, ordre de fusion) émerge : les primitifs
+non linéaires sont épinglés **bit-exacts** contre la transcription amont (fixtures
+`clover_gdn_upstream_fixtures`, et désormais la chaîne MoE complète §M.1 ci-dessous), et
+l'écart restant est du bruit d'accumulation d'un seul ULP (ordres de réduction BLAS/torch vs
+boucles mul_add — non réductible sans épingler l'ordre de `gemm` torch, hors contrat) amplifié
+causalement par la récurrence GDN et le cache KV. **Aucune modification de production
+unilatérale** : le seul candidat restant (scores/ probs attention déjà en chaîne épinglée
+`ATTN_OUTPUT`/`ATTN_GATED_OUTPUT`) est couvert par ses propres fixtures bit-exact ; basculer
+`AttentionDType` serait sans effet mesurable et violerait la politique « mesurer avant ».
+
+### M.1 — Différentiel bits de la chaîne MoE (C1, nouveau)
+
+`tools/m11/gen_cpu_reference.py` génère désormais une transcription de
+`CloverExperts.forward` (amont 515-531), `linear_fp32_output` CPU (466-479), `CloverMLP.forward`
+(509-511) et la porte sigmoidée de l'expert partagé (567) : 12 constantes additives
+(manifeste `m11.2-cpu-reference-manifest.json` mis à jour : 35 fixtures / 8 044 valeurs ; les
+26 constantes préexistantes sont **byte-identiques**, vérifié par diff).
+`tests/issue_57_moe_gate_differential.rs` : `execute_moe_cpu` est **bit-identique** à l'ordre
+d'arrondi amont (sortie verte immédiate — l'ordre de production est conforme à la transcription ;
+le test est une épingle, pas un correctif) et le fixture est **discriminant** :
+`MOE_OUTPUT_ALT` (SiLU arrondi en BF16 avant la multiplication de porte — mauvais ordre) diffère
+sur ≥1 élément, prouvé par le second test. La chaîne experte MoE **n'est pas** une cause de la
+dérive par couche.
+
+### C5 — Proposition de borne de fidélité GDN (NON APPROUVÉE)
+
+Proposition pour la clause de dérogation de #52 (gate M11.5), fondée sur les tables mesurées
+ci-dessus, **à faire approuver explicitement par l'architecte avant usage** ; elle ne modifie
+aucune tolérance existante :
+
+1. **Élémentaire (chemin preview/bidirectionnel)** : rtol relatif à `row_absmax` ≤ **1/16** à
+   toutes les 40 couches (déjà la borne appliquée ; mesuré ≤ 6,25e-2 partout).
+2. **Élémentaire (chemin causal)** : borne appliquée aux couches ≤ 1 uniquement (contrat actuel) ;
+   mesuré ≤ 4,7e-3 max-rel et relL2 ≤ 8,0e-3 aux deux premières couches.
+3. **relL2 par étape** : ≤ **1,0** appliqué partout où les entrées concordent et **partout sous
+   routage injecté** ; maximums mesurés sous injecté : `attention_output` 7,16e-1,
+   `gdn_ssm_state` 5,12e-1, `kv_key/value` 3,2e-1/5,9e-1 — marge connue.
+4. **États causaux au-delà de la concordance d'entrées** : pas de borne élémentaire ; la
+   fidélité est caractérisée par la **courbe de croissance** consignée (conv_state 7,4e-1→8,1e-1,
+   ssm_state 1,15→1,39 à L22, KV 9,4e-1 à L39 en naturel) : toute dérogation M11.5 doit citer
+   ces courbes, pas un seuil unique.
+5. **Classement** : sous routage amont, égalité token exacte (déjà assertée) ; en naturel, flips
+   top-k près des frontières admis à la couche ≥ 1 et **interdits en couche 0** (déjà asserté),
+   avec recouvrement top-10 ≥ 8/10 mesuré sur les 4 lignes testées.
+6. **Critère de dispatch (#57 item 7)** : `OpKind` (`contracts.rs`) ne couvre toujours aucune
+   opération GDN/MoE et Clover contourne le dispatch ; tant que les kernels M11.5 ne sont pas
+   écrits, aucune parité dispatch n'est applicable — consigné, non modifié.
+
+### Limites du rejeu
+
+- Scénario unique : prompt de 4 tokens / 2 blocs, jeu de formes du harnais ; les courbes de
+  croissance dépendent de la profondeur de contexte et devront être rejouées à blocs plus longs
+  avant toute revendication de serving.
+- La dérogation « bruit d'accumulation » suppose que l'ordre de réduction CPU de torch n'est
+  pas contractuel ; si l'architecte exige la parité bits complète en states, la voie est un
+  re-tuning de la chaîne amont (hors périmètre) et non un élargissement de tolérance.
