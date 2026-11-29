@@ -128,6 +128,40 @@ L'assertion P7 d'origine (aucune confusion compilable) est conservée intégrale
   Injecter une dépendance externe dans une chaîne de session exigerait de réconcilier l'état de
   session quand le scheduler annule des pas en cascade (risque de session coincée non terminale) ;
   décision d'architecture à prendre avec le besoin réel M11.5, documentée ici.
+### Décision de contrat — sens inverse (amont externe → pas de diffusion), mission complémentaire 2026-11-30
+
+Le sens inverse (une tâche de transfert/prefetch en **amont** d'un pas de diffusion) **n'est exigé ni par le contrat courant ni par M11.5** :
+
+- Corps de #37 : « device transfer/prefetch and compute must share one graph to express
+  dependencies and overlap safely » — l'exigence est le **graphe partagé** (désormais une seule
+  instance, vérifiée par `ScheduledRuntime::diffusion_shares_graph`) et la chaîne dépendante ;
+  la chaîne nommée place la diffusion en producteur (`diffusion → transfert → prefetch → calcul`).
+- Corps de #52 (M11.5, travaux) : kernels GDN/attention/RoPE/SiLU/MoE, différentiels CPU/CUDA,
+  streaming d'experts, gardes mémoire, campagne 5090 — **aucune** exigence de pas de diffusion
+  conditionné par une tâche externe. Un préchargement latent/poids relèverait de la résidence,
+  pas d'une arête du scheduler.
+- Mécanisme en place : les dépendances d'un pas sont figées à l'admission (`DiffusionPlan` n'a
+  aucune surface de dépendance externe ; `TaskSpec::depends_on` côté requêtes exige une
+  dépendance **déjà existante**), donc un cycle externe ↔ pas est structurellement inexprimable —
+  pinné par le test H (`h_blocked_tasks_never_trap_the_planes_and_release_on_cancel`).
+
+**Conséquences documentées** : (1) l'équité/priorité partagées et l'absence de blocage indéfini
+sont prouvées dans le sens exigé ; (2) si un besoin M11.5 réel émergeait, il faudrait d'abord
+réconcilier l'état de session quand le scheduler annule des pas en cascade (risque de session
+coincée non terminale) — décision d'architecture à prendre avec le besoin, hors périmètre #37 ;
+(3) la complexification du scheduler sans besoin contractuel est écartée par le mandat.
+
+### Invariants ajoutés par la mission complémentaire
+
+- `DiffusionOrchestrator::shared_scheduler()` + `ScheduledRuntime::diffusion_shares_graph()` :
+  l'unicité d'instance du graphe est une identité de pointeur vérifiable par l'hôte, plus
+  seulement une inférence depuis les tests comportementaux (tests a/b/d/e inchangés).
+- Test `a_scheduler_instance_is_shared_by_identity_and_survives_churn` : identité stable à travers
+  admission, exécution, cascade d'annulation (la victime transfert dépendante d'un pas est bien
+  libérée par l'annulation de session — même instance) et réclamation.
+- Test H : ensemble bloqué sans exécution amont — les deux plans restent réactifs, `cancel_queued`
+  sur l'amont libère toute la chaîne ; pas de deadlock possible (DAG par construction).
+
 - `ready_count(Compute)` inclut désormais les pas de diffusion prôts — sémantique documentée sur
   la méthode ; aucun appelant interne ne dépendait de la valeur ancienne.
 - **Non vérifié** : comportement CUDA réel des executors de transfert sur le graphe partagé
