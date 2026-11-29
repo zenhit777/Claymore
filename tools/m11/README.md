@@ -117,5 +117,9 @@ set, prompt digests), and writes `status: proposed_unapproved`: **no test may
 consume the file before the architect approves it in writing on #57** (gate G6).
 Any metric whose envelope reaches 1.0 is `escalate`d instead of bounded and the
 tool exits non-zero, because a bound there would mask a divergence that is no
-longer numerical noise. `--check` re-verifies an existing bounds file against a
-report, so the pair cannot drift apart.
+longer numerical noise. A metric whose envelope is exactly `0.0` is escalated for
+the opposite reason: nothing observed is not a tolerance, and rounding zero up
+would hand out `2^-126` — bit-exactness dressed as a bound — from a sample that
+never measured a deviation (a two-prompt smoke run is the case that surfaced
+this). `--check` re-verifies an existing bounds file against a report, so the
+pair cannot drift apart, and also exits non-zero when the file only escalates.

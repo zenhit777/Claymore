@@ -23,6 +23,11 @@ What this tool guarantees:
 * **Anything at or above 1.0 is escalated, not bounded.** A relative deviation
   of that size means the quantity stopped resembling its reference: a bound
   would hide it. The tool says so and marks the metric ``escalate``.
+* **An envelope of exactly 0.0 is escalated too.** Nothing observed is not a
+  tolerance: rounding zero up would hand out ``2**-126``, i.e. "bit-identical",
+  as a bound the campaign never established. The metric goes to ``escalations``
+  with no candidate, which makes the run exit non-zero (also under ``--check``),
+  so a short campaign cannot silently pass as a derivation.
 
 The output file is labelled ``proposed_unapproved``. **No test may consume it
 before the architect approves it in writing on issue #57** (gate G6), and
@@ -69,13 +74,40 @@ def sha256_file(path: Path) -> str:
 
 
 def next_power_of_two(value: float) -> tuple[int, float]:
-    """Smallest ``2**exponent`` that is >= ``value`` (never below the floor)."""
+    """Smallest ``2**exponent`` that is >= ``value``.
+
+    Callers must screen an empty envelope first (see :func:`empty_envelope_entry`): a
+    bound of ``2**-126`` derived from a measurement of exactly ``0.0`` would
+    present "must be bit-identical" as a tolerance, which is not a bound at all.
+    """
     if value <= 0.0:
-        # Nothing measured: keep the tightest representable scale rather than
-        # inventing a slack that no measurement justified.
-        return -126, 2.0**-126
+        raise ValueError("an empty envelope yields no candidate bound")
     exponent = math.ceil(math.log2(value))
     return exponent, 2.0**exponent
+
+
+def empty_envelope_entry(measured: float, rule: str, measured_at: dict | None = None) -> dict:
+    """The verdict for a metric whose measured envelope is exactly zero."""
+    entry = {
+        "measured_envelope": measured,
+        "exponent": None,
+        "candidate_bound": None,
+        "notation": "none",
+        "rule": rule,
+        "escalate": True,
+        "reason": EMPTY_ENVELOPE_REASON,
+    }
+    if measured_at is not None:
+        entry["measured_at"] = measured_at
+    return entry
+
+
+EMPTY_ENVELOPE_REASON = (
+    "the measured envelope is exactly 0.0: no deviation was observed in this sample, "
+    "which is a missing measurement rather than a tolerance — deriving a bound from it "
+    "would assert bit-exactness the campaign did not establish. Run the full 8 prompt x "
+    "9 variant campaign, or have the architect state an explicit floor."
+)
 
 
 def notation(exponent: int, value: float) -> str:
@@ -101,6 +133,14 @@ def collect(report: dict) -> tuple[dict, dict]:
     escalations: dict = {}
     for metric in RELATIVE_METRICS:
         measured = float(envelope[metric])
+        if measured <= 0.0:
+            entry = empty_envelope_entry(
+                measured,
+                "measured envelope rounded up to the next power of two "
+                "(not applied: the envelope is empty)",
+            )
+            escalations[metric] = entry
+            continue
         exponent, bound = next_power_of_two(measured)
         entry = {
             "measured_envelope": measured,
@@ -136,25 +176,33 @@ def collect(report: dict) -> tuple[dict, dict]:
                             "layer": layer_state.get("layer"),
                             "state": key,
                         }
-    exponent, bound = next_power_of_two(deepest)
-    state_entry = {
-        "measured_envelope": deepest,
-        "exponent": exponent,
-        "candidate_bound": bound,
-        "notation": notation(exponent, bound),
-        "measured_at": deepest_where,
-        "rule": "deepest per-layer state relative L2 across all prompts and variants, "
-                "rounded up to the next power of two",
-    }
-    if deepest >= 1.0:
-        state_entry["escalate"] = True
-        state_entry["reason"] = (
-            "state relative L2 reached the reference magnitude: confront the G4 "
-            "divergence chain before proposing any bound"
+    if deepest <= 0.0:
+        escalations["per_layer_state_rel_l2"] = empty_envelope_entry(
+            deepest,
+            "deepest per-layer state relative L2 across all prompts and variants, "
+            "rounded up to the next power of two (not applied: the envelope is empty)",
+            deepest_where,
         )
-        escalations[f"per_layer_state:{deepest_where.get('state')}"] = state_entry
     else:
-        candidates["per_layer_state_rel_l2"] = state_entry
+        exponent, bound = next_power_of_two(deepest)
+        state_entry = {
+            "measured_envelope": deepest,
+            "exponent": exponent,
+            "candidate_bound": bound,
+            "notation": notation(exponent, bound),
+            "measured_at": deepest_where,
+            "rule": "deepest per-layer state relative L2 across all prompts and variants, "
+                    "rounded up to the next power of two",
+        }
+        if deepest >= 1.0:
+            state_entry["escalate"] = True
+            state_entry["reason"] = (
+                "state relative L2 reached the reference magnitude: confront the G4 "
+                "divergence chain before proposing any bound"
+            )
+            escalations[f"per_layer_state:{deepest_where.get('state')}"] = state_entry
+        else:
+            candidates["per_layer_state_rel_l2"] = state_entry
 
     # Per-layer expert-set agreement: the routing decision bound is the complement
     # of the *minimum* per-layer Jaccard ever observed (worst layer, worst prompt).
@@ -170,27 +218,35 @@ def collect(report: dict) -> tuple[dict, dict]:
                     "variant": variant.get("variant"),
                 }
     divergence = 1.0 - worst_jaccard
-    exponent, bound = next_power_of_two(divergence)
-    routing_entry = {
-        "measured_envelope": divergence,
-        "worst_layer_jaccard": worst_jaccard,
-        "measured_at": worst_where,
-        "exponent": exponent,
-        "candidate_bound": bound,
-        "notation": notation(exponent, bound),
-        "rule": "one minus the minimum per-layer expert-set Jaccard, rounded up to the "
-                "next power of two",
-    }
-    if divergence >= 1.0:
-        routing_entry["escalate"] = True
-        routing_entry["reason"] = (
-            "at least one layer selected a completely disjoint expert set under a "
-            "one-ULP or reduction-order change: report it to the architect instead of "
-            "bounding it"
+    if divergence <= 0.0:
+        escalations["routing_layer_disagreement"] = empty_envelope_entry(
+            divergence,
+            "one minus the minimum per-layer expert-set Jaccard, rounded up to the "
+            "next power of two (not applied: no layer ever disagreed in this sample)",
+            worst_where,
         )
-        escalations["routing_layer_disagreement"] = routing_entry
     else:
-        candidates["routing_layer_disagreement"] = routing_entry
+        exponent, bound = next_power_of_two(divergence)
+        routing_entry = {
+            "measured_envelope": divergence,
+            "worst_layer_jaccard": worst_jaccard,
+            "measured_at": worst_where,
+            "exponent": exponent,
+            "candidate_bound": bound,
+            "notation": notation(exponent, bound),
+            "rule": "one minus the minimum per-layer expert-set Jaccard, rounded up to the "
+                    "next power of two",
+        }
+        if divergence >= 1.0:
+            routing_entry["escalate"] = True
+            routing_entry["reason"] = (
+                "at least one layer selected a completely disjoint expert set under a "
+                "one-ULP or reduction-order change: report it to the architect instead of "
+                "bounding it"
+            )
+            escalations["routing_layer_disagreement"] = routing_entry
+        else:
+            candidates["routing_layer_disagreement"] = routing_entry
 
     return candidates, escalations
 
@@ -279,6 +335,14 @@ def main() -> int:
             )
             return 4
         print(f"check ok: {args.out} matches this report")
+        if escalations:
+            # A file that only escalates is not a derivation the pipeline may rest
+            # on: report it as non-final even when it matches the report.
+            print(
+                f"{args.out}: {len(escalations)} metric(s) escalated, no bound to consume",
+                file=__import__("sys").stderr,
+            )
+            return 5
         return 0
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
