@@ -158,7 +158,7 @@ struct Pinning<'a, B> {
     pinned: Vec<PinnedLayer>,
 }
 
-impl<'a, B> Pinning<'a, B> {
+impl<B> Pinning<'_, B> {
     fn pin(&mut self, pass: &Json, tokens: usize, top_k: usize) {
         let mut layers = Vec::new();
         for (layer, reference) in array(pass, "layers", "pin").iter().enumerate() {
