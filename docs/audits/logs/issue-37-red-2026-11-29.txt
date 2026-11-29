@@ -1,0 +1,88 @@
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+error[E0599]: no method named `diffusion_session_tasks` found for mutable reference `&mut ScheduledRuntime<Echo>` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:123:10
+    |
+122 |     let tasks = runtime
+123 |         .diffusion_session_tasks(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+123 -         .diffusion_session_tasks(session)
+123 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:162:31
+    |
+162 |     let first_step = tasks[0].as_raw();
+    |                               ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for reference `&DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:166:62
+    |
+166 |     let step_ids: Vec<TaskId> = tasks.iter().map(|task| task.as_raw()).collect();
+    |                                                              ^^^^^^ method not found in `&DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:198:31
+    |
+198 |     let first_step = tasks[0].as_raw();
+    |                               ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no variant, associated function, or constant named `DiffusionStepOnRequestApi` found for enum `ScheduledRuntimeError` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:201:36
+    |
+201 |         Err(ScheduledRuntimeError::DiffusionStepOnRequestApi(id)) if id == first_step
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^ variant, associated function, or constant not found in `ScheduledRuntimeError`
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:221:40
+    |
+221 |     let commit = tasks[PLAN_STEPS - 1].as_raw();
+    |                                        ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:346:40
+    |
+346 |     let commit = tasks[PLAN_STEPS - 1].as_raw();
+    |                                        ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:423:40
+    |
+423 |     let commit = tasks[PLAN_STEPS - 1].as_raw();
+    |                                        ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:477:32
+    |
+477 |     let failed_step = tasks[1].as_raw();
+    |                                ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for struct `DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:521:18
+    |
+521 |         tasks[0].as_raw()
+    |                  ^^^^^^ method not found in `DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for reference `&DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:587:35
+    |
+587 |                 runtime.task(task.as_raw()),
+    |                                   ^^^^^^ method not found in `&DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for reference `&DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:588:68
+    |
+588 |                 Err(SchedulerError::UnknownTask(id)) if id == task.as_raw()
+    |                                                                    ^^^^^^ method not found in `&DiffusionTaskId`
+
+error[E0599]: no method named `as_raw` found for reference `&DiffusionTaskId` in the current scope
+   --> crates/claymore-runtime/tests/issue_37_unified_graph.rs:591:18
+    |
+591 |             task.as_raw()
+    |                  ^^^^^^ method not found in `&DiffusionTaskId`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `claymore-runtime` (test "issue_37_unified_graph") due to 13 previous errors
