@@ -61,19 +61,21 @@ fn plan() -> CloverRoutingPlan {
         [fx::MOE_ROUTE_WEIGHTS[2], fx::MOE_ROUTE_WEIGHTS[3]],
     ];
     let mut dispatch: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
-    for token in 0..TOKENS {
-        for slot in 0..2 {
+    for (token, row) in ids.iter().enumerate() {
+        for (slot, &expert) in row.iter().enumerate() {
             dispatch
-                .entry(ids[token][slot] as usize)
+                .entry(expert as usize)
                 .or_default()
                 .push((token, slot));
         }
     }
     CloverRoutingPlan {
-        routes: (0..TOKENS)
-            .map(|token| TokenRoute {
-                expert_ids: ids[token].iter().map(|id| *id as usize).collect(),
-                weights: weights[token].to_vec(),
+        routes: ids
+            .iter()
+            .zip(weights)
+            .map(|(row, weight_row)| TokenRoute {
+                expert_ids: row.iter().map(|id| *id as usize).collect(),
+                weights: weight_row.to_vec(),
             })
             .collect(),
         coreset: None,
