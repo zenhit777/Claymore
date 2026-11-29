@@ -382,6 +382,56 @@ def main() -> int:
     }.items():
         add(name, value)
 
+    # Softplus gate branch differential (issue #57): pinned upstream decay gate
+    # (modeling_clover_moe.py:349-350) evaluates -exp(A_log)*F.softplus(a+bias)
+    # through torch's F.softplus, whose CPU kernel returns x exactly once
+    # x > 20 and log1p(exp(x)) below. The domain covers the whole practical
+    # gate range plus the branch edges at 20 and the exp overflow edge at 88.
+    softplus_domain = torch.cat(
+        (
+            torch.linspace(-80.0, 80.0, 3201, dtype=torch.float32),
+            torch.tensor(
+                [20.0, 20.000015, 19.999998, 21.0, 60.0, 87.0, 88.0, 88.72,
+                 -88.0, 1e-8, -1e-8, 0.0],
+                dtype=torch.float32,
+            ),
+        )
+    )
+    softplus_ref = F.softplus(softplus_domain)
+    for name, value in {
+        "SOFTPLUS_DOMAIN": softplus_domain,
+        "SOFTPLUS_TORCH": softplus_ref,
+    }.items():
+        add(name, value)
+
+    # Natural MoE routing (issue #57): exact pinned upstream decision formula
+    # from tools/m11/gen_m114_reference.py `routing_from_logits` with preview
+    # disabled (no coreset): full-row FP32 softmax, argsort(descending=True,
+    # stable=True), gather selected probabilities, renormalize by the selected
+    # sum clamped at 1e-12. Four hand-picked rows: ordinary scores, a full tie
+    # at the top-k boundary, a wide exponential range with underflow, and ties
+    # among unselected experts.
+    moe_logits = torch.tensor(
+        [
+            [0.2, -0.4, 1.1, 0.3, -0.2, 0.7, 2.1, -1.3],
+            [3.0, 3.0, 1.0, -2.0, 0.5, 0.5, -1.0, 0.0],
+            [10.0, -10.0, 9.9999008, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [5.0, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1],
+        ],
+        dtype=torch.float32,
+    )
+    moe_probs = moe_logits.softmax(-1)
+    moe_ids = torch.argsort(moe_logits, dim=-1, descending=True, stable=True)[:, :2]
+    moe_weights = moe_probs.gather(-1, moe_ids)
+    moe_weights = moe_weights / moe_weights.sum(-1, keepdim=True).clamp_min(1e-12)
+    for name, value in {
+        "MOE_LOGITS": moe_logits,
+        "MOE_PROBS": moe_probs,
+        "MOE_IDS": moe_ids.to(torch.float32),
+        "MOE_WEIGHTS": moe_weights,
+    }.items():
+        add(name, value)
+
     source = {
         "repository": "https://huggingface.co/Diffuspace/Clover-35B-A3B-Preview",
         "revision": SOURCE_REVISION,
@@ -399,6 +449,8 @@ def main() -> int:
             "GDN decay gate (-exp(A_log)*softplus(a+dt_bias))": "modeling_clover_moe.py:349-350",
             "GDN beta gate (beta = sigmoid(b))": "modeling_clover_moe.py:374",
             "attention output sigmoid gate": "modeling_clover_moe.py:447",
+            "F.softplus CPU branch (issue #57 gate domain)": "modeling_clover_moe.py:349-350",
+            "MoE natural routing (softmax/argsort-stable/gather/clamp-div, preview off)": "gen_m114_reference.py routing_from_logits",
         },
     }
     rust_lines = [
@@ -413,6 +465,8 @@ def main() -> int:
         "NORM_ZERO_OUT", "NORM_GATE_OUT", "ROPE_OUTPUT", "ATTN_OUTPUT",
         "ATTN_GATED_OUTPUT", "MASK_COMMIT_ALLOW",
         "ROPE_BIG_COS", "ROPE_BIG_SIN", "ROPE_BIG_OUTPUT",
+        "SOFTPLUS_DOMAIN", "SOFTPLUS_TORCH",
+        "MOE_LOGITS", "MOE_PROBS", "MOE_IDS", "MOE_WEIGHTS",
     }
     for name, tensor in fixtures.items():
         if name in golden_names:

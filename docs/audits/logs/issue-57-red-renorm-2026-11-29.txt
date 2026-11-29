@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/claymore-model-clover/dae2c277780b3d36/out/claymore_model_clover-dae2c277780b3d36)
+
+running 1 test
+test moe::tests::route_weights_follow_upstream_gather_renormalize_sequence ... FAILED
+
+failures:
+
+---- moe::tests::route_weights_follow_upstream_gather_renormalize_sequence stdout ----
+
+thread 'moe::tests::route_weights_follow_upstream_gather_renormalize_sequence' (4104720) panicked at crates/claymore-model-clover/src/moe.rs:599:17:
+assertion `left == right` failed: token 0 slot 0 (expert 6): expected upstream gather/renormalize bits of the full-row softmax probability
+  left: 1060841127
+ right: 1060841128
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    moe::tests::route_weights_follow_upstream_gather_renormalize_sequence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 103 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p claymore-model-clover --lib`
