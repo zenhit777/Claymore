@@ -224,7 +224,7 @@ fn block_boundary_does_not_change_state_evolution() {
     let a = activation(2, 31);
     let b = activation(3, 32);
     let joined = {
-        let mut values: Vec<claymore_tensor::Bf16> = a.values().iter().copied().collect();
+        let mut values: Vec<claymore_tensor::Bf16> = a.values().to_vec();
         values.extend(b.values().iter().copied());
         CloverActivation::new(5, 4, values).unwrap()
     };

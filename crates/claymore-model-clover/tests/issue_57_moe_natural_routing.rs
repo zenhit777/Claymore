@@ -53,8 +53,7 @@ fn natural_routing_matches_pinned_upstream_ids_and_weight_bound() {
     let mut worst = 0.0f32;
     let mut bits_mismatched = 0;
     let mut total_bits = 0;
-    for token in 0..4 {
-        let route = &plan.routes[token];
+    for (token, route) in plan.routes.iter().enumerate() {
         let expected_ids = &fx::MOE_IDS[token * 2..token * 2 + 2];
         let expected_weights = &fx::MOE_WEIGHTS[token * 2..token * 2 + 2];
         let ids: Vec<usize> = expected_ids.iter().map(|&id| id as usize).collect();
