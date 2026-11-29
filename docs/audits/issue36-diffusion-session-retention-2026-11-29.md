@@ -1,0 +1,152 @@
+# Issue #36 — Rétention bornée et réclamation des sessions de diffusion : intégration hôte — 2026-11-29
+
+Rapport de validation dédié à l'issue [#36](https://github.com/zenhit777/Claymore/issues/36).
+Périmètre strictement CPU, aucun GPU/VRAM, aucun checkpoint réel. Mission TDD : rouge capturé
+avant correctif, vert rejoué après, aucune tolérance ni test modifié hors périmètre.
+
+## A. Identification
+
+| Champ | Valeur |
+| --- | --- |
+| Dépôt / branche / PR | `zenhit777/Claymore` · `fix/issue-36-diffusion-session-retention` · PR dédiée (cible `main`, ouverte, non mergée) |
+| SHA de départ | `a8c8d82a57f7b63c1eefcfc025b0818b0e2eeb05` (`main`, merges PR #55 `a12ad0f` et PR #56 `a8c8d82`) |
+| Base vérifiée | M11.3 (#50) et M11.4 (#51) mergés dans `main` ; PRs #55/#56 `MERGED`, commits de merge conformes aux références |
+| Environnement | WSL2, Ryzen 9 7950X3D, toolchain stable ; aucune allocation GPU |
+
+## B. État initial — défaut reproduit
+
+Le contrat de réclamation existe (`DiffusionOrchestrator::reclaim_closed_sessions`,
+`ScheduledRuntime::reclaim_diffusion_sessions`, différé de purge sur notification pending — PR #56),
+mais à `a8c8d82` :
+
+1. **Aucun appelant de production** : `grep` sur l'ensemble du workspace ne trouve des appelants que
+   dans des tests (`crates/claymore-model-clover/src/executor.rs` §tests,
+   `crates/claymore-runtime/tests/*`). Le dépôt ne contient pas encore de binaire de serving ; la
+   frontière hôte du dépôt est la façade `ScheduledRuntime` (c'est aussi le niveau où l'issue #36
+   exige le test d'intégration).
+2. **Aucune garantie rattachant récupération du résultat et purge** : `reclaim_diffusion_sessions()`
+   est un batch qui purge *toutes* les sessions fermées notifiées — un hôte qui réclame pour une
+   session consommée détruit aussi les résultats des autres sessions fermées non encore lues.
+3. **Chemin d'annulation hôte incomplet** : la façade n'exposait pas `cancel_with_executor`, seule
+   voie de purge après annulation sans attendre un pas propriétaire.
+4. **Compteurs de rétention inobservables** par la façade hôte.
+
+Le défaut exact pointé par la revue Tech-Lead du 2026-11-28 est donc confirmé sur `main` :
+« l'API seule ne borne pas la rétention ; sans appelant de production consommant le résultat puis
+réclamant, l'accumulation reste possible ».
+
+## C. Tests rouges (TDD, écrits avant le correctif)
+
+Fichier : `crates/claymore-runtime/tests/issue_36_diffusion_retention.rs` — 9 tests d'intégration
+`ScheduledRuntime` couvrant les cas A-G du mandat.
+
+Rouge capturé : `docs/audits/logs/issue-36-red-2026-11-29.txt` — 46 erreurs de compilation
+E0599/E0432 : `retire_diffusion_session`, `cancel_diffusion_with_executor`,
+`retained_diffusion_sessions`, `retained_diffusion_tasks`, `DiffusionRetiredSession` n'existent pas
+sur `a8c8d82`. Ce rouge **est** le défaut : la frontière hôte qui appelle effectivement la
+réclamation après récupération du résultat n'existe pas dans le code de production.
+
+## D. Correctif
+
+Cycle de vie épinglé (documentation portée dans le code) :
+
+```text
+terminaison → notification terminale délivrée → résultat récupéré → réclamation
+```
+
+1. `DiffusionOrchestrator::reclaim_session(id) -> Result<DiffusionSessionReclaim, DiffusionError>`
+   (`crates/claymore-runtime/src/diffusion.rs`) : réclamation **sélective** par session —
+   `Reclaimed` / `DeferredTerminalNotification` / `NotTerminal`, `UnknownSession` typé en erreur.
+   Le corps de purge est factorisé (`purge_session`) et strictement identique à celui du batch :
+   record de session, plan, entrées de `task_index`, enregistrements terminaux du scheduler
+   (`forget_terminal_tasks`), clé d'exécuteur. Aucune sémantique nouvelle : le batch
+   `reclaim_closed_sessions` est préservé et re-testé inchangé.
+2. `ScheduledRuntime::retire_diffusion_session(session)` (`crates/claymore-runtime/src/scheduled.rs`)
+   : **appelant de production** — récupère le snapshot terminal *avant* toute tentative de purge,
+   appelle `reclaim_session`, et rend `DiffusionRetiredSession { session, result, reclaimed }`.
+   L'ordre récupération-avant-purge est garanti par construction (le snapshot est cloné avant
+   l'appel de réclamation et retourné dans tous les résultats).
+   - `Ok(None)` : session non terminale — jamais purgée (B).
+   - `Ok(Some { reclaimed: true })` : résultat récupéré, tout l'état retiré (A).
+   - `Ok(Some { reclaimed: false })` : notification terminale non délivrée (cleanup en échec, ou
+     annulation sans exécuteur) — résultat rendu, session conservée, retry possible (D, G).
+   - `Err(UnknownSession)` : id inconnu, y compris réclamation répétée (C).
+3. `ScheduledRuntime::cancel_diffusion_with_executor(id, executor, adapter)` : façade sur
+   `DiffusionOrchestrator::cancel_with_executor` — chemin d'annulation qui délivre la notification
+   et purifie le cleanup côté propriétaire, rendant la retraite immédiate (F).
+4. `ScheduledRuntime::retained_diffusion_sessions()` / `retained_diffusion_tasks()` : observabilité
+   de la rétention au niveau hôte (E).
+5. Critère d'acceptation 2 de l'issue — ordre du cycle de vie documenté : doc de
+   `cancel_diffusion` (l'annulation sans exécuteur diffère notification donc réclamation jusqu'à un
+   `run_diffusion_one` propriétaire ultérieur ou `cancel_diffusion_with_executor`), doc de
+   `retire_diffusion_session`, et en-tête du fichier de tests.
+
+**Aucun faux appelant** : la réclamation est appelée par la méthode hôte de production
+`retire_diffusion_session`, qui est la surface d'intégration du dépôt pour le serving (cf. critère
+3 de l'issue : test d'intégration `ScheduledRuntime`). Le binaire de serving long terme n'existe
+pas encore dans le dépôt (`claymore-cli` ne fait que `profile`/`device`) ; quand il arrivera
+(M11.5+), ce cycle de vie est le chemin de production qu'il devra suivre. Cette limite est
+rappelée en §H.
+
+## E. Tests verts
+
+Commande : `cargo test -p claymore-runtime --locked` — journal
+`docs/audits/logs/issue-36-green-2026-11-29.txt`, exit 0.
+
+| Suite | Résultats |
+| --- | --- |
+| `tests/issue_36_diffusion_retention.rs` (9 tests, nouveau) | 9 passed, 0 failed, 0 ignored |
+| `tests/m11_4_review_regressions.rs` (P1-P10, inchangés) | 18 passed |
+| `tests/diffusion_orchestration.rs` | 5 passed |
+| `src/scheduled.rs` + `src/diffusion.rs` (unitaires) | 60 passed |
+
+Couverture par critère (prouvé par test, pas par analyse) :
+
+| Cas du mandat | Test | Résultat |
+| --- | --- | --- |
+| A récupération avant réclamation | `a_result_is_retrieved_before_reclaim_and_never_lost` | vert |
+| B absence de résultat / session vivante / id inconnu | `b_retire_never_purges_a_live_or_unknown_session` | vert |
+| C réclamation répétée idempotente | `c_repeated_retirement_is_idempotent_and_keeps_indexes_consistent` | vert |
+| D notification en échec : mesurée, pending, deferred, reprise par le bon propriétaire | `d_failed_terminal_notification_defers_retirement_until_owner_retry` + `d_only_the_owning_adapter_can_flush_a_pending_notification` | vert |
+| E sessions successives, compteurs bornés | `e_retention_stays_bounded_across_many_host_sessions` (20 sessions ; pic `retained_sessions` = 1, pic `retained_tasks` = 4 = un plan, identique entre rounds précoces et tardifs ; 0 après la dernière retraite) | vert |
+| F annulation sans exécuteur, puis avec exécuteur | `f_cancel_without_executor_defers_retirement_until_owner_driven_flush`, `f_cancel_with_executor_delivers_then_retirement_reclaims` | vert |
+| G cleanup partiellement en échec, retry exactement une délivrance | `g_partially_failed_cleanup_retries_then_retires_exactly_once` | vert |
+
+Non-régression : `cargo test --workspace --all-targets --locked` exit 0 (toutes suites vertes,
+mêmes ignorés qu'avant — uniquement les tests de checkpoint/CGPU épinglés par variable
+d'environnement) ; `cargo fmt --all -- --check` exit 0 ; `cargo clippy --workspace --all-targets
+--locked` sans nouveau warning (les trois warnings `unused dependency` du manifeste préexistent sur
+`main`, vérifié par `git stash`).
+
+## F. Analyse de code (complément, pas preuve)
+
+- `reclaim_session` appelle exactement le même `purge_session` que le batch : pas de dérive
+  possible entre les deux voies sur ce qui est nettoyé (sessions, plans, index de tâches,
+  snapshots terminaux du scheduler, clé d'exécuteur).
+- La purge retire aussi l'entrée `executors` : une clé servie ne survit pas à sa session ; pas de
+  fuite de clé dans le flux `register → submit → run → retire` testé en E.
+
+## G. Limites et risques restants
+
+- **Non vérifié** : le comportement d'un binaire de serving réel (n'existe pas dans le dépôt).
+  Ce qui est prouvé : la frontière hôte `ScheduledRuntime` appelle la réclamation après
+  récupération, et borne la rétention sur 20 sessions successives. À reprendre sans changement
+  quand le binaire existera.
+- **Propriété documentaire, non testée comme fuite** : une clé enregistrée (`register_executor`)
+  puis abandonnée sans `submit` reste dans `executors` (aucune session à réclamer). Le flux de
+  production documenté ne le fait pas ; un durcissement futur pourrait exposer une libération
+  explicite de clé sans session.
+- Les tests E bornent `retained_sessions`/`retained_tasks` côté orchestrateur ; la croissance du
+  graphe du scheduler de requêtes est gérée par le `prune_cancelled_requests` existant (inchangé).
+- Aucune interaction GPU/VRAM/checkpoint dans cette validation.
+
+## H. Critères d'acceptation de l'issue #36
+
+| Critère | Statut |
+| --- | --- |
+| 1. appelant de production : récupère/consomme le résultat puis réclame | **couvert** — `ScheduledRuntime::retire_diffusion_session` (code de production), testé A/C/D/E/F/G |
+| 2. ordre du cycle de vie documenté (cancel sans exécuteur diffère notification → réclamation) | **couvert** — docs `cancel_diffusion`/`retire_diffusion_session`, test F |
+| 3. test d'intégration `ScheduledRuntime` multi-sessions avec compteurs bornés | **couvert** — test E (20 sessions, pics 1/4, indépendants du nombre traité) |
+| 4. échec de cleanup garde la notification pending et bloque la réclamation jusqu'à retry du propriétaire | **couvert** — tests D/G (et les tests P4/P1c existants inchangés) |
+
+Issue #36 laissée ouverte, PR non mergée : acceptation par revue Tech-Lead/architecte.

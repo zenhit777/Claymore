@@ -601,7 +601,8 @@ mod tests {
 /// Scheduled request orchestration built on the deterministic M7 scheduler.
 pub mod scheduled;
 pub use scheduled::{
-    ScheduledExecution, ScheduledRuntime, ScheduledRuntimeError, ScheduledRuntimeMetrics,
+    DiffusionRetiredSession, ScheduledExecution, ScheduledRuntime, ScheduledRuntimeError,
+    ScheduledRuntimeMetrics,
 };
 
 /// Validated hardware profile and runtime configuration conversion.
@@ -616,6 +617,6 @@ pub mod diffusion;
 pub use diffusion::{
     AdapterInstanceId, BlockId, DiffusionError, DiffusionExecutor, DiffusionExecutorKey,
     DiffusionMetrics, DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport,
-    DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionSnapshot, DiffusionSessionState,
-    DiffusionStep, DiffusionStepOutcome, DiffusionTaskId,
+    DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionReclaim, DiffusionSessionSnapshot,
+    DiffusionSessionState, DiffusionStep, DiffusionStepOutcome, DiffusionTaskId,
 };

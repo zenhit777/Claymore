@@ -193,17 +193,28 @@ fn b_retire_never_purges_a_live_or_unknown_session() {
     assert_eq!(runtime.retained_diffusion_sessions(), 1);
     assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS);
 
-    // Unknown session: deterministic typed error. The id was minted by a
-    // different orchestrator, so it has never existed here.
+    // Unknown session: deterministic typed error. Session ids are local per
+    // orchestrator: this runtime has only ever minted one id, so the second
+    // id minted by another orchestrator has never existed here.
     let mut other = host();
-    let mut other_adapter = Recorder::default();
-    let other_key = other.register_diffusion_executor(&other_adapter).unwrap();
+    let other_first = Recorder::default();
+    let other_second = Recorder::default();
+    let key_first = other.register_diffusion_executor(&other_first).unwrap();
+    let key_second = other.register_diffusion_executor(&other_second).unwrap();
+    let _ = other
+        .submit_diffusion(
+            plan(),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            key_first,
+        )
+        .unwrap();
     let foreign = other
         .submit_diffusion(
             plan(),
             CancellationToken::new(),
             TaskPriority::Normal,
-            other_key,
+            key_second,
         )
         .unwrap();
     assert!(matches!(
@@ -234,11 +245,13 @@ fn c_repeated_retirement_is_idempotent_and_keeps_indexes_consistent() {
         .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key)
         .unwrap();
     drive_to_terminal(&mut runtime, key, &mut adapter);
-    assert!(runtime
-        .retire_diffusion_session(session)
-        .unwrap()
-        .expect("first retirement reclaims")
-        .reclaimed);
+    assert!(
+        runtime
+            .retire_diffusion_session(session)
+            .unwrap()
+            .expect("first retirement reclaims")
+            .reclaimed
+    );
 
     for attempt in 0..2 {
         assert!(
@@ -270,11 +283,13 @@ fn c_repeated_retirement_is_idempotent_and_keeps_indexes_consistent() {
         .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key2)
         .unwrap();
     drive_to_terminal(&mut runtime, key2, &mut second);
-    assert!(runtime
-        .retire_diffusion_session(session2)
-        .unwrap()
-        .expect("second retirement reclaims")
-        .reclaimed);
+    assert!(
+        runtime
+            .retire_diffusion_session(session2)
+            .unwrap()
+            .expect("second retirement reclaims")
+            .reclaimed
+    );
     assert_eq!(runtime.retained_diffusion_sessions(), 0);
     assert_eq!(runtime.retained_diffusion_tasks(), 0);
 }
@@ -307,7 +322,10 @@ fn d_failed_terminal_notification_defers_retirement_until_owner_retry() {
         .retire_diffusion_session(session)
         .expect("deferral is a defined outcome, not an error")
         .expect("terminal session is reported even when deferred");
-    assert!(!deferred.reclaimed, "pending notification must block reclaim");
+    assert!(
+        !deferred.reclaimed,
+        "pending notification must block reclaim"
+    );
     assert_eq!(deferred.result.completed_steps, PLAN_STEPS);
     assert_eq!(runtime.retained_diffusion_sessions(), 1);
     assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS);
@@ -345,10 +363,20 @@ fn d_only_the_owning_adapter_can_flush_a_pending_notification() {
     let key_a = runtime.register_diffusion_executor(&adapter_a).unwrap();
     let key_b = runtime.register_diffusion_executor(&adapter_b).unwrap();
     let session_a = runtime
-        .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key_a)
+        .submit_diffusion(
+            plan(),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            key_a,
+        )
         .unwrap();
     let session_b = runtime
-        .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key_b)
+        .submit_diffusion(
+            plan(),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            key_b,
+        )
         .unwrap();
     drive_to_terminal(&mut runtime, key_a, &mut adapter_a);
 
@@ -362,28 +390,34 @@ fn d_only_the_owning_adapter_can_flush_a_pending_notification() {
     );
 
     // A stays retained and deferred until its own owner retries.
-    assert!(!runtime
-        .retire_diffusion_session(session_a)
-        .unwrap()
-        .expect("A is terminal")
-        .reclaimed);
+    assert!(
+        !runtime
+            .retire_diffusion_session(session_a)
+            .unwrap()
+            .expect("A is terminal")
+            .reclaimed
+    );
     assert!(matches!(
         runtime.run_diffusion_one(key_a, &mut adapter_a).unwrap(),
         DiffusionRunOutcome::Idle
     ));
     assert_eq!(adapter_a.ended, vec![session_a]);
-    assert!(runtime
-        .retire_diffusion_session(session_a)
-        .unwrap()
-        .expect("A retires after delivery")
-        .reclaimed);
+    assert!(
+        runtime
+            .retire_diffusion_session(session_a)
+            .unwrap()
+            .expect("A retires after delivery")
+            .reclaimed
+    );
 
     // B retired independently all along.
-    assert!(runtime
-        .retire_diffusion_session(session_b)
-        .unwrap()
-        .expect("B retires")
-        .reclaimed);
+    assert!(
+        runtime
+            .retire_diffusion_session(session_b)
+            .unwrap()
+            .expect("B retires")
+            .reclaimed
+    );
     assert_eq!(runtime.retained_diffusion_sessions(), 0);
     assert_eq!(runtime.retained_diffusion_tasks(), 0);
 }
@@ -412,13 +446,15 @@ fn e_retention_stays_bounded_across_many_host_sessions() {
         drive_to_terminal(&mut runtime, key, &mut adapter);
         let snapshot = runtime.diffusion_session(session).unwrap();
         assert_eq!(snapshot.state, DiffusionSessionState::Completed);
+        // Sampled while the terminal session is still retained: the peak is
+        // the live session plus its tasks, never the accumulated rounds.
+        peak_sessions = peak_sessions.max(runtime.retained_diffusion_sessions());
+        peak_tasks = peak_tasks.max(runtime.retained_diffusion_tasks());
         let retired = runtime
             .retire_diffusion_session(session)
             .unwrap()
             .expect("round result");
         assert!(retired.reclaimed, "round {round} deferred unexpectedly");
-        peak_sessions = peak_sessions.max(runtime.retained_diffusion_sessions());
-        peak_tasks = peak_tasks.max(runtime.retained_diffusion_tasks());
         if round == 1 {
             early_peak_sessions = peak_sessions;
             early_peak_tasks = peak_tasks;
@@ -432,18 +468,21 @@ fn e_retention_stays_bounded_across_many_host_sessions() {
             .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key)
             .unwrap();
         drive_to_terminal(&mut runtime, key, &mut reusable);
+        peak_sessions = peak_sessions.max(runtime.retained_diffusion_sessions());
+        peak_tasks = peak_tasks.max(runtime.retained_diffusion_tasks());
         let retired = runtime
             .retire_diffusion_session(session)
             .unwrap()
             .expect("reuse-round result");
-        assert!(retired.reclaimed, "reuse round {round} deferred unexpectedly");
-        peak_sessions = peak_sessions.max(runtime.retained_diffusion_sessions());
-        peak_tasks = peak_tasks.max(runtime.retained_diffusion_tasks());
+        assert!(
+            retired.reclaimed,
+            "reuse round {round} deferred unexpectedly"
+        );
     }
 
     assert_eq!(
         runtime.diffusion_metrics().sessions_completed,
-        ROUNDS as u64,
+        ROUNDS as u64 + 4,
         "every round ran its session"
     );
     // Bounded by exactly one live plan — never by the number of sessions.
@@ -490,11 +529,13 @@ fn f_cancel_without_executor_defers_retirement_until_owner_driven_flush() {
         DiffusionRunOutcome::Idle
     ));
     assert_eq!(adapter.ended, vec![session]);
-    assert!(runtime
-        .retire_diffusion_session(session)
-        .unwrap()
-        .expect("retirement after flush")
-        .reclaimed);
+    assert!(
+        runtime
+            .retire_diffusion_session(session)
+            .unwrap()
+            .expect("retirement after flush")
+            .reclaimed
+    );
     assert_eq!(runtime.retained_diffusion_sessions(), 0);
     assert_eq!(runtime.retained_diffusion_tasks(), 0);
 }
@@ -519,11 +560,13 @@ fn f_cancel_with_executor_delivers_then_retirement_reclaims() {
         runtime.diffusion_session(session).unwrap().state,
         DiffusionSessionState::Cancelled
     );
-    assert!(runtime
-        .retire_diffusion_session(session)
-        .unwrap()
-        .expect("retirement after executor flush")
-        .reclaimed);
+    assert!(
+        runtime
+            .retire_diffusion_session(session)
+            .unwrap()
+            .expect("retirement after executor flush")
+            .reclaimed
+    );
     assert_eq!(runtime.retained_diffusion_sessions(), 0);
     assert_eq!(runtime.retained_diffusion_tasks(), 0);
 }

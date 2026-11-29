@@ -17,9 +17,9 @@ use thiserror::Error;
 use crate::{
     CancellationToken, DiffusionError, DiffusionExecutor, DiffusionExecutorKey, DiffusionMetrics,
     DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport, DiffusionRunOutcome,
-    DiffusionSessionId, DiffusionSessionSnapshot, ExecutionReport, GenerationStrategy,
-    HardwareProfile, HardwareProfileError, RequestInput, RequestState, Runtime, RuntimeConfig,
-    RuntimeError,
+    DiffusionSessionId, DiffusionSessionReclaim, DiffusionSessionSnapshot, DiffusionSessionState,
+    ExecutionReport, GenerationStrategy, HardwareProfile, HardwareProfileError, RequestInput,
+    RequestState, Runtime, RuntimeConfig, RuntimeError,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -45,6 +45,19 @@ pub enum ScheduledRuntimeError {
 pub struct ScheduledExecution {
     pub task_id: TaskId,
     pub report: ExecutionReport,
+}
+
+/// One host retirement attempt on a terminal diffusion session (issue #36),
+/// produced by [`ScheduledRuntime::retire_diffusion_session`]. `result` is
+/// the terminal snapshot retrieved strictly before any purge, so the host
+/// holds the result in every outcome; `reclaimed` reports whether the
+/// orchestration state was actually removed (it stays `false` while the
+/// terminal notification has not been delivered to the owning adapter).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffusionRetiredSession {
+    pub session: DiffusionSessionId,
+    pub result: DiffusionSessionSnapshot,
+    pub reclaimed: bool,
 }
 
 /// Cumulative request/compute timing for one ScheduledRuntime instance.
@@ -199,6 +212,17 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     }
 
     /// Cancel a diffusion session through the runtime facade.
+    ///
+    /// Lifecycle ordering (issue #36): cancelling without the owning executor
+    /// defers the terminal notification — the owning adapter never sees
+    /// `on_session_end` from this call — and therefore defers reclamation:
+    /// [`Self::retire_diffusion_session`] keeps reporting `reclaimed: false`
+    /// until a subsequent owner-driven [`Self::run_diffusion_one`] (or a
+    /// [`Self::cancel_diffusion_with_executor`]-style flush, for a session
+    /// still queued) delivers the notification. Use
+    /// [`Self::cancel_diffusion_with_executor`] when the host can reach the
+    /// owning adapter: it flushes the owner cleanup synchronously, so the
+    /// retirement that follows reclaims immediately.
     pub fn cancel_diffusion(
         &mut self,
         id: DiffusionSessionId,
@@ -207,9 +231,90 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         Ok(())
     }
 
-    /// Reclaim closed diffusion sessions (bounded retention, P8).
+    /// Cancel a diffusion session and synchronously deliver its terminal
+    /// notification to the owning adapter (issue #36). This is the safe host
+    /// cancellation path: `on_session_end` runs on the bound instance, so a
+    /// following [`Self::retire_diffusion_session`] reclaims without waiting
+    /// for another owner-driven step.
+    pub fn cancel_diffusion_with_executor<E: DiffusionExecutor + ?Sized>(
+        &mut self,
+        id: DiffusionSessionId,
+        executor: DiffusionExecutorKey,
+        adapter: &mut E,
+    ) -> Result<(), ScheduledRuntimeError> {
+        self.diffusion.cancel_with_executor(id, executor, adapter)?;
+        Ok(())
+    }
+
+    /// Reclaim closed diffusion sessions (bounded retention, P8). Batch form:
+    /// it purges *every* closed session whose terminal notification has been
+    /// delivered, so a host must only call it once it has retrieved the
+    /// results of all of them. The per-session host path is
+    /// [`Self::retire_diffusion_session`].
     pub fn reclaim_diffusion_sessions(&mut self) -> DiffusionReclaimReport {
         self.diffusion.reclaim_closed_sessions()
+    }
+
+    /// Host-side retirement of one terminal diffusion session (issue #36):
+    /// the retrieval-before-purge ordering is enforced here, in production
+    /// code, not by host discipline.
+    ///
+    /// Ordering: the terminal snapshot is retrieved first, then the session's
+    /// orchestration state (record, plan, task index, terminal task records,
+    /// executor key) is reclaimed. The retrieved result is returned in the
+    /// retirement itself, so the result is never lost even when the purge
+    /// succeeds. Outcomes:
+    ///
+    /// * `Ok(None)` — the session is not terminal: nothing was reclaimed, the
+    ///   session and its result budget stay retained (defined skip, not an
+    ///   error).
+    /// * `Ok(Some { reclaimed: true, .. })` — the result was retrieved and
+    ///   every record was removed.
+    /// * `Ok(Some { reclaimed: false, .. })` — the session is terminal but
+    ///   its terminal notification has not been delivered (cleanup failed, or
+    ///   [`Self::cancel_diffusion`] without the executor): the result is
+    ///   returned again and the session stays retained. Deliver the
+    ///   notification by driving the owner with [`Self::run_diffusion_one`],
+    ///   then retire again.
+    /// * `Err(Diffusion(UnknownSession))` — the session id is unknown,
+    ///   including one retired by an earlier retirement.
+    pub fn retire_diffusion_session(
+        &mut self,
+        session: DiffusionSessionId,
+    ) -> Result<Option<DiffusionRetiredSession>, ScheduledRuntimeError> {
+        // Retrieval strictly precedes any reclaim attempt: the host-visible
+        // result outlives the purge by construction.
+        let result = self.diffusion.session(session)?;
+        if !matches!(
+            result.state,
+            DiffusionSessionState::Completed
+                | DiffusionSessionState::Failed
+                | DiffusionSessionState::Cancelled
+        ) {
+            return Ok(None);
+        }
+        let reclaimed = match self.diffusion.reclaim_session(session)? {
+            DiffusionSessionReclaim::Reclaimed => true,
+            DiffusionSessionReclaim::DeferredTerminalNotification
+            | DiffusionSessionReclaim::NotTerminal => false,
+        };
+        Ok(Some(DiffusionRetiredSession {
+            session,
+            result,
+            reclaimed,
+        }))
+    }
+
+    /// Live sessions retained by the diffusion orchestrator (issue #36):
+    /// bounded by the host retiring each terminal session after consuming its
+    /// result.
+    pub fn retained_diffusion_sessions(&self) -> usize {
+        self.diffusion.retained_sessions()
+    }
+
+    /// Task-index entries retained by the diffusion orchestrator (issue #36).
+    pub fn retained_diffusion_tasks(&self) -> usize {
+        self.diffusion.retained_tasks()
     }
 
     /// Execute at most one ready Compute request. Blocked requests remain
