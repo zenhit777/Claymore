@@ -128,7 +128,10 @@ L'assertion P7 d'origine (aucune confusion compilable) est conservée intégrale
   Injecter une dépendance externe dans une chaîne de session exigerait de réconcilier l'état de
   session quand le scheduler annule des pas en cascade (risque de session coincée non terminale) ;
   décision d'architecture à prendre avec le besoin réel M11.5, documentée ici.
-### Décision de contrat — sens inverse (amont externe → pas de diffusion), mission complémentaire 2026-11-30
+### Décision de contrat — sens inverse (amont externe → pas de diffusion), mission complémentaire 2026-11-29
+
+> *(Datation : cet en-tête portait « 2026-11-30 » ; erreur de datation corrigée — les commits `6017888`
+> et `2a70e19` et toutes les exécutions consignées sont du 2026-11-29, fuseau +0100.)*
 
 Le sens inverse (une tâche de transfert/prefetch en **amont** d'un pas de diffusion) **n'est exigé ni par le contrat courant ni par M11.5** :
 
@@ -151,11 +154,58 @@ réconcilier l'état de session quand le scheduler annule des pas en cascade (ri
 coincée non terminale) — décision d'architecture à prendre avec le besoin, hors périmètre #37 ;
 (3) la complexification du scheduler sans besoin contractuel est écartée par le mandat.
 
+### Encapsulation du graphe partagé — correction de la revue Tech-Lead (2026-11-29)
+
+La revue a refusé la surface suivante, qui donnait à tout consommateur externe un accès mutable
+indirect au graphe partagé :
+
+```rust
+pub fn shared_scheduler(&self) -> &Rc<RefCell<Scheduler>> { &self.scheduler }   // RETIRÉ du public
+```
+
+**Correction appliquée** — l'identité reste vérifiable, plus aucun handle ne sort du crate :
+
+| Surface | Publicité | Rôle |
+| --- | --- | --- |
+| `DiffusionOrchestrator::shared_scheduler()` | `pub(crate)` | handle interne ; `Rc::ptr_eq` de `ScheduledRuntime::diffusion_shares_graph()` reste possible |
+| `ScheduledRuntime::diffusion_shares_graph()` | `pub` (booléen) | identité d'instance vérifiée par l'hôte, sans aucun accès au graphe |
+| `crate::SharedGraphId` | `pub` (token opaque `Copy + Eq + Hash`) | identité non mutable ; ne peut être retourné en `Scheduler` |
+| `ScheduledRuntime::graph_identity()` / `ScheduledRuntime::diffusion_graph_identity()` | `pub` | comparaison d'identité par l'hôte entre les deux plans |
+| `DiffusionOrchestrator::graph_identity()` | `pub` | identité d'un graphe privé (orchestrateur autonome) |
+
+**Le contrat « pas de `BorrowMutError` sur appel ré-entrant » (condition 3 de l'arbitrage) est
+satisfait par impossibilité, et cette impossibilité est documentée + pinnée** :
+
+- aucun chemin public ne remet le `Rc<RefCell<Scheduler>>` ;
+- le seul emprunt mutable qui chevauche du code utilisateur est celui de `run_queue_one`, qui ne
+  passe au `QueueRunner` qu'un `&mut Scheduler` (jamais le runtime ni le handle) — doc sur
+  `ScheduledRuntime::run_queue_one` ;
+- dans le plan diffusion, l'emprunt de sélection est **libéré avant** `execute_step` : épinglé par le
+  test unitaire `shared_graph_borrow_is_released_before_execute_step`, qui fait un `try_borrow_mut`
+  **depuis l'intérieur** de chaque pas (un emprunt résiduel serait mesuré, pas panic) ;
+- garde d'API exécutable : doctest `compile_fail` sur `SharedGraphId` (`src/lib.rs`) qui **choue dès
+  qu'une méthode publique redonne accès au handle**. Vérification de non-vacuité faite sur ce HEAD :
+  avec `pub fn shared_scheduler`, le doctest échoue (`Test compiled successfully, but it's marked
+  compile_fail`) ; avec `shared_scheduler` rétabli en `pub(crate)`, il passe, et l'erreur observée
+  quand on force la compilation de l'extrais est bien `error[E0624]: method
+  \`shared_scheduler\` is private` (et non une erreur de résolution de dépendance).
+
+Tests d'identité **sans handle public** (niveau intégration, donc depuis un crate externe, ce qui
+prouve que l'identité est vérifiable par l'hôte sans ouverture du graphe) :
+`a_scheduler_instance_is_shared_by_identity_and_survives_churn` compare désormais
+`runtime.graph_identity() == runtime.diffusion_graph_identity()` à chaque étape (admission,
+exécution, cascade d'annulation, réclamation) et vérifie qu'un `DiffusionOrchestrator::new` autonome
+(graphe privé) porte une identité **distincte** — l'égalité n'est donc pas triviale. Le test unitaire
+`graph_identity_token_matches_the_pointer_identity` établit, côté crate, l'accord entre le token
+opaque et le `Rc::ptr_eq` interne.
+
 ### Invariants ajoutés par la mission complémentaire
 
-- `DiffusionOrchestrator::shared_scheduler()` + `ScheduledRuntime::diffusion_shares_graph()` :
-  l'unicité d'instance du graphe est une identité de pointeur vérifiable par l'hôte, plus
-  seulement une inférence depuis les tests comportementaux (tests a/b/d/e inchangés).
+- `ScheduledRuntime::diffusion_shares_graph()` (booléen public) + `SharedGraphId` : l'unicité
+  d'instance du graphe est une identité vérifiable par l'hôte, plus seulement une inférence depuis
+  les tests comportementaux (tests a/b/d/e inchangés). L'ancienne surface
+  `DiffusionOrchestrator::shared_scheduler()` est passée en `pub(crate)` (volet encapsulation
+  ci-dessus).
 - Test `a_scheduler_instance_is_shared_by_identity_and_survives_churn` : identité stable à travers
   admission, exécution, cascade d'annulation (la victime transfert dépendante d'un pas est bien
   libérée par l'annulation de session — même instance) et réclamation.

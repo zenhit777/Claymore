@@ -5,13 +5,56 @@
 //! create CUDA resources, schedule concurrent work, tokenize prompts, or
 //! implement model-specific generation. Those responsibilities belong to
 //! later phases and to model strategies behind the boundary below.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 
 use thiserror::Error;
+
+/// Opaque identity of one shared task graph (issue #37).
+///
+/// The runtime never hands out the graph handle. An
+/// `Rc<RefCell<Scheduler>>` given to a consumer would restore indirect
+/// *mutable* access to the shared graph: it could be borrowed directly,
+/// bypassing the typed request/diffusion façades and their ordering and
+/// FIFO invariants, and a `RefCell` `BorrowMutError` could then be triggered
+/// from outside the runtime while the runtime itself holds the borrow (see
+/// [`scheduled::ScheduledRuntime::diffusion_shares_graph`], which keeps the
+/// stronger `Rc::ptr_eq` check crate-internal).
+///
+/// This token carries identity only: two façades driving the same graph
+/// return equal tokens, façades over distinct graphs return distinct tokens,
+/// and **no** operation turns a token back into a scheduler. The address is
+/// never dereferenced, so comparing tokens taken from graphs that are both
+/// alive is exactly the instance identity test.
+///
+/// ```compile_fail
+/// // Encapsulation guard (issue #37): the graph handle must stay unreachable
+/// // from outside `claymore-runtime`, so a consumer can neither borrow nor
+/// // mutate the shared scheduler and cannot trigger `BorrowMutError` on it.
+/// // This snippet must keep failing to compile; if it compiles, the
+/// // encapsulation has been reopened.
+/// let orchestrator = claymore_runtime::DiffusionOrchestrator::new(
+///     claymore_scheduler::SchedulerConfig::default(),
+/// )
+/// .unwrap();
+/// let graph = orchestrator.shared_scheduler();
+/// let _ = graph.borrow_mut().ready_count(claymore_scheduler::TaskKind::Compute);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SharedGraphId(usize);
+
+impl SharedGraphId {
+    /// Identity of the graph behind a shared handle. Crate-private: the
+    /// handle itself must not become reachable from a public signature.
+    pub(crate) fn of<T>(graph: &Rc<RefCell<T>>) -> Self {
+        Self(Rc::as_ptr(graph) as *const () as usize)
+    }
+}
 
 /// Opaque, monotonically allocated identifier for one runtime request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
