@@ -59,6 +59,9 @@ G2_STAGES: tuple[tuple[str, str], ...] = (
     ("attn_q_raw", "q_proj"),
     ("attn_k_raw", "k_proj"),
     ("attn_v", "v_proj"),
+    # The exact operand the production attention/GDN stage receives: what
+    # upstream hands the module after `input_layernorm`.
+    ("attn_norm_in", "attention_norm_in"),
     ("attn_o_in", "o_proj_in"),
     ("attn_out", "o_proj"),
     # MoE routing operands (the first routing flip is the #57 question)

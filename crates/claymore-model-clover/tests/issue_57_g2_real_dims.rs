@@ -603,25 +603,34 @@ fn g2_real_dims_stage_differential() {
 
         for (role, layer) in &dump.layers {
             let role: &'static str = role;
-            let declared = match layer_types[*layer] {
+            let declared_kind = match layer_types[*layer] {
                 LayerType::LinearAttention => "linear_attention",
                 LayerType::FullAttention => "full_attention",
             };
+            // The manifest names a *role*, the config names a *layer kind*; they
+            // must agree, otherwise the harness would compare a GDN stage against
+            // a full-attention reference (or the reverse).
+            let expected_kind = match role {
+                "early_gdn" | "deep_gdn" => "linear_attention",
+                "full_attention" => "full_attention",
+                other => panic!("manifest role {other:?} is not one of the three G2 roles"),
+            };
             assert_eq!(
-                declared, role,
-                "L{layer:02}: manifest role {role} disagrees with the pinned layer type {declared}"
+                declared_kind, expected_kind,
+                "L{layer:02}: manifest role {role} expects {expected_kind}, the pinned \
+                 layer type is {declared_kind}"
             );
             let mut stage_reports: Vec<StageReport> = Vec::new();
 
             // -- stage: input layer norm, fed the recorded residual input.
             if let (Some(reference), Some(layer_input_activation)) = (
-                dump.stage(pass, *layer, "attn_norm_in"),
+                dump.stage(pass, *layer, "attention_norm_in"),
                 dump.activation(pass, *layer, "layer_input", hidden),
             ) {
                 let got = backend
                     .rms_norm(*layer, CloverNormKind::Input, &layer_input_activation)
                     .unwrap_or_else(|error| panic!("L{layer:02} rms_norm(Input): {error}"));
-                let bound = stage_bound("attn_norm_in");
+                let bound = stage_bound("input_layer_norm");
                 stage_reports.push(compare(
                     pass,
                     role,
@@ -637,7 +646,7 @@ fn g2_real_dims_stage_differential() {
             let block_reference_stage = "attention_output";
             if let (Some(reference), Some(operand)) = (
                 dump.stage(pass, *layer, block_reference_stage),
-                dump.activation(pass, *layer, "attn_norm_in", hidden),
+                dump.activation(pass, *layer, "attention_norm_in", hidden),
             ) {
                 let got = match layer_types[*layer] {
                     LayerType::LinearAttention => backend
@@ -672,11 +681,29 @@ fn g2_real_dims_stage_differential() {
                 ));
             }
 
-            // -- stage: router projection, fed the recorded post-attention norm.
-            if let (Some(reference), Some(moe_input)) = (
-                dump.stage(pass, *layer, "router_logits"),
-                dump.activation(pass, *layer, "post_norm", hidden),
-            ) {
+            // -- stages after the attention block. The recorder captures the
+            //    normed residual twice — at the post-attention norm and at the
+            //    router module input — and the two captures agree bit for bit,
+            //    so both following stages are fed the recorded upstream operand
+            //    directly; nothing is reconstructed here.
+            let router_operand = || {
+                let reference = dump.stage(pass, *layer, "router_input")?;
+                if let Some(also) = dump.stage(pass, *layer, "post_attention_norm") {
+                    assert!(
+                        reference
+                            .iter()
+                            .zip(&also)
+                            .all(|(left, right)| left.to_bits() == right.to_bits()),
+                        "L{layer:02} {pass}: the two captures of the post-attention residual \
+                         disagree, so stage attribution on this dump is void"
+                    );
+                }
+                dump.activation(pass, *layer, "router_input", hidden)
+            };
+            if let Some(reference) = dump.stage(pass, *layer, "router_logits") {
+                let Some(moe_input) = router_operand() else {
+                    panic!("L{layer:02}: the recorded router operand is missing from the dump");
+                };
                 let got = backend
                     .router_logits(*layer, &moe_input)
                     .unwrap_or_else(|error| panic!("L{layer:02} router_logits: {error}"));
@@ -694,10 +721,10 @@ fn g2_real_dims_stage_differential() {
 
             // -- stage: MoE block, fed the recorded operands *and* the recorded
             //    routing decision, so the expert arithmetic is compared alone.
-            if let (Some(reference), Some(moe_input)) = (
-                dump.stage(pass, *layer, "moe_output"),
-                dump.activation(pass, *layer, "post_norm", hidden),
-            ) {
+            if let Some(reference) = dump.stage(pass, *layer, "moe_output") {
+                let Some(moe_input) = router_operand() else {
+                    panic!("L{layer:02}: the recorded router operand is missing from the dump");
+                };
                 let routing = dump.routing_plan(pass, *layer, tokens);
                 if let Some(routing) = routing {
                     let got = backend
