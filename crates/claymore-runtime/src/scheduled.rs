@@ -4,8 +4,10 @@
 //! while allowing requests to wait behind task dependencies and priority
 //! ordering. It executes only Compute tasks; transfer and prefetch queues are
 //! driven by their own owner-thread QueueRunner instances.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 use std::time::Instant;
 
 use claymore_scheduler::{
@@ -18,8 +20,8 @@ use crate::{
     CancellationToken, DiffusionError, DiffusionExecutor, DiffusionExecutorKey, DiffusionMetrics,
     DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport, DiffusionRunOutcome,
     DiffusionSessionId, DiffusionSessionReclaim, DiffusionSessionSnapshot, DiffusionSessionState,
-    ExecutionReport, GenerationStrategy, HardwareProfile, HardwareProfileError, RequestInput,
-    RequestState, Runtime, RuntimeConfig, RuntimeError,
+    DiffusionTaskId, ExecutionReport, GenerationStrategy, HardwareProfile, HardwareProfileError,
+    RequestInput, RequestState, Runtime, RuntimeConfig, RuntimeError,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -36,6 +38,11 @@ pub enum ScheduledRuntimeError {
     ComputeTaskRequiresRequest,
     #[error("the Compute queue is reserved for ScheduledRuntime::run_one")]
     ComputeQueueReserved,
+    #[error(
+        "task {0:?} is a diffusion step: cancelling diffusion work goes through \
+         cancel_diffusion / cancel_diffusion_with_executor, never through the request-side API"
+    )]
+    DiffusionStepOnRequestApi(TaskId),
     #[error(transparent)]
     Diffusion(#[from] DiffusionError),
 }
@@ -73,13 +80,25 @@ pub struct ScheduledRuntimeMetrics {
 
 /// Bridges request lifecycle to deterministic Compute scheduling.
 ///
-/// The scheduler and strategy are both owned by this value and are never
-/// moved to worker threads. A request becomes a completed scheduler task only
-/// after the runtime returns a Completed report. Failed and cancelled reports
-/// propagate to dependent tasks through the scheduler state machine.
+/// One shared task graph (issue #37): the scheduler and strategy are owned by
+/// this value and never moved to worker threads; the diffusion orchestrator
+/// is built over the *same* `Scheduler` instance
+/// ([`DiffusionOrchestrator::from_shared_scheduler`]), so diffusion steps,
+/// opaque requests and transfer/prefetch work live in one dependency graph
+/// with one identity space. Cross-domain edges (`diffusion → transfer →
+/// prefetch → compute`) are declared with
+/// [`DiffusionTaskId::as_raw`]-revealed step ids; request-side cancellation
+/// of diffusion-owned steps stays refused
+/// ([`ScheduledRuntimeError::DiffusionStepOnRequestApi`]).
+///
+/// A request becomes a completed scheduler task only after the runtime
+/// returns a Completed report. Failed and cancelled reports propagate to
+/// dependent tasks through the scheduler state machine.
 pub struct ScheduledRuntime<S> {
     runtime: Runtime<S>,
-    scheduler: Scheduler,
+    /// The single shared graph: request/transfer/prefetch queues here, and
+    /// the diffusion orchestrator drives the same instance.
+    scheduler: Rc<RefCell<Scheduler>>,
     diffusion: DiffusionOrchestrator,
     pending: BTreeMap<TaskId, (RequestInput, CancellationToken)>,
     metrics: ScheduledRuntimeMetrics,
@@ -92,10 +111,11 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         scheduler_config: SchedulerConfig,
         strategy: S,
     ) -> Result<Self, ScheduledRuntimeError> {
+        let scheduler = Rc::new(RefCell::new(Scheduler::new(scheduler_config)?));
         Ok(Self {
             runtime: Runtime::new(runtime_config, strategy)?,
-            scheduler: Scheduler::new(scheduler_config)?,
-            diffusion: DiffusionOrchestrator::new(scheduler_config)?,
+            scheduler: Rc::clone(&scheduler),
+            diffusion: DiffusionOrchestrator::from_shared_scheduler(scheduler),
             pending: BTreeMap::new(),
             metrics: ScheduledRuntimeMetrics::default(),
             last_cancelled_generation: 0,
@@ -120,14 +140,17 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         if spec.kind == TaskKind::Compute {
             return Err(ScheduledRuntimeError::ComputeTaskRequiresRequest);
         }
-        let task_id = self.scheduler.submit(spec)?;
+        let task_id = self.scheduler.borrow_mut().submit(spec)?;
         self.prune_cancelled_requests();
         Ok(task_id)
     }
 
-    /// Drive a non-Compute queue against this runtime's shared scheduler.
+    /// Drive a non-Compute queue against this runtime's shared task graph.
     /// This is the integration point for MemoryTaskExecutor and
     /// CudaTransferExecutor; their QueueRunner must stay on its owner thread.
+    /// Since issue #37 the same graph also carries diffusion steps, so a
+    /// transfer/prefetch task may depend on a diffusion step (and its
+    /// readiness, cancellation and failure propagate through that edge).
     pub fn run_queue_one<E: TaskExecutor>(
         &mut self,
         runner: &mut QueueRunner<E>,
@@ -135,7 +158,7 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         if runner.kind() == TaskKind::Compute {
             return Err(ScheduledRuntimeError::ComputeQueueReserved);
         }
-        let outcome = runner.run_one(&mut self.scheduler)?;
+        let outcome = runner.run_one(&mut self.scheduler.borrow_mut())?;
         self.prune_cancelled_requests();
         Ok(outcome)
     }
@@ -151,10 +174,22 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         for dependency in dependencies {
             spec = spec.depends_on(dependency);
         }
-        let task_id = self.scheduler.submit(spec)?;
+        let task_id = self.scheduler.borrow_mut().submit(spec)?;
         self.pending.insert(task_id, (input, cancellation));
         self.prune_cancelled_requests();
         Ok(task_id)
+    }
+
+    /// Ordered shared-graph identities of one diffusion session's plan steps
+    /// (issue #37). A host uses these to declare cross-domain dependencies
+    /// before any step has run — e.g. a device transfer that must wait for
+    /// the session's `CommitBlock` step:
+    /// `submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(tasks[last].as_raw()))`.
+    pub fn diffusion_session_tasks(
+        &self,
+        session: DiffusionSessionId,
+    ) -> Result<Vec<DiffusionTaskId>, ScheduledRuntimeError> {
+        Ok(self.diffusion.session_tasks(session)?)
     }
 
     /// Issue the diffusion executor key bound to this adapter instance, for one
@@ -171,13 +206,16 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
 
     /// Admit a block-based diffusion plan through the ScheduledRuntime facade.
     ///
-    /// Diffusion steps use a dedicated scheduler instance with the same
-    /// validated configuration as request/transfer scheduling. This keeps
-    /// diffusion's multi-step lifecycle independent from opaque request
-    /// payloads while preserving the same deterministic scheduler semantics.
-    /// The diffusion scheduler's task identities are typed separately
-    /// (`DiffusionTaskId`), so they can never be routed into the request-side
-    /// `cancel_queued`/`task` API (M11.4 review P7).
+    /// The plan's steps join the single shared task graph as a serial
+    /// dependency chain (issue #37) — the same graph that carries opaque
+    /// requests and transfer/prefetch work, so downstream queues may depend
+    /// on step ids revealed by [`DiffusionTaskId::as_raw`] /
+    /// [`Self::diffusion_session_tasks`], and cancellation or failure of a
+    /// session propagates through those edges. Deterministic ordering (one
+    /// queue per kind, priority then FIFO by admission) is preserved. The
+    /// step identities are typed separately (`DiffusionTaskId`), and the
+    /// request-side `cancel_queued` refuses ids owned by a live diffusion
+    /// session (M11.4 review P7 contract, kept after unification).
     pub fn submit_diffusion(
         &mut self,
         plan: DiffusionPlan,
@@ -319,12 +357,25 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
 
     /// Execute at most one ready Compute request. Blocked requests remain
     /// queued until their scheduler dependencies have been confirmed complete.
+    /// Only tasks registered as requests by `submit_request` are eligible:
+    /// diffusion steps live in the same Compute queue of the shared graph
+    /// (issue #37) and are selected exclusively through
+    /// [`Self::run_diffusion_one`] with the owning session's executor filter.
     pub fn run_one(&mut self) -> Result<Option<ScheduledExecution>, ScheduledRuntimeError> {
-        let Some(task_id) = self.scheduler.start_next(TaskKind::Compute) else {
+        // The pending map is moved out to let the selection filter borrow it
+        // while the shared graph is mutably borrowed; it is restored whatever
+        // the selection outcome is.
+        let pending = std::mem::take(&mut self.pending);
+        let started = self
+            .scheduler
+            .borrow_mut()
+            .start_next_where(TaskKind::Compute, |task_id| pending.contains_key(&task_id));
+        self.pending = pending;
+        let Some(task_id) = started else {
             return Ok(None);
         };
         let Some((input, cancellation)) = self.pending.remove(&task_id) else {
-            self.scheduler.fail(task_id)?;
+            self.scheduler.borrow_mut().fail(task_id)?;
             return Err(ScheduledRuntimeError::MissingRequest(task_id));
         };
         self.metrics.requests_started = self.metrics.requests_started.saturating_add(1);
@@ -347,7 +398,7 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
             Err(error) => {
                 self.record_execution_time(started_at);
                 self.metrics.requests_failed = self.metrics.requests_failed.saturating_add(1);
-                self.scheduler.fail(task_id)?;
+                self.scheduler.borrow_mut().fail(task_id)?;
                 self.prune_cancelled_requests();
                 return Err(error.into());
             }
@@ -355,23 +406,23 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         self.record_execution_time(started_at);
         match report.state {
             RequestState::Completed => {
-                self.scheduler.complete(task_id)?;
+                self.scheduler.borrow_mut().complete(task_id)?;
                 self.metrics.requests_completed = self.metrics.requests_completed.saturating_add(1);
             }
             RequestState::Failed => {
-                self.scheduler.fail(task_id)?;
+                self.scheduler.borrow_mut().fail(task_id)?;
                 self.prune_cancelled_requests();
                 self.metrics.requests_failed = self.metrics.requests_failed.saturating_add(1);
             }
             RequestState::Cancelled => {
-                self.scheduler.cancel_running(task_id)?;
+                self.scheduler.borrow_mut().cancel_running(task_id)?;
                 self.prune_cancelled_requests();
                 self.metrics.requests_cancelled = self.metrics.requests_cancelled.saturating_add(1);
             }
             RequestState::Created | RequestState::Running => {
                 // Runtime::execute is synchronous and must always return a
                 // terminal report. Treat a contract violation as a task failure.
-                self.scheduler.fail(task_id)?;
+                self.scheduler.borrow_mut().fail(task_id)?;
                 self.prune_cancelled_requests();
                 self.metrics.requests_failed = self.metrics.requests_failed.saturating_add(1);
                 return Err(ScheduledRuntimeError::Runtime(
@@ -386,8 +437,18 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
 
     /// Cancel a request that has not started. Running requests must be
     /// cancelled through their shared CancellationToken.
+    ///
+    /// Diffusion steps live in the same shared graph (issue #37) but are NOT
+    /// request-side work: cancelling one through this API would strand its
+    /// session, so ids owned by a live diffusion session are refused with
+    /// [`ScheduledRuntimeError::DiffusionStepOnRequestApi`]. Diffusion work is
+    /// cancelled through [`Self::cancel_diffusion`], which also propagates to
+    /// dependent request/transfer/prefetch tasks through the graph.
     pub fn cancel_queued(&mut self, task_id: TaskId) -> Result<(), ScheduledRuntimeError> {
-        self.scheduler.cancel(task_id)?;
+        if self.diffusion.owns_task(task_id) {
+            return Err(ScheduledRuntimeError::DiffusionStepOnRequestApi(task_id));
+        }
+        self.scheduler.borrow_mut().cancel(task_id)?;
         self.prune_cancelled_requests();
         Ok(())
     }
@@ -395,6 +456,7 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     fn prune_cancelled_requests(&mut self) {
         let (generation, task_ids) = self
             .scheduler
+            .borrow()
             .cancelled_task_ids_since(self.last_cancelled_generation);
         self.last_cancelled_generation = generation;
         for task_id in task_ids {
@@ -417,16 +479,24 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         self.metrics
     }
 
+    /// Inspect any task of the shared graph (issue #37): requests, transfer
+    /// and prefetch tasks, and — since unification — the step tasks of live
+    /// diffusion sessions too (as revealed by `DiffusionTaskId::as_raw`).
     pub fn task(&self, task_id: TaskId) -> Result<TaskSnapshot, SchedulerError> {
-        self.scheduler.task(task_id)
+        self.scheduler.borrow().task(task_id)
     }
 
+    /// Ready Compute tasks. Since issue #37 the Compute queue is shared with
+    /// diffusion steps, so this counts queued request tasks *and* ready
+    /// diffusion steps.
     pub fn ready_count(&self) -> usize {
-        self.scheduler.ready_count(TaskKind::Compute)
+        self.scheduler.borrow().ready_count(TaskKind::Compute)
     }
 
+    /// Ready tasks of one queue of the shared graph (diffusion steps included
+    /// in the Compute queue, see [`Self::ready_count`]).
     pub fn ready_count_for(&self, kind: TaskKind) -> usize {
-        self.scheduler.ready_count(kind)
+        self.scheduler.borrow().ready_count(kind)
     }
 
     pub fn runtime(&self) -> &Runtime<S> {
@@ -438,7 +508,7 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     }
 
     pub fn scheduler_config(&self) -> SchedulerConfig {
-        self.scheduler.config()
+        self.scheduler.borrow().config()
     }
 }
 
@@ -880,9 +950,11 @@ mod tests {
                 key,
             )
             .unwrap();
-        // Both schedulers allocate from independent opaque counters, so their
-        // raw id spaces overlap by construction (each starts at 1); the type
-        // separation below is what makes the overlap unexploitable.
+        // Since issue #37 the graph is unified: request tasks and diffusion
+        // steps allocate from ONE counter, so raw ids never collide within a
+        // runtime. The type separation below still prevents compile-time
+        // confusion, and `cancel_queued` refuses diffusion-owned ids at run
+        // time (see `tests/issue_37_unified_graph.rs`).
 
         let outcome = runtime.run_diffusion_one(key, &mut nop).unwrap();
         let task_id = match outcome {
@@ -890,9 +962,17 @@ mod tests {
             other => panic!("unexpected diffusion outcome: {other:?}"),
         };
         // `task_id: DiffusionTaskId` — distinct from `claymore_scheduler::TaskId`.
-        // `runtime.cancel_queued(task_id)` does not compile, so the collision
-        // above can never be exploited through the public API.
+        // `runtime.cancel_queued(task_id)` does not compile.
         let _: crate::DiffusionTaskId = task_id;
+        // One shared identity space: the step's raw id differs from the
+        // request's raw id (they cannot reuse the same value anymore).
+        assert_ne!(task_id.as_raw(), request);
+        // Request-side cancellation of a diffusion step id is refused.
+        assert!(matches!(
+            runtime.cancel_queued(task_id.as_raw()),
+            Err(ScheduledRuntimeError::DiffusionStepOnRequestApi(id))
+                if id == task_id.as_raw()
+        ));
 
         // Cancelling the request task by its own id leaves diffusion running.
         runtime.cancel_queued(request).unwrap();
