@@ -8112,7 +8112,4 @@ pub const MOE_SHARED_LOGIT_W: &[f32] = &[
     f32::from_bits(0x3f730000),
     f32::from_bits(0x3f8d0000),
 ];
-pub const MOE_SHARED_SIGMOID: &[f32] = &[
-    f32::from_bits(0x3e3e0000),
-    f32::from_bits(0x3f3f0000),
-];
+pub const MOE_SHARED_SIGMOID: &[f32] = &[f32::from_bits(0x3e3e0000), f32::from_bits(0x3f3f0000)];

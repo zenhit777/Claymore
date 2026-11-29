@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use claymore_model_clover::moe::{
-    CloverExpertWeights, CloverRoutingPlan, CloverSharedExpertWeights, TokenRoute, execute_moe_cpu,
+    execute_moe_cpu, CloverExpertWeights, CloverRoutingPlan, CloverSharedExpertWeights, TokenRoute,
 };
 use claymore_tensor::clover_gdn_upstream_fixtures as fx;
 use claymore_tensor::Bf16;
@@ -117,15 +117,8 @@ fn shared() -> CloverSharedExpertWeights {
 #[test]
 fn moe_expert_chain_matches_pinned_upstream_rounding_bits() {
     let input = widen(fx::MOE_INPUT);
-    let output = execute_moe_cpu(
-        &input,
-        TOKENS,
-        HIDDEN,
-        &plan(),
-        &experts(),
-        Some(&shared()),
-    )
-    .expect("fixture-shaped execution");
+    let output = execute_moe_cpu(&input, TOKENS, HIDDEN, &plan(), &experts(), Some(&shared()))
+        .expect("fixture-shaped execution");
     let expected: Vec<Bf16> = widen(fx::MOE_OUTPUT);
     assert_eq!(
         output
@@ -147,7 +140,10 @@ fn moe_expert_chain_matches_pinned_upstream_rounding_bits() {
 /// pass on a degenerate constant fixture.
 #[test]
 fn moe_gate_fixture_is_discriminating_against_the_wrong_rounding_order() {
-    let upstream: Vec<u16> = widen(fx::MOE_OUTPUT).iter().map(|value| value.to_bits()).collect();
+    let upstream: Vec<u16> = widen(fx::MOE_OUTPUT)
+        .iter()
+        .map(|value| value.to_bits())
+        .collect();
     let alternative: Vec<u16> = widen(fx::MOE_OUTPUT_ALT)
         .iter()
         .map(|value| value.to_bits())
