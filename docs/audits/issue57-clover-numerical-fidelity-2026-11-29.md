@@ -757,3 +757,44 @@ production, une borne, ni une assertion de fond :
   n'est **pas** mesurée comme étage autonome par ce harnais : elle n'a pas de
   frontière publique distincte. Son comportement est couvert en aval (routeur et
   MoE bit-à-bit identiques quand on lui donne l'opérande enregistrée).
+
+### P.7 Épreuve du chemin G3 → G5 sur le checkpoint, et le défaut qu'elle a révélé
+
+La chaîne a été exécutée sur un sous-ensemble (épreuve de chemin, **pas** la
+campagne) :
+
+```console
+CLAYMORE_M11_CHECKPOINT=… CLAYMORE_M11_G3_MAX_PROMPTS=2 \
+CLAYMORE_M11_G3_VARIANTS=baseline,router_order_pairwise \
+CLAYMORE_M11_G3_OUT=/tmp/g3-smoke.json cargo test -p claymore-model-clover \
+  --release --locked --test issue_57_g3_noise_floor -- --ignored --nocapture --test-threads 1
+```
+
+`G3_EXIT=0` (2 m 49 s, 2 prompts de 4 et 8 jetons × 2 variantes, donc 4 pré-remplades
+complètes du checkpoint). Chaque case : `first_flip_layer=None`,
+`order_only_flips=0`, `mean_jaccard=1.000000`, `min_jaccard=1.000000`,
+`top1_agreement=1.000000`, `top10_overlap=10.0000`, `max_state_rel_l2=0.000e0` —
+sur ces lignes courtes, changer l'ordre de réduction du routeur ne change **ni** la
+décision de routage **ni** l'état, donc l'enveloppe est à zéro partout.
+
+`g5_bounds.py` sur ce rapport produisait `2^-126` comme borne candidate pour chaque
+métrique à envelope nulle. C'est un **défaut de l'outil**, pas une mesure : une
+enveloppe exactement nulle n'est pas une tolérance, c'est une absence de mesure ;
+l'arrondir vers le haut revient à proposer « identique bit à bit » comme borne, ce
+que la campagne n'a jamais établi. L'outil escalade donc aussi l'enveloppe vide
+(`candidate_bound: null`, `notation: "none"`, raison explicite), sort en **5** dans
+ce cas — y compris sous `--check`, pour qu'un fichier qui n'escalade que ne puisse
+pas passer pour une dérivation consommable.
+
+Auto-validation de la correction (rapport **synthétique jetable**, hors
+checkpoint, non comité, présenté comme tel) :
+
+| cas | sortie | bornes candidates | escalades |
+|---|---|---|---|
+| campagne entièrement mesurée (0,0031 / 0,0019 / 0,062 / 0,0009) | **0** | `2^-8`, `2^-9`, `2^-9`, `2^-4`, `2^-10` | aucune |
+| une métrique à envelope nulle | **5** | les quatre autres, inchangées | `terminal_top1_disagreement` |
+| une métrique à 1,4 | **5** | les autres, inchangées | `max_state_rel_l2` (règle ≥ 1,0) |
+
+Le rapport d'épreuve (`/tmp/g3-smoke.json`, sha256 `c134eba939e144193454f98800e3a1663490ae161a2c51747f4124f1596581e2`) n'est pas
+comité : il prouve le chemin, il ne fonde aucune borne. La campagne complète
+(8 prompts × 9 variantes) reste le livrable de G3, donc de G4 et G5.
