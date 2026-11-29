@@ -512,15 +512,23 @@ La comparaison se fait à la frontière publique `CloverGraphBackend`, chaque é
 recevant **l'opérande enregistrée en amont** (pas la sortie Claymore de l'étage
 précédent), donc une divergence est attribuable à cet étage seul :
 
-`input_layer_norm` (`rms_norm(Input, layer_input)` vs `attn_norm_in`) →
+`input_layer_norm` (`rms_norm(Input, layer_input)` vs `attention_norm_in`) →
 bloc d'attention/GDN (`forward_gdn` / `forward_full_attention` vs
-`attention_output`) → projection du routeur (`router_logits(post_norm)` vs
-`router_logits`) → bloc MoE (`forward_moe(post_norm, plan_enregistré)` vs
+`attention_output`) → projection du routeur (`router_logits(router_input)` vs
+`router_logits`) → bloc MoE (`forward_moe(router_input, plan_enregistré)` vs
 `moe_output`, avec le plan de routage **reconstruit depuis les ids et poids
 d'experts enregistrés par amont**). Trois passes : `preview`, `prefill`,
 `continuation`. Les sous-étages internes au GDN restent couverts par l'échelle
 primitives du côté tensor (`issue_57_gdn_stage_harness`, couche 0) : la granularité
 sous-étage n'est pas exposée publiquement, et l'exposer n'est pas G2.
+
+`router_input` est la résiduelle normalisée telle qu'amont la donne au routeur,
+capturée au module ; le harnais **affirme** qu'elle est bit à bit identique à la
+capture `post_attention_norm` du même étage (`left.to_bits() == right.to_bits()`,
+les neuf cases couche × passe vérifiées sur le dump authentique). Rien n'est
+reconstruit ici : si les deux captures divergeaient, l'attribution par étage
+serait déclarée nulle et le test le dirait, au lieu de comparer un étage contre
+l'opérande d'un autre.
 
 Bornées utilisées par le harnais : **les valeurs déjà épinglées**, sans
 assouplissement — `REL_L2_BOUND = 1.0` (déjà épinglé au rejeu), espacement
@@ -579,12 +587,10 @@ posteriori. Le test ne borne **pas** le jeu `absorption_stress` — l'affirmer s
 
 ### O.5 Ce qui reste à exécuter (hors de cet environnement)
 
-1. **G2** : régénérer le dump authentique puis le rejouer (≈ 3 passes complètes
-   du modèle amont, CPU, streaming de poids, ~100 s par passe) —
-   `gen_issue57_stage_reference.py … --g2-out /tmp/g2-dump --g2-tokens 32`, puis
-   `CLAYMORE_M11_CHECKPOINT=… CLAYMORE_M11_G2_DIR=/tmp/g2-dump cargo test
-   -p claymore-model-clover --release --locked --test issue_57_g2_real_dims --
-   --ignored --nocapture --test-threads 1`.
+1. **G2** : ~~exécuter~~ **exécuté ici** (CPU, `cuda_used=False`) — dump
+   authentique régénéré puis rejoué, 36 étages comparés : voir **§P**. Ce qui
+   reste délégué est la reproduction sur une autre machine (empreintes du dump en
+   §P.4), pas la mesure.
 2. **G3** : campagne 8 prompts × 9 variantes (1 baseline, 4 perturbations ±1 ULP
    des logits du routeur, 4 ordres de réduction) → rapport JSON
    (`CLAYMORE_M11_G3_OUT`) contenant le plancher par métrique et l'enveloppe.
@@ -611,3 +617,143 @@ posteriori. Le test ne borne **pas** le jeu `absorption_stress` — l'affirmer s
 - La métrique top-1/top-10 terminale est lue sur `lm_head(final_norm(hidden))`
   après la passe causale, ce qui la rend indépendante de la longueur du bloc ; la
   passe `preview` seule ne l'aurait pas couverte au-delà de 32 jetons.
+
+## P. Exécution G2 à dimensions réelles (2026-11-30, CPU, zéro VRAM)
+
+Note de datation : cette section est rédigée le 2026-11-30 ; l'instrumentation
+qu'elle consomme (§O) a été commitée le 2026-11-29 (`742a61e`, `1ddca7e`).
+
+### P.1 Ce qui a tourné, et sur quoi
+
+```console
+python3 tools/m11/gen_issue57_stage_reference.py \
+  --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  --reference docs/audits/fixtures/m114-upstream-reference.json \
+  --out /tmp/g2-reference.json \
+  --g2-out /tmp/g2-dump --g2-tokens 32 --threads 8 --noise-threads 1     # 2 m 02 s
+CLAYMORE_M11_CHECKPOINT=… CLAYMORE_M11_G2_DIR=/tmp/g2-dump \
+  cargo test -p claymore-model-clover --release --locked \
+    --test issue_57_g2_real_dims -- --ignored --nocapture --test-threads 1
+```
+
+**`G2_EXIT=0`**, `compared 36 stage(s)`, aucune assertion déclenchée, finitude
+partout (`non_finite=0` sur les 36 lignes). Le harnais a vérifié avant de
+comparer que le dump provenait bien de la release épinglée (`config_sha256`,
+`index_sha256`, `source_sha256` du manifeste égaux aux valeurs épinglées) et que
+les rôles du manifeste concordent avec `layer_types`. Provenance enregistrée par
+le manifeste : `reference_kind=authentic_upstream_cpu_replay`,
+`source_revision=4b0402b65e523d0183a14c431955438714cb16ff`,
+`torch 2.12.0+cu130`, `python 3.12.3`, `cuda_used=False`, `main_threads=8`,
+`g2_tokens=32`, `g2_layers={early_gdn: 0, full_attention: 3, deep_gdn: 38}`.
+La validation du fixture M11.4 est **auto-sautée** (le prompt de rejeu de 32
+jetons n'est pas le prompt épinglé) : c'est le comportement prévu, pas une
+tolérance.
+
+### P.2 Mesure (préfill ; `values=65536` activations, `8192` logits ; hors-borne sur la borne déjà épinglée)
+
+| étage | couche | hors-borne | `max_abs` | `max_rel` | `rms_rel` | `rel_l2` |
+|---|---|---|---|---|---|---|
+| `input_layer_norm` | L00 / L03 / L38 | **0 / 0 / 0** | 1,953e-3 | 7,692e-3 / 5,464e-3 / 7,812e-3 | ≤ 1,240e-4 | 3,469e-5 / 1,032e-5 / 6,269e-5 |
+| `attention_block_causal` | L00 / L03 / L38 | 247 / **16627** / 888 | 4,883e-4 / 3,906e-3 / 1,953e-3 | 9,856e-1 / **2,103e2** / 5,016e0 | 6,389e-3 / **1,127e0** / 2,759e-2 | 2,659e-4 / 3,354e-3 / 7,025e-4 |
+| `router_logits` | L00 / L03 / L38 | **1** / 0 / 0 | 3,125e-2 (L00) | 6,369e-3 (L00) | ≤ 7,037e-5 | 6,107e-5 / 0 / 0 |
+| `moe_block` (plan enregistré) | L00 / L03 / L38 | 22 / 62 / 58 | ≤ 1,221e-4 | ≤ 1,000e0 | ≤ 4,320e-3 | ≤ 1,680e-4 |
+
+Passe `continuation` (1 jeton ; `values=2048` / `256`) : `input_layer_norm`,
+`router_logits` et `moe_block` sont **exactement identiques** (`max_abs=0,000e0`,
+0 hors-borne) dans les trois couches ; seul le bloc d'attention diverge
+(L00 4 hors-borne `rel_l2` 3,127e-4 ; L03 488 hors-borne `rel_l2` 3,565e-3 ;
+L38 21 hors-borne `rel_l2` 7,931e-4). Passe `preview` : même profil
+(L38 `attention_block_preview` 1003 hors-borne, `rel_l2` 8,341e-4, `max_rel`
+2,355e1 ; routeur 0 hors-borne).
+
+`worst rel_l2` agrégé par étage, toutes passes : `attention_block_preview` L03
+**4,209e-3** ; `attention_block_causal` L03 **3,565e-3** ; `moe_block` L00
+2,796e-4 ; `input_layer_norm` L03 2,253e-4 ; `router_logits` L03 6,570e-5.
+19 des 36 cases sont à zéro élément hors-borne.
+
+### P.3 Ce que la mesure établit
+
+1. **Le premier étage divergent est le bloc d'attention/GDN dans les neuf cases
+   couche × passe.** Jamais la norme d'entrée (0 hors-borne partout), jamais la
+   projection du routeur (0 hors-borne dans 8 des 9 cases), jamais le bloc MoE
+   lorsqu'il reçoit le plan de routage *enregistré*.
+2. **Le `relL2` ne dépasse nulle part 4,209e-3** (borne épinglée affirmée sur
+   L00/L03 : `REL_L2_BOUND = 1,0`, largement respectée ; L38 reportée sans
+   assertion). Donc la croissance `relL2 > 1,0` de l'état récurrent mesurée en
+   §C3/§N.3 n'est **pas** un effet d'un étage pris isolément : elle est
+   l'accumulation sur la profondeur, pas une sortie d'étage décorrélée. C'est le
+   résultat qui déplace G4 : la confrontation doit porter sur la *propagation
+   d'état*, pas sur un étage.
+3. **La divergence du bloc d'attention est concentrée sur les petits amplitudes
+   et non sur la direction** : à L03 préfill, 25,4 % des éléments dépassent
+   l'espacement primitif BF16 `2⁻⁷` et le `rms_rel` vaut 1,127, mais le `relL2`
+   reste 3,354e-3. Le `max_rel` de 2,103e2 est porté par des références de
+   très petite amplitude. C'est le profil attendu quand l'amont calcule l'attention en
+   BF16 (`sdpa_kernel` épinglé) là où Claymore calcule en F32 — décision de
+   dtype, pas d'ordre de réduction. **Elle reste à trancher explicitement**
+   (§J.1 de la section G : aucune des deux n'est « la bonne », c'est un choix
+   d'implémentation à assumer et à borner), et elle n'est pas réglable par une
+   tolérance.
+4. **Le seul élément de logit hors borne absolue (`1e-6`) est à L00 en préfill**
+   (`max_abs` 3,125e-2, `max_rel` 6,369e-3, premier divergent index 300) : le
+   rejeu §C3 avait mesuré la première divergence du routeur à L00 avec
+   `max_rel` ≈ 4,2e-3. À dimensions réelles et 32 jetons, le signe est reproduit.
+   Comme les 8 autres cases sont à `0,000e0` (projection bit-à-bit identique), la
+   divergence vient de l'**opérande** (résiduelle issue du bloc divergent), pas
+   de l'arithmétique de projection.
+5. **Le bloc MoE, isolé par son plan de routage enregistré, est bit-à-bit
+   identique sur la passe continuation** (les trois couches à `0,000e0`) et ne
+   dépasse `2⁻⁷` que sur 22 à 62 éléments de 65536 en passe longue. L'arithmétique
+   des experts n'est donc pas une source de divergence au sens de cette borne.
+
+### P.4 Artefacts et reproductibilité (non comités, par conception)
+
+- `/tmp/g2-dump` : **140 fichiers**, 16 713 760 octets. Empreinte agrégée
+  (SHA-256 de la liste triée `fichier empreinte` des 140 entrées du manifeste) :
+  `a51d91c481c393d962774314547ca9c1989b2c3da237950679b4d49a3f51a076`.
+- `/tmp/g2-dump/manifest.json` : `73418c1e86ad9a65b409d407dba50e728e62f1cc391a7cfb581c72f1cb1bb079`.
+- `/tmp/g2-reference.json` (référence M11.4 régénérée dans le même run, hors
+  fixture comité) : `b81c13bcc36e8220a096cbb9250458ab0cd581dacda7d2310f4ed02c23a7e876`.
+- La reproduction sur une autre machine se juge sur l'empreinte agrégée du dump,
+  pas sur le `relL2` (qui dépend du CPU) ; une divergence d'empreinte est une
+  anomalie à signaler, pas à accommoder.
+
+### P.5 Corrections du harnais apportées à l'exécution
+
+Elles sont dans `742a61e`+le correctif de cette passe ; aucune ne touche une
+production, une borne, ni une assertion de fond :
+
+1. L'assertion de concordance rôle / type de couche comparait deux vocabulaires
+   différents (`early_gdn` contre `linear_attention`) et échouait sur le dump
+   authentique. Correction : `early_gdn`/`deep_gdn` → `linear_attention`,
+   `full_attention` → `full_attention`, et refus explicite de tout autre rôle.
+2. Contrat de noms entre le dump et le harnais : le manifeste porte
+   `stage_names` (clé du captureur → nom de fichier, p. ex. `post_norm` →
+   `post_attention_norm`). Le harnais demandait les clés du captureur. Il
+   demanderait encore une clé absente, la case serait **silencieusement sautée** ;
+   l'assertion `expected at least six compared stages, got 0` a joué ce rôle et a
+   fait échouer le run au lieu de laisser croire à un résultat. Le nom enregistré
+   `attention_norm_in` est en plus passé dans `G2_STAGES` (l'opérande exacte que
+   l'amont donne au module d'attention/GDN, capturé par pré-hook).
+3. Opérande du routeur et du MoE : d'abord reconstruite
+   (`layer_input + attention_output → post_attention_norm`), puis abandonnée dès
+   qu'il est apparu que le dump **enregistre deux fois le même tensor**
+   (`router_input` et `post_attention_norm`, bit à bit identiques dans les neuf
+   cases). L'opérande est donc l'opérande enregistrée, et l'égalité des deux
+   captures est affirmée par le test (§O.2).
+
+### P.6 Limites de cette section
+
+- Une seule longueur de prompt (32 jetons = `block_size`) et trois couches ; la
+  granularité sous-étage du GDN reste du côté tensor (`issue_57_gdn_stage_harness`,
+  couche 0) et n'est pas couverte ici.
+- La conclusion 3 (dtype du noyau d'attention) est une **inférence** à partir du
+  profil de divergence (petites amplitudes, direction conservée) et du fait épinglé
+  que l'amont tourne en `SDPBackend.BF16` ; elle n'est pas prouvée par ce run, qui
+  ne peut pas distinguer dtype et autre cause à cette frontière. La distinguer
+  demande une exécution amont avec le noyau d'attention forcé en F32 — à ordonner
+  par l'architecte, pas à improviser.
+- `router_input` et `post_attention_norm` étant identiques, la norme post-attention
+  n'est **pas** mesurée comme étage autonome par ce harnais : elle n'a pas de
+  frontière publique distincte. Son comportement est couvert en aval (routeur et
+  MoE bit-à-bit identiques quand on lui donne l'opérande enregistrée).
