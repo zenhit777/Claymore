@@ -13,6 +13,10 @@ pub mod clover_gdn;
 /// `tools/m11/gen_cpu_reference.py`). Exported so model adapters can assert
 /// backend parity against the same audited goldens without duplicating them.
 pub mod clover_gdn_upstream_fixtures;
+/// Dispatch-registered CPU reference for Clover natural MoE routing. The
+/// model-crate `moe.rs` reuses the same formulas; bit-identity between the
+/// two is pinned by a model-crate differential test.
+pub mod clover_router;
 pub mod contracts;
 pub mod diffusion;
 pub mod ops;
@@ -23,6 +27,7 @@ pub use clover_gdn::{
     block_conv_silu, block_preview, causal_conv_silu, full_attention_mask, gdn_gates,
     recurrent_commit, GdnDimensions, GdnError, GdnOutputDType,
 };
+pub use clover_router::router_top_k_clover;
 pub use contracts::{
     AliasRule, BackendCapabilities, BackendDecision, BackendPreference, CpuReferenceBackend,
     DispatchError, DispatchPlan, DispatchReport, ExecutionError, ExecutionRequest,
@@ -37,8 +42,8 @@ pub use diffusion::{
     RopeType, MASK_BLOCKED,
 };
 pub use ops::{
-    add, matmul, mul, rms_norm, rms_norm_silu_gate, rms_norm_zero_centered, softmax_last_dim,
-    stable_descending_order, OpError,
+    add, matmul, mul, rms_norm, rms_norm_silu_gate, rms_norm_zero_centered, silu_mul_up,
+    softmax_last_dim, stable_descending_order, OpError,
 };
 use thiserror::Error;
 

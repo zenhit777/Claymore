@@ -635,9 +635,49 @@ mod tests {
             (OpKind::Widen, DType::BF16),
             (OpKind::RouterTopK, DType::F32),
         ];
+        // The kinds with implemented CUDA kernels. The Clover primitives
+        // registered for M11.5 WP0 (GDN stages, SiLU activations, the Clover
+        // router) have CPU references only: they must never appear in this
+        // table, and dispatch refuses them for this backend by exact
+        // capability lookup.
+        const CUDA_KINDS: [OpKind; 18] = [
+            OpKind::Add,
+            OpKind::MatMul,
+            OpKind::SoftmaxLastDim,
+            OpKind::RmsNorm,
+            OpKind::Linear,
+            OpKind::RotaryEmbed,
+            OpKind::Attention,
+            OpKind::SoftCap,
+            OpKind::Scale,
+            OpKind::ScaleScalar,
+            OpKind::Widen,
+            OpKind::RouterTopK,
+            OpKind::GeluMulUp,
+            OpKind::GatherRows,
+            OpKind::ScatterAdd,
+            OpKind::EmbedGather,
+            OpKind::RowMask,
+            OpKind::ScaleBias,
+        ];
+        const CPU_ONLY_KINDS: [OpKind; 8] = [
+            OpKind::GdnGates,
+            OpKind::CausalConvSilu,
+            OpKind::BlockConvSilu,
+            OpKind::RecurrentCommit,
+            OpKind::BlockPreview,
+            OpKind::RmsNormSiluGate,
+            OpKind::SiluMulUp,
+            OpKind::RouterTopKClover,
+        ];
+        assert_eq!(
+            CUDA_KINDS.len() + CPU_ONLY_KINDS.len(),
+            claymore_tensor::OpKind::ALL.len(),
+            "every OpKind must be classified as CUDA-implemented or CPU-reference-only"
+        );
         assert_eq!(
             CUDA_OPS.len(),
-            claymore_tensor::OpKind::ALL.len() * 2 - single_dtype_ops.len()
+            CUDA_KINDS.len() * 2 - single_dtype_ops.len()
         );
         for support in CUDA_OPS {
             assert!(matches!(support.dtype, DType::F32 | DType::BF16));
@@ -647,7 +687,7 @@ mod tests {
             assert_eq!(support.alias_rule, AliasRule::ReadOnlyInputsFreshOutput);
         }
         for dtype in [DType::F32, DType::BF16] {
-            for kind in claymore_tensor::OpKind::ALL {
+            for kind in CUDA_KINDS {
                 let declared = single_dtype_ops.iter().find(|(k, _d)| *k == kind);
                 if let Some((_, d)) = declared {
                     if dtype == *d {
@@ -666,6 +706,14 @@ mod tests {
                         "missing CUDA support for {kind} / {dtype:?}"
                     );
                 }
+            }
+            for kind in CPU_ONLY_KINDS {
+                assert!(
+                    !CUDA_OPS
+                        .iter()
+                        .any(|support| support.kind == kind && support.dtype == dtype),
+                    "CUDA backend must not declare the CPU-reference-only kind {kind}"
+                );
             }
         }
         assert!(!CUDA_OPS.iter().any(|support| support.dtype == DType::F16));
