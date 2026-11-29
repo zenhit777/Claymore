@@ -309,3 +309,149 @@ aucune tolérance existante :
 - La dérogation « bruit d'accumulation » suppose que l'ordre de réduction CPU de torch n'est
   pas contractuel ; si l'architecte exige la parité bits complète en states, la voie est un
   re-tuning de la chaîne amont (hors périmètre) et non un élargissement de tolérance.
+
+## N. Réponse à la revue Tech-Lead du 2026-11-29 sur la PR #60 (2026-11-30)
+
+Trois blocages étaient posés. Périmètre de cette section : CPU uniquement, **zéro VRAM**
+(`torch.cuda.is_initialized() == False` consigné au journal ; le processus de calcul de
+l'utilisateur occupait le GPU, non touché). Journal complet des commandes et sorties brutes :
+`docs/audits/logs/issue-57-first-divergence-2026-11-30.txt`.
+
+### N.1 Blocage « CI sur le commit de correctif »
+
+- CI sur `01ff634` (HEAD de la PR au moment de la revue) : run **46271588344**, les deux jobs
+  **SUCCESS** — « Format, test, and lint » et « Minimum supported Rust 1.86 » (terminé le
+  2026-11-29T14:13Z). La revue demandait la preuve sur le commit du correctif, pas sur un HEAD
+  antérieur : `01ff634` est le commit du correctif §E.
+- Sonde vs comparateur : les deux lisent **la même tranche avec le même pas** —
+  `m11_4_upstream_differential.rs` compare `&actual[row*hidden_size..(row+1)*hidden_size]` avec
+  `hidden_stride` (comparateur) et la sonde de diagnostic imprime
+  `sampled_prefix(&actual[row*hidden_size..], hidden_stride, 6)` sur la même tranche. Épinglé par
+  `diagnostic_probe_uses_the_same_stride_as_the_numeric_comparison` (ligne 1312), qui fixe la
+  fonction d'échantillonnage elle-même ; le décalage de la revue (99/10/20) est exactement le
+  symptôme d'un pas ignoré, et il ne peut plus revenir.
+- Sur le HEAD de cette section : `cargo fmt --all --check` propre, `cargo clippy --workspace
+  --all-targets --locked -- -D warnings` sortie 0, `cargo test --workspace --all-targets --locked`
+  sortie 0 — **34 suites, 505 passés, 0 échec, 18 ignorés** (les seuls ignorés sont les harnais
+  gated sur checkpoint réel).
+
+### N.2 Frontière de preuve nouvelle : rejeu authentique, couche par couche
+
+`tools/m11/gen_issue57_stage_reference.py` exécute l'**authentique** `modeling_clover_moe.py`
+épinglé (SHA-256 `2584bd55…`, révision `4b0402b`) sur le checkpoint réel, sur CPU :
+
+- le modèle est construit sur l'appareil *meta* et chaque couche n'importe que ses tenseurs depuis
+  les shards (pas de `from_pretrained` : 69 GiB → jamais atteint) ; pic RSS mesuré **16,8 GiB**
+  (pages mmap touchées), 52,40 s ;
+- la fidélité du rejeu est une **barre dure** : les valeurs de la chaîne sont comparées bit-à-bit
+  au fixture M11.4 déjà audité, et le générateur sort 4 sans écrire à la moindre divergence ;
+- les valeurs d'étage sont capturées par hooks sur les modules amont (pas de re-derivation) :
+  hook *pre* sur `layer.mlp.experts` → ids et poids de route **tels qu'amont les a décidés**,
+  sonde sur `causal_conv_silu`, proxy sur `einsum`/`where` (opérandes compris) ;
+- la fixture `m114-issue57-first-divergence.json` (3 873 044 octets) porte par passe
+  (`preview`/`prefill`/`continuation`) et par couche : logits du routeur **complets** (256 motifs
+  de bits BF16), entrée du routeur, ids + poids amont, `in_proj_qkv/a/b/z`, `norm_in`, `out_proj`,
+  `conv_mixed` complet pour la couche 0, les étapes par jeton (`decayed`, `remembered`, `y`,
+  `state_after`), plus `stage_parameters` = `A_log`, `dt_bias`, `conv1d.weight` de la couche 0
+  lus depuis les shards → **un test de stage n'a pas besoin du checkpoint**.
+
+### N.3 Blocage « fidélité naturelle non démontrée » — ce qui est bit-exact, où diverge, pourquoi
+
+**(a) Bit-exact sur opérandes réels.**
+
+| Contrat | Preuve | Mesure |
+| --- | --- | --- |
+| Décision de routage (ids) sur logits identiques | `issue_57_natural_routing_parity::routing_on_pinned_logits_reproduces_pinned_ids_and_bounded_weights` | **0 divergence sur 360 décisions × 120 couches-passes**, ordre canonique (descendante, égalité par id croissant) épinglé par `recorded_rows_order_by_descending_value_then_ascending_expert_id` |
+| Convolution causale + SiLU | `issue_57_gdn_causal_stage_isolation::conv_stage_is_bit_exact_on_pinned_operands` | **0/32 768 éléments** différents (bits BF16), opérandes `in_proj_qkv` réels + `conv1d.weight` épinglé |
+| Chaîne d'experts MoE (SwiGLU, down FP32, somme de routes) | §M.1 (inchangé) | bits identiques sur le fixture épinglé |
+| Arrondi unique de `silu(gate)*up` | `issue_57_bf16_silu_up_rounding` (5 tests) | 42 cas / 7 classes de valeur, **14 cas séparateurs** qui rejetteraient l'arrondi prématuré de la porte ; le noyau `silu_scalar` reproduit `F.silu` au bit près sur les 42 opérandes enregistrés |
+
+**(b) Premiers éléments divergents, mesurés à la primitive (bornees inchangées).**
+
+| Étage (couche 0, passe prefill) | Éléments différents | Pire relatif | Premier indice divergent |
+| --- | --- | --- | --- |
+| portes → `exp(g) * état` | 16 / 384 | 7,7e-6 | 311 296 |
+| `recurrent_commit` — état | 295 / 512 | abs 2,3e-10 | 32 768 |
+| `recurrent_commit` — lecture `y` | 233 / 256 | 8,8e-7 | 0 |
+| poids de route FP32 | 1723 / 2880 | **≤ 4 ulp** | — |
+
+Tous ces écarts restent **sous les bornes primitives déjà en vigueur** (relatif 2⁻⁷, absolu
+2e-6 sur l'état) ; aucune n'est élargie. La borne de 4 ulp des poids de route est une **mesure**
+(consignée comme clôture de régression dans le test), pas une tolérance choisie : la cause est
+l'ordre de sommatation vectoriel de `torch.softmax` sur les 256 exponentielles, que trois
+émulations (scalaire, 8 voies, pair-à-pair) ne reproduisent pas (3/360, 4/360, 6/360 lignes de 8
+poids identiques) — elle dépend donc du dispatch SIMD de l'hôte et ne peut pas être rendue
+bit-exact de façon portable. La décision de routage, elle, ne dépend pas de ce terme.
+
+**(c) Pourquoi les inversions d'ensemble d'experts suivent.** Marges exactes de frontière top-8
+(k=8 vs k=9) des logits épinglés, en ulp BF16, mini par couche :
+
+| Passe | L00 | L01 | L02 | L03 | L06 | couche de l'inversion naturelle | marge à cette couche |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| preview | 1 | **0** | 1 | 1 | **0** | L06 | **0 ulp** |
+| prefill | 1 | 1 | **0** | **0** | **0** | L01 | **1 ulp** |
+| continuation | 2 | 1 | 7 | **0** | 1 | L03 | **0 ulp** |
+
+Autrement dit : **les inversions ne tombent jamais là où la décision est large** — soit la
+décision épinglée est déjà une égalité exacte entre le 8ᵉ et le 9ᵉ expert (0 ulp), soit elle se
+joue à un ulp, ce que la dérive mesurée des logits (pire relatif 4,1e-3 en L00 montant à 1,0e-2
+en L06 — table §3a du journal) suffit à faire basculer. Épinglé par
+`natural_flip_layers_are_near_tie_boundaries` (marge de la couche d'inversion ≤ marge de L00, où
+l'accord est exigé). Et avec les mêmes logits, la décision de production est identique (a).
+
+**(d) Ce qui n'est pas en cause : le « bruit d'accumulation » de l'amont.** Le plancher de
+reproduction amont a été mesuré : rejeu à 8 fils **vs** 1 fil, mêmes process — **0 bit de
+différence** sur les logits du routeur, les sorties, les états de GDN et les étapes par jeton pour
+les 8 premières couches. L'amont est déterministe ici ; toute divergence observée doit donc être
+attribuée à une différence d'ordre d'arithmétique identifiée, pas à du bruit. Les différences
+d'ordre connues entre les deux côtés (audit §B/§C et cartographie interne) : moyenne RMSNorm
+séquentielle côté Rust contre vectorisée/tree côté torch, `1/sqrt` contre `rsqrt`, gemms
+`sdpa`/oneDNN bloqués `dpbf16` contre `mul_add` séquentiels, et attention `F32` côté production
+contre SDPA BF16 côté amont.
+
+**(e) Verdict de cette section sur la question posée.** La fidélité naturelle **n'est pas**
+bit-à-bit et ne l'est pas devenue ; elle est **localisée** : premier élément divergent par étage,
+sur opérandes authentiques, avec les bornes primitives inchangées, et la chaîne de décision
+routage/convolution/arrondi SwiGLU tenue au bit près. La dérive qui reste est portée par les
+étages de réduction (RMSNorm, gemms, portes GDN, softmax du routeur) — la section précédente (§M,
+C5) rappelle que les corriger relève d'une décision d'architecte sur les bornes, pas d'un
+réglage de tolérance dans cette PR.
+
+### N.4 Blocage « deferral du dispatch OpKind non auto-approuvable »
+
+Inventaire vérifié (et non pas résumé) :
+
+- `OpKind` (`crates/claymore-tensor/src/contracts.rs:19-56`, `ALL: [OpKind; 18]`) : `Add`,
+  `MatMul`, `SoftmaxLastDim`, `RmsNorm`, `Linear`, `RotaryEmbed`, `Attention`, `SoftCap`, `Scale`,
+  `ScaleScalar`, `Widen`, `RouterTopK`, `GeluMulUp`, `GatherRows`, `ScatterAdd`, `EmbedGather`,
+  `RowMask`, `ScaleBias`. Table de capacités CUDA : `CUDA_OPS: [OpSupport; 34]`
+  (`crates/claymore-memory/src/cuda_tensor.rs:358-403`).
+- `grep "OpKind" crates --include='*.rs'` ne renvoie que `contracts.rs`, `lib.rs` (réexport),
+  `cuda_tensor.rs` et un test matériel : **`claymore-model-clover` ne référence aucun `OpKind`** —
+  le chemin Clover appelle les primitives directement (`moe.rs`, `clover_gdn.rs`, `cpu_backend.rs`).
+  `RouterTopK` (choix stable + renormalisation, déjà normalisé) et `GeluMulUp` (`gelu_pytorch_tanh`)
+  sont consommés par le chemin M8/Gemma ; `GeluMulUp` n'a **pas** d'équivalent Clover, dont
+  l'activation est SiLU — variante à ne pas réutiliser telle quelle.
+- Il n'existe **aucune** variante pour les primitives Clover : portes GDN, convolution causale
+  SiLU, commit récurrent, preview de bloc, RMSNorm-gated SiLU, SwiGLU SiLU, corégion de coreset.
+
+Proposition soumise à l'architecte (**non implantée ici, non auto-approuvée**) : ajouter
+`GdnGates`, `CausalConvSilu`, `RecurrentCommit`, `BlockPreview`, `RmsNormSiluGate`, `SiluMulUp`,
+avec pour chaque variante sa forme canonique et sa place dans `CUDA_OPS` (F32 + BF16), puis faire
+passer le chemin Clover par le registre. Décisions attendues de l'architecte : (1) périmètre —
+registre d'abord documentaire ou conversion effective des appels ; (2) phase — proposition M11.6,
+après la livraison de l'hôte de génération, puisque le registre n'a pas encore d'appelant de
+production pour Clover ; (3) sorts de `RouterTopK`/`GeluMulUp` (réutilisation ou spécialisation
+Clover). Tant que ce n'est pas tranché, le critère 7 de l'issue #57 reste **non satisfait** et
+n'est pas compté comme couvert par cette PR.
+
+### N.5 Limites de cette section
+
+- Aucun comportement GPU validé (aucune allocation VRAM ; politique AGENTS.md).
+- La fidélité bit-à-bit des poids de route FP32 n'est pas atteignable de façon portable (§N.3 b) :
+  la borne est une mesure, pas une promesse théorique.
+- Le rejeu authentique est celui d'une seule exécution amont sur cette machine (déterminisme
+  vérifié §N.3 d), pas d'un balayage de matérielles : un hôte CPU différent peut changer l'ordre
+  SIMD de torch et donc les bits des poids de route, sans changer la décision de routage.
+- Les étages d'attention (SDPA BF16 amont vs `AttentionDType::F32` production) sont mesurés mais
+  non corrigés ; la correction demande une décision d'architecte (dtype + noyau) et un gain mesuré.

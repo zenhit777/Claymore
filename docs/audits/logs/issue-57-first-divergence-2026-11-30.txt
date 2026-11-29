@@ -1,0 +1,193 @@
+Issue #57 — première divergence : rejeu de la frontière amont, table de marges, isolement
+===========================================================================================
+Date: 2026-11-30. Branche `fix/issue-57-clover-numerical-fidelity`, HEAD de départ
+01ff634c013d9c0ae2387e4dfc39dcbf3069a87b. CPU uniquement, zéro VRAM : aucune allocation CUDA
+(`torch.cuda.is_initialized() == False`, consigné par le générateur de fixture). Le processus de
+calcul de l'utilisateur occupait le GPU pendant toute la campagne ; il n'a pas été touché.
+
+Provenance machine
+------------------
+$ nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader
+31606 MiB, 32607 MiB, 62 %
+$ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader
+3283176, [N/A]   <- processus de l'utilisateur, non touché
+
+$ python3 -c "import torch,sys; ..."
+python 3.12.3
+torch 2.12.0+cu130 | cuda built 13.0 | cuda initialized False | intra-op threads 8
+$ rustc -V; cargo -V; uname -r
+rustc 1.100.0 (0ef1bc386 2026-11-09) | cargo 1.100.0 (3acc79c0c 2026-11-05)
+6.18.58.1-microsoft-standard-WSL2 | AMD Ryzen 9 7950X3D 16-Core Processor
+RAM: 112 Go total, 65 Go disponible
+
+1. Rejeu authentique en cours de couche (générateur de fixture)
+---------------------------------------------------------------
+$ /usr/bin/time -v python3 tools/m11/gen_issue57_stage_reference.py \
+    --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+    --reference docs/audits/fixtures/m114-upstream-reference.json \
+    --out docs/audits/fixtures/m114-issue57-first-divergence.json \
+    --threads 8 --noise-threads 1
+exit=0 | wall clock 52.40 s | Maximum resident set size 17 593 404 Ko (16,8 GiB)
+Les 16,8 GiB de RSS sont les pages des shards mmap touchées pendant le rejeu ; le modèle n'est
+jamais chargé en entier (construction sur l'appareil meta, import couche par couche), l'objectif
+des 69 GiB du checkpoint n'est donc jamais atteint.
+Sortie: preview recorded / prefill recorded / continuation recorded / noise floor recorded /
+wrote docs/audits/fixtures/m114-issue57-first-divergence.json (3 873 044 octets) /
+cuda_used=False main_threads=8 noise_threads=1
+La comparaison bit-à-bit du rejeu contre docs/audits/fixtures/m114-upstream-reference.json est une
+barre dure du générateur : aucune divergence imprimée et sortie 0 ici ; sinon exit 4 sans écriture.
+Empreintes épinglues de la fixture (mêmes constantes que M11.4):
+  model revision      4b0402b65e523d0183a14c431955438714cb16ff
+  modeling_clover_moe.py sha256 2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c
+  config.json         e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5
+Échantillonnage: HIDDEN_STRIDE=64, CHANNEL_STRIDE=256, A_LOG_STRIDE=4, SSM_STATE_STRIDE=4096,
+TOKEN_STATE_STRIDE=64, PER_TOKEN_FULL_LAYERS=(0,), PER_TOKEN_STATE_LAYERS=(0,),
+ROUTER_INPUT_LAYERS=range(8).
+
+2. Plancher de reproduction amont et marges de frontière top-8
+--------------------------------------------------------------
+$ python3 tools/m11/analyze_issue57_first_divergence.py --fixture docs/audits/fixtures/m114-issue57-first-divergence.json --reference docs/audits/fixtures/m114-upstream-reference.json
+== noise floor: same upstream build, main vs alternate intra-op threading ==
+main_threads=8 noise_threads=1
+  0 | linear | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+      token 0 recurrent: remembered: 0 diffs rel 0.0e+00, y: 0 diffs rel 0.0e+00, state_after: 0 diffs rel 0.0e+00
+      token 1 recurrent: remembered: 0 diffs rel 0.0e+00, y: 0 diffs rel 0.0e+00, state_after: 0 diffs rel 0.0e+00
+      token 2 recurrent: remembered: 0 diffs rel 0.0e+00, y: 0 diffs rel 0.0e+00, state_after: 0 diffs rel 0.0e+00
+      token 3 recurrent: remembered: 0 diffs rel 0.0e+00, y: 0 diffs rel 0.0e+00, state_after: 0 diffs rel 0.0e+00
+  1 | linear | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+  2 | linear | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+  3 | full_a | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+  4 | linear | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+  5 | linear | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+  6 | linear | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+  7 | full_a | router_logits: 0/64 bits, max 0 ulp | attention_output: 0 elems, rel 0.00e+00 | moe_output: 0 elems, rel 0.00e+00 | layer_output: 0 elems, rel 0.00e+00
+
+== top-8 boundary margins of the pinned router logits (BF16 ulp) ==
+preview: tightest boundary over all layers L01 = 0.00 ulp (rel 0.00e+00, boundary ties 1)
+  L00 margin   1.00 ulp rel 7.75e-03 ties_in_row 0
+  L01 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L02 margin   1.00 ulp rel 7.19e-03 ties_in_row 0
+  L03 margin   1.00 ulp rel 7.41e-03 ties_in_row 0
+  L04 margin   3.00 ulp rel 1.53e-02 ties_in_row 0
+  L05 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L06 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L07 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L08 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L09 margin   0.00 ulp rel 0.00e+00 ties_in_row 2
+  L10 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L11 margin   0.00 ulp rel 0.00e+00 ties_in_row 2
+prefill: tightest boundary over all layers L02 = 0.00 ulp (rel 0.00e+00, boundary ties 1)
+  L00 margin   1.00 ulp rel 4.33e-03 ties_in_row 0
+  L01 margin   1.00 ulp rel 4.59e-03 ties_in_row 0
+  L02 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L03 margin   0.00 ulp rel 0.00e+00 ties_in_row 2
+  L04 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L05 margin   0.00 ulp rel 0.00e+00 ties_in_row 2
+  L06 margin   0.00 ulp rel 0.00e+00 ties_in_row 2
+  L07 margin   1.00 ulp rel 4.05e-03 ties_in_row 0
+  L08 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L09 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L10 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L11 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+continuation: tightest boundary over all layers L03 = 0.00 ulp (rel 0.00e+00, boundary ties 1)
+  L00 margin   2.00 ulp rel 8.03e-03 ties_in_row 0
+  L01 margin   1.00 ulp rel 7.81e-03 ties_in_row 0
+  L02 margin   7.00 ulp rel 3.07e-02 ties_in_row 0
+  L03 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L04 margin   2.00 ulp rel 7.91e-03 ties_in_row 0
+  L05 margin   1.00 ulp rel 4.08e-03 ties_in_row 0
+  L06 margin   1.00 ulp rel 3.94e-03 ties_in_row 0
+  L07 margin   3.00 ulp rel 1.20e-02 ties_in_row 0
+  L08 margin   2.00 ulp rel 8.85e-03 ties_in_row 0
+  L09 margin   0.00 ulp rel 0.00e+00 ties_in_row 1
+  L10 margin   1.00 ulp rel 7.19e-03 ties_in_row 0
+  L11 margin  11.00 ulp rel 4.49e-02 ties_in_row 0
+
+== pinned routing decisions recorded with the logits (sanity) ==
+preview: 40 layers carry pinned expert ids
+prefill: 40 layers carry pinned expert ids
+continuation: 40 layers carry pinned expert ids
+
+Lecture: le plancher de reproduction est NUL (0 bit de différence sur les logits du routeur et
+0 écart sur les sorties et les états de GDN, entre le rejeu à 8 fils et le rejeu à 1 fil, pour
+les 8 premières couches). L'amont est donc déterministe sur cette machine : aucune divergence
+observée ne peut être attribuée à un « bruit d'accumulation » de torch. La table des marges est
+le maximum de chaque passe (colonne `margin`, plus petit écart k=8/k=9 de tous les jetons de la
+couche, en ulp BF16) ; `ties_in_row` compte les égalités exactes déjà présentes dans la décision
+épinglée.
+
+3a. Rejeu checkpoint de la frontière de routage (gated, CPU, 109,95 s, pic RSS 529 Mo)
+$ CLAYMORE_M11_CHECKPOINT=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+    cargo test --release --locked -p claymore-model-clover --test m11_4_upstream_differential \
+    -- --ignored --nocapture --test-threads=1
+routing frontier preview: expert sets agree through layer 6 (120 set mismatches, 18 order-only)
+routing frontier prefill: expert sets agree through layer 1 (130 set mismatches, 17 order-only)
+routing frontier continuation: expert sets agree through layer 3 (34 set mismatches, 3 order-only)
+routing natural/preview: first set flip Some(6), 120 set mismatches, 18 order-only
+routing natural/prefill: first set flip Some(1), 130 set mismatches, 17 order-only
+routing natural/continuation: first set flip Some(3), 34 set mismatches, 3 order-only
+routing pinned/preview: first set flip None, 0 set mismatches, 0 order-only
+routing pinned/prefill: first set flip None, 0 set mismatches, 0 order-only
+routing pinned/continuation: first set flip None, 0 set mismatches, 0 order-only
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 109.95s
+
+3b. Arrondis SiLU/SwiGLU BF16 (42 cas, 7 classes, 14 séparateurs)
+$ cargo test --locked -p claymore-model-clover --test issue_57_bf16_silu_up_rounding -- --nocapture
+running 5 tests
+test gate_first_rounding_is_rejected_by_the_separating_cases ... ok
+test fixture_covers_every_value_class_with_separators ... ok
+test routed_swiglu_matches_pinned_single_rounding_bits ... ok
+test silu_kernel_matches_pinned_torch_bits_on_every_case ... ok
+test shared_swiglu_matches_pinned_single_rounding_bits ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+3c. Parité du routage sur logits épinglés et marges de frontière
+$ cargo test --locked -p claymore-model-clover --test issue_57_natural_routing_parity -- --nocapture
+running 4 tests
+test fixture_provenance_is_pinned_and_bf16_exact ... ok
+preview: L06 boundary margin 0.0 ulp, L00 margin 1.0 ulp
+prefill: L01 boundary margin 1.0 ulp, L00 margin 1.0 ulp
+continuation: L03 boundary margin 0.0 ulp, L00 margin 2.0 ulp
+test natural_flip_layers_are_near_tie_boundaries ... ok
+  preview: 783 route weights differ from upstream, worst 4 ulp
+  prefill: 725 route weights differ from upstream, worst 4 ulp
+  continuation: 215 route weights differ from upstream, worst 3 ulp
+routing parity: 120 layers, 360 token decisions, 2880 route weights of which 1723 differ by at most 4 ulp (torch softmax summation order); expert ids exact
+test routing_on_pinned_logits_reproduces_pinned_ids_and_bounded_weights ... ok
+test recorded_rows_order_by_descending_value_then_ascending_expert_id ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+3d. Échelle causale GDN par primitive sur opérandes réels
+$ cargo test --locked -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation -- --nocapture
+running 4 tests
+stage ladder L0 gates -> exp(g) * state: differing=16/384 max_abs=2.842e-14 max_rel=7.672e-6 first_divergent_index=Some(311296)
+test gate_decay_matches_the_pinned_decayed_state ... ok
+stage ladder L0 causal_conv_silu: differing=0/32768 max_abs=0.000e0 max_rel=0.000e0 first_divergent_index=None
+test conv_stage_is_bit_exact_on_pinned_operands ... ok
+stage ladder L0 recurrent_commit state: differing=295/512 max_abs=2.328e-10 max_rel=1.292e-5 first_divergent_index=Some(32768)
+stage ladder L0 recurrent_commit y readout: differing=233/256 max_abs=1.746e-10 max_rel=8.818e-7 first_divergent_index=Some(0)
+test recurrent_commit_tracks_the_pinned_state_and_readout ... ok
+test recurrent_commit_replays_bit_identically ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+
+4. Vérification du dépôt sur ce HEAD de travail
+----------------------------------------------
+$ cargo fmt --all --check            -> aucun écart
+$ cargo clippy --workspace --all-targets --locked -- -D warnings -> exit 0
+$ cargo test --workspace --all-targets --locked -> exit 0, 34 suites, 505 tests passés,
+  0 échec, 18 ignorés (uniquement les tests gated sur checkpoint réel)
+Suite nouvelle: issue_57_bf16_silu_up_rounding (5), issue_57_natural_routing_parity (4),
+issue_57_gdn_causal_stage_isolation (4).
+
+5. Ce que ce journal n'établit pas
+----------------------------------
+- La fidélité bit-à-bit des poids de route FP32 : l'amont sommerait les 256 exponentielles de
+  `logits.float().softmax(-1)` dans un ordre vectoriel qui dépend du dispatch SIMD du CPU hôte ;
+  trois émulations (scalaire, 8 voies, pair-à-pair) ne reproduisent pas ces bits sur cette machine
+  (respectivement 3/360, 4/360, 6/360 lignes de 8 poids identiques). La borne de 4 ulp est une
+  mesure, pas une tolérance choisie.
+- La divergence amont « attention en BF16 via SDPA » contre la production `AttentionDType::F32` :
+  mesurée par l'audit §C, non corrigée ici (aucune autorité pour changer la dtype d'attention sans
+  décision d'architecte et gain mesuré).
+- Tout comportement sur GPU : aucune allocation VRAM n'a été faite pendant cette campagne.
