@@ -1,0 +1,126 @@
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running unittests src/lib.rs (target/debug/build/claymore-runtime/9d24593c5ba927b1/out/claymore_runtime-9d24593c5ba927b1)
+
+running 60 tests
+test diffusion::tests::a_failed_session_cleanup_is_reported_on_the_session ... ok
+test diffusion::tests::a_key_may_drive_at_most_one_open_session_at_a_time ... ok
+test diffusion::tests::a_panicking_adapter_fails_the_session_instead_of_leaking_the_task ... ok
+test diffusion::tests::a_step_never_routes_to_an_unregistered_executor_key ... ok
+test diffusion::tests::a_step_of_one_session_never_runs_on_another_sessions_adapter ... ok
+test diffusion::tests::adapter_instance_identity_survives_a_move_and_differs_across_instances ... ok
+test diffusion::tests::a_terminal_notification_never_resets_a_foreign_adapter ... ok
+test diffusion::tests::boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test diffusion::tests::cancel_with_executor_flushes_cleanup_immediately_at_a_safe_boundary ... ok
+test diffusion::tests::cancel_with_executor_rejects_a_foreign_key ... ok
+test diffusion::tests::cancellation_during_a_step_notifies_adapter_after_the_step_returns ... ok
+test diffusion::tests::cancellation_during_successful_step_counts_effect_before_cancel ... ok
+test diffusion::tests::cancellation_is_observed_at_step_boundary ... ok
+test diffusion::tests::closed_sessions_are_reclaimed_only_after_notification_delivery ... ok
+test diffusion::tests::diffusion_task_ids_are_typed_and_distinct_per_step ... ok
+test diffusion::tests::equal_priority_sessions_are_fifo_and_not_interleaved ... ok
+test diffusion::tests::executes_multiple_blocks_in_deterministic_order ... ok
+test diffusion::tests::failure_cancels_remaining_dependent_steps ... ok
+test diffusion::tests::invalid_plans_reject_empty_wrong_block_and_missing_validation ... ok
+test diffusion::tests::failure_does_not_cancel_an_independent_session ... ok
+test diffusion::tests::plan_rejects_missing_validation_and_non_contiguous_denoising ... ok
+test diffusion::tests::pre_cancelled_session_is_terminal_without_scheduler_tasks ... ok
+test diffusion::tests::one_run_one_flushes_all_pending_terminal_notifications_in_order ... ok
+test diffusion::tests::queued_cancel_flushes_adapter_cleanup_on_next_safe_runtime_call ... ok
+test diffusion::tests::pre_step_cancellation_counts_every_cancelled_step ... ok
+test diffusion::tests::queued_cancellation_and_failure_dependants_count_exactly_once ... ok
+test diffusion::tests::queued_session_can_be_cancelled_before_execution ... ok
+test diffusion::tests::skipped_steps_never_count_as_completed_work_or_blocks ... ok
+test diffusion::tests::token_cancellation_after_admission_prevents_step_execution ... ok
+test profile::tests::profile_rejects_expert_cache_outside_model_working_set ... ok
+test profile::tests::profile_rejects_host_working_set_plus_pinned_over_budget ... ok
+test profile::tests::profile_rejects_pinned_budget_that_overcommits_disjoint_host_envelopes ... ok
+test profile::tests::profile_rejects_unsupported_stream_topology ... ok
+test profile::tests::profile_rejects_working_set_over_soft_vram_budget ... ok
+test profile::tests::reference_rtx5090_profile_loads_and_converts_to_runtime_budgets ... ok
+test scheduled::tests::dependent_request_waits_for_predecessor_completion ... ok
+test scheduled::tests::diffusion_and_request_task_identifier_spaces_cannot_be_confused ... ok
+test scheduled::tests::failed_request_cancels_dependent_request ... ok
+test scheduled::tests::failed_transfer_discards_dependent_request_payload ... ok
+test scheduled::tests::hardware_profile_supplies_scheduler_configuration ... ok
+test scheduled::tests::pre_cancelled_request_cancels_scheduler_task ... ok
+test scheduled::tests::queued_cancellation_prevents_strategy_execution ... ok
+test scheduled::tests::request_submitted_after_cancelled_dependency_is_cancelled_and_payload_pruned ... ok
+test scheduled::tests::request_submitted_after_failed_dependency_is_cancelled_and_payload_pruned ... ok
+test scheduled::tests::scheduled_runtime_collects_compute_request_metrics ... ok
+test scheduled::tests::scheduled_runtime_facade_drives_diffusion_sessions ... ok
+test scheduled::tests::scheduled_runtime_reserves_compute_queue_for_request_payloads ... ok
+test scheduled::tests::strategy_panic_fails_request_and_cancels_dependent_work ... ok
+test scheduled::tests::transfer_task_and_compute_request_share_one_dependency_graph ... ok
+test tests::cancellation_during_strategy_discards_output ... ok
+test tests::cancellation_takes_precedence_over_a_simultaneous_strategy_error ... ok
+test tests::invalid_runtime_configuration_is_rejected ... ok
+test tests::oversized_input_is_rejected_before_request_id_is_consumed ... ok
+test tests::pre_cancelled_request_never_enters_strategy ... ok
+test tests::request_id_exhaustion_is_reported_without_wrapping ... ok
+test tests::request_ids_are_monotonic_and_runtime_state_is_reused ... ok
+test tests::runtime_executes_a_model_neutral_request_end_to_end ... ok
+test tests::strategy_failure_is_reported_as_failed_request ... ok
+test tests::strategy_panic_propagates_and_consumes_the_request_id ... ok
+test tests::strategy_receives_its_own_request_id_and_metadata ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/diffusion_orchestration.rs (target/debug/build/claymore-runtime/3fc6772d7b7a9fbe/out/diffusion_orchestration-3fc6772d7b7a9fbe)
+
+running 5 tests
+test pre_cancelled_plan_is_visible_but_never_scheduled ... ok
+test retry_uses_a_new_session_instead_of_resuming_terminal_state ... ok
+test synthetic_cancellation_is_observed_at_a_safe_boundary ... ok
+test synthetic_failure_isolated_and_reported_without_gpu ... ok
+test synthetic_multiblock_session_reports_progress_and_phase_metrics ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/issue_37_unified_graph.rs (target/debug/build/claymore-runtime/ad4442c8637d72d0/out/issue_37_unified_graph-ad4442c8637d72d0)
+
+running 9 tests
+test a_cancel_queued_refuses_a_diffusion_step_id ... ok
+test a_diffusion_and_requests_share_one_identity_and_one_inspectable_graph ... ok
+test b_diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain ... ok
+test c_no_domain_starvation_and_shared_queue_priority ... ok
+test d_cancelling_a_diffusion_session_cancels_dependents_across_domains ... ok
+test d_cancelling_a_transfer_cancels_dependents_not_diffusion ... ok
+test e_a_failed_diffusion_step_cancels_dependents_and_frees_state ... ok
+test f_cycles_are_impossible_and_impossible_edges_are_typed_errors ... ok
+test g_prefetch_window_and_graph_bounding_survive_unification ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/m11_4_review_regressions.rs (target/debug/build/claymore-runtime/1cc26a9850ad0c90/out/m11_4_review_regressions-1cc26a9850ad0c90)
+
+running 18 tests
+test p1_a_foreign_orchestrators_executor_key_is_rejected ... ok
+test p1_a_reclaimed_executor_key_cannot_admit_a_new_session ... ok
+test p1_a_step_of_session_a_must_not_run_on_adapter_b ... ok
+test p1_c_a_closed_instance_must_not_be_registered_for_a_new_generation ... ok
+test p1_c_a_moved_instance_keeps_driving_its_key ... ok
+test p1_alternate_driving_with_the_wrong_adapter_is_rejected ... ok
+test p1_c_a_terminal_notification_after_a_failed_cleanup_releases_exactly_once ... ok
+test p1_c_an_address_reused_by_a_new_instance_is_not_the_registered_one ... ok
+test p1_one_adapter_instance_cannot_hold_two_live_keys ... ok
+test p1_c_two_generations_alternate_without_mixing_instances ... ok
+test p2_a_deferred_notification_must_not_reach_a_foreign_adapter ... ok
+test p2_a_foreign_adapter_must_not_receive_a_deferred_terminal_notification ... ok
+test p4_failed_cleanup_stays_pending_until_owner_retry_succeeds ... ok
+test p5_boundary_cancellation_after_a_step_counts_all_remaining_steps ... ok
+test p5_pre_step_cancellation_counts_every_cancelled_step ... ok
+test p7_diffusion_task_ids_must_not_reach_the_request_scheduler ... ok
+test p6_one_run_flushes_all_pending_notifications_in_session_order ... ok
+test p8_retention_stays_bounded_when_the_host_reclaims_each_result ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests claymore_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

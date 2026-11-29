@@ -114,7 +114,11 @@ fn submit_session(
     runtime: &mut ScheduledRuntime<Echo>,
     adapter: &mut Stepper,
     priority: TaskPriority,
-) -> (DiffusionExecutorKey, DiffusionSessionId, Vec<claymore_runtime::DiffusionTaskId>) {
+) -> (
+    DiffusionExecutorKey,
+    DiffusionSessionId,
+    Vec<claymore_runtime::DiffusionTaskId>,
+) {
     let key = runtime.register_diffusion_executor(adapter).unwrap();
     let session = runtime
         .submit_diffusion(plan(), CancellationToken::new(), priority, key)
@@ -192,8 +196,7 @@ fn a_diffusion_and_requests_share_one_identity_and_one_inspectable_graph() {
 fn a_cancel_queued_refuses_a_diffusion_step_id() {
     let mut runtime = host();
     let mut adapter = Stepper::default();
-    let (key, _session, tasks) =
-        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let (key, _session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
 
     let first_step = tasks[0].as_raw();
     assert!(matches!(
@@ -216,8 +219,7 @@ fn a_cancel_queued_refuses_a_diffusion_step_id() {
 fn b_diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain() {
     let mut runtime = host();
     let mut adapter = Stepper::default();
-    let (key, _session, tasks) =
-        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let (key, _session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
     let commit = tasks[PLAN_STEPS - 1].as_raw();
 
     let queue_log = QueueLog::default();
@@ -292,8 +294,7 @@ fn b_diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain() {
 fn c_no_domain_starvation_and_shared_queue_priority() {
     let mut runtime = host();
     let mut adapter = Stepper::default();
-    let (key, _session, _tasks) =
-        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let (key, _session, _tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
     for payload in 0..3_u8 {
         runtime
             .submit_request(
@@ -341,8 +342,7 @@ fn c_no_domain_starvation_and_shared_queue_priority() {
 fn d_cancelling_a_diffusion_session_cancels_dependents_across_domains() {
     let mut runtime = host();
     let mut adapter = Stepper::default();
-    let (_key, session, tasks) =
-        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let (_key, session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
     let commit = tasks[PLAN_STEPS - 1].as_raw();
 
     let transfer = runtime
@@ -385,8 +385,7 @@ fn d_cancelling_a_diffusion_session_cancels_dependents_across_domains() {
 fn d_cancelling_a_transfer_cancels_dependents_not_diffusion() {
     let mut runtime = host();
     let mut adapter = Stepper::default();
-    let (key, _session, _tasks) =
-        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let (key, _session, _tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
 
     let transfer = runtime
         .submit_task(TaskSpec::new(TaskKind::Transfer))
@@ -509,17 +508,26 @@ fn f_cycles_are_impossible_and_impossible_edges_are_typed_errors() {
     );
     // An id from another runtime's graph (and, after reclaim, erased from
     // its own) cannot be a dependency here: a future task can never be a
-    // dependency — acyclicity by construction.
+    // dependency — acyclicity by construction. The foreign id is the fourth
+    // task of the other graph; this graph has only ever allocated three, so
+    // it never existed here (ids from separate graphs colliding is exactly
+    // the two-graph defect that issue #37 removed within one runtime).
     let unknown = {
         let mut other = host();
         let mut other_adapter = Stepper::default();
-        let (other_key, other_session, tasks) =
+        let (other_key, _other_session, tasks) =
             submit_session(&mut other, &mut other_adapter, TaskPriority::Normal);
         drive_session(&mut other, other_key, &mut other_adapter);
         other.reclaim_diffusion_sessions();
-        let _ = other_session;
-        tasks[0].as_raw()
+        tasks[3].as_raw()
     };
+    // This graph has now allocated ids 1..=3; the foreign id is 4, which
+    // never existed here.
+    for _ in 0..2 {
+        runtime
+            .submit_task(TaskSpec::new(TaskKind::Transfer))
+            .expect("plain transfer admission");
+    }
     assert!(matches!(
         runtime.submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(unknown)),
         Err(ScheduledRuntimeError::Scheduler(
