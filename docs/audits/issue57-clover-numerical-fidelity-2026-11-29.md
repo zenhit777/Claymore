@@ -214,6 +214,16 @@ neuf, et la preview lit bien l'état avancé (≠ avant reset).
 
 ## M. Mission complémentaire — rejeu checkpoint 2026-11-30 (CPU, zéro VRAM)
 
+> **Note de datation (correction documentaire, sans effet sur les résultats).** Les en-têtes §M et
+> §N portent la mention « 2026-11-30 » alors que tous les commits de cette branche sont horodatés
+> `2026-11-29 +0100` (`git log` : `7d3978b` 14:54:36, `e915c93` 14:54:45, `01ff634` 15:12:51,
+> `3178102` 16:05:38) et que les journaux cités portent encore le suffixe
+> `…-2026-11-30.txt`. C'est une artefact de nommage des journaux produit en fin de session, pas un
+> fait d'exécution : les mesures décrites ont été produites le 2026-11-29. Les en-têtes et les noms
+> de fichiers ne sont **pas** renommés — ils sont référencés tels quels dans la réponse de revue
+> (§N.1) et dans le rapport de mission consolidé ; les renommer casserait les renvois croisés et
+> ferait disparaître la correspondance avec les artefacts déjà publiés.
+
 ### Contexte d'exécution
 
 `nvidia-smi` consulté avant les runs : 31 513/32 607 MiB utilisés, 98 % d'utilisation, un
@@ -311,6 +321,9 @@ aucune tolérance existante :
   re-tuning de la chaîne amont (hors périmètre) et non un élargissement de tolérance.
 
 ## N. Réponse à la revue Tech-Lead du 2026-11-29 sur la PR #60 (2026-11-30)
+
+> **Note de datation** : voir la note en tête de §M — la mention « 2026-11-30 » de cet en-tête est
+> le même artefact de nommage ; la revue et cette réponse sont du 2026-11-29.
 
 Trois blocages étaient posés. Périmètre de cette section : CPU uniquement, **zéro VRAM**
 (`torch.cuda.is_initialized() == False` consigné au journal ; le processus de calcul de
@@ -455,3 +468,146 @@ n'est pas compté comme couvert par cette PR.
   SIMD de torch et donc les bits des poids de route, sans changer la décision de routage.
 - Les étages d'attention (SDPA BF16 amont vs `AttentionDType::F32` production) sont mesurés mais
   non corrigés ; la correction demande une décision d'architecte (dtype + noyau) et un gain mesuré.
+
+---
+
+## O. Instrumentation des portes G2, G3, G5 (2026-11-29, CPU, zéro VRAM)
+
+> **Datation.** Cette section a été rédigée le 2026-11-29 (≈ 23h55, Europe/Paris) et commitée
+> après le passage à minuit ; l'horodatage exact des commits est dans `git log`. Contrairement
+> aux en-têtes §M et §N (voir leur note de datation), aucune mesure décrite ici n'est antérieure
+> à la date de son en-tête.
+
+Cette section ajoute les **outils** des portes G2/G3/G5. Elle ne change **aucune
+valeur de production** : `git status` de la passe ne touche que `tools/m11/`,
+`docs/audits/` et deux fichiers de test d'intégration ; aucun `crates/*/src/`
+n'est modifié, aucune tolérance n'est déplacée.
+
+### O.1 Ce qui est ajouté
+
+| Fichier | Rôle |
+|---|---|
+| `tools/m11/g2_dump.py` | contrat des étages G2 + écrivain de tenseurs bruts (dtype, forme, éléments, octets, SHA-256 par fichier) et manifeste de génération |
+| `tools/m11/gen_issue57_stage_reference.py` | modes `--g2-out`, `--g2-tokens`, `--g2-plan-only`, `--g2-plan-config` ; nouvelle capture `attn_norm_in` (pre-hook sur le module d'attention) qui fournit l'opérande **post-`input_layernorm`** exactement telle qu'amont |
+| `tools/m11/gen_issue57_g3_prompts.py` | génère le jeu de prompts fixes G3 (8 prompts, 4/8/16/31/32/33/64/128 jetons, tête = prompt M11.4 épinglé, corps = LCG documenté dans la plage BPE du fixture tokenizer épinglé) |
+| `docs/audits/fixtures/issue57-g3-prompts.json` | jeu de prompts **commité**, régénérable, avec SHA-256 par prompt et empreintes des sources |
+| `crates/claymore-model-clover/tests/issue_57_g2_real_dims.rs` | différentiel d'étages à dimensions réelles (ignoré, `CLAYMORE_M11_G2_DIR` + `CLAYMORE_M11_CHECKPOINT`) |
+| `crates/claymore-model-clover/tests/issue_57_g3_noise_floor.rs` | campagne du plancher de bruit (ignorée, `CLAYMORE_M11_CHECKPOINT`) + les gardes CI de la machinerie |
+| `tools/m11/g5_bounds.py` | **dérivation** des bornes candidates depuis le rapport G3 (puissance de deux supérieure, relative seulement, `proposed_unapproved`) |
+
+Le dump G2 reste **hors git** (quelques MiB d'activations ; les poids ne sont pas
+dumps, le harnais les relit dans les shards épinglés). Le manifeste lie le dump à
+la librarie : `index_sha256` / `config_sha256` du manifeste sont comparés aux
+constantes `INDEX_SHA256` / `CONFIG_SHA256` du crate, et chaque fichier est
+vérifié par empreinte — un dump et un manifeste non cohérents font échouer le test.
+
+**Correction de plan** : la couche GDN « profonde » est **L38**, pas L39 — avec
+`full_attention_interval = 4`, L39 est une couche `full_attention`. Le harnais
+dérive les trois couches de `layer_types` épinglé (`early_gdn=L00`,
+`full_attention=L03`, `deep_gdn=L38`) au lieu de les coder en dur.
+
+### O.2 Frontière de comparaison G2, et ce qu'elle localise
+
+La comparaison se fait à la frontière publique `CloverGraphBackend`, chaque étage
+recevant **l'opérande enregistrée en amont** (pas la sortie Claymore de l'étage
+précédent), donc une divergence est attribuable à cet étage seul :
+
+`input_layer_norm` (`rms_norm(Input, layer_input)` vs `attn_norm_in`) →
+bloc d'attention/GDN (`forward_gdn` / `forward_full_attention` vs
+`attention_output`) → projection du routeur (`router_logits(post_norm)` vs
+`router_logits`) → bloc MoE (`forward_moe(post_norm, plan_enregistré)` vs
+`moe_output`, avec le plan de routage **reconstruit depuis les ids et poids
+d'experts enregistrés par amont**). Trois passes : `preview`, `prefill`,
+`continuation`. Les sous-étages internes au GDN restent couverts par l'échelle
+primitives du côté tensor (`issue_57_gdn_stage_harness`, couche 0) : la granularité
+sous-étage n'est pas exposée publiquement, et l'exposer n'est pas G2.
+
+Bornées utilisées par le harnais : **les valeurs déjà épinglées**, sans
+assouplissement — `REL_L2_BOUND = 1.0` (déjà épinglé au rejeu), espacement
+primitif BF16 `2⁻⁷`, absolus FP32 `1e-6` (portes) et `2e-6` (état récurrent).
+Le test G2 n'affirme que la finitude partout **et** `rel_l2 ≤ 1.0` sur les deux
+couches mesurées saines (L00, L03) ; la couche GDN profonde est **reportée sans
+assertion**, parce que le rejeu §C3 a déjà mesuré son `relL2` au-delà de 1.0 et
+qu'en faire un échec serait une nouvelle tolérance décrétée par un test. Les
+critères pass/fail viennent de G5 (`tools/m11/g5_bounds.py`), donc de G6
+(approbation écrite de l'architecte) — pas de ce fichier.
+
+### O.3 Ce qui tourne maintenant en CI (hors checkpoint)
+
+`cargo test -p claymore-model-clover --test issue_57_g2_real_dims --test
+issue_57_g3_noise_floor --locked` → **exit 0** : `g2_metric_machinery_localises_a_single_divergence`
+(1 passed, 1 ignored), `g3_metric_helpers_are_vacuity_resistant`,
+`g3_ulp_helper_is_one_bit_and_decision_relevant`,
+`g3_prompt_fixture_is_fixed_and_in_vocabulary`,
+`g3_sequential_order_reproduces_the_production_router_projection` (4 passed, 1 ignored).
+
+Ces tests ne sont pas des formalités : ils vérifient que la machinerie **localise**
+une divergence (un écart de huit espacements BF16 est compté et pointé à son index,
+un écart d'un seul espacement ne l'est pas — la borne est inclusive), qu'un ordre
+de réduction séquentiel **reproduit bit à bit** le noyau de production
+(`project_router_logits_cpu`), que l'-helper ±1 ULP déplace **réellement** la
+décision du routeur sur une ligne presque ex æquo, et que le fixture de prompts
+n'a pas dérivé (empreintes recalculées).
+
+### O.4 Mesure préliminaire : l'ordre de réduction n'est pas un bruit uniforme
+
+`g3_sequential_order_reproduces_the_production_router_projection` (journal
+`/tmp/g3-order-measure.txt`, même commande que ci-dessus avec `--nocapture`) :
+
+| Jeu de données | ordre | logits modifiés | pire écart relatif |
+|---|---|---|---|
+| `well_conditioned` (3×1024×32, bornes ≤ 1) | `blocked_64` | 0/96 | 0,000e0 |
+| `well_conditioned` | `blocked_256` | 0/96 | 0,000e0 |
+| `well_conditioned` | `pairwise` | 0/96 | 0,000e0 |
+| `well_conditioned` | `reverse` | 0/96 | 0,000e0 |
+| `absorption_stress` (termes ±2048 dans des blocs distincts + 2⁻³⁰ absorbables) | `blocked_64` | 32/32 | 1,250e-1 |
+| `absorption_stress` | `blocked_256` | 32/32 | 5,000e-1 |
+| `absorption_stress` | `pairwise` | 32/32 | 1,000e0 |
+| `absorption_stress` | `reverse` | 32/32 | 1,000e0 |
+
+Lecture : sur des lignes **bien conditionnées**, changer l'ordre d'accumulation FP32
+ne change **pas un seul** logit de routeur arrondi en BF16 — l'ordre n'y est pas un
+source de bruit mesurable, et l'écart reste sous la borne primitive `2⁻⁷`. Sur des
+lignes où les termes **s'absorbent** en FP32 (grande amplitude positive et
+négative dans des blocs distincts, termes résiduels sous l'ULP de la somme), le
+même changement d'ordre change **tous** les logits, avec un écart relatif jusqu'à
+l'ordre de la référence elle-même. Le plancher de bruit de G3 dépend donc du
+**conditionnement des lignes du routeur réel** : c'est une mesure à faire sur le
+checkpoint (les lignes du routeur réel y sont soumises), pas une hypothèse à
+posteriori. Le test ne borne **pas** le jeu `absorption_stress` — l'affirmer sous
+`2⁻⁷` serait faux, et le dire est plus utile qu'un chiffre.
+
+### O.5 Ce qui reste à exécuter (hors de cet environnement)
+
+1. **G2** : régénérer le dump authentique puis le rejouer (≈ 3 passes complètes
+   du modèle amont, CPU, streaming de poids, ~100 s par passe) —
+   `gen_issue57_stage_reference.py … --g2-out /tmp/g2-dump --g2-tokens 32`, puis
+   `CLAYMORE_M11_CHECKPOINT=… CLAYMORE_M11_G2_DIR=/tmp/g2-dump cargo test
+   -p claymore-model-clover --release --locked --test issue_57_g2_real_dims --
+   --ignored --nocapture --test-threads 1`.
+2. **G3** : campagne 8 prompts × 9 variantes (1 baseline, 4 perturbations ±1 ULP
+   des logits du routeur, 4 ordres de réduction) → rapport JSON
+   (`CLAYMORE_M11_G3_OUT`) contenant le plancher par métrique et l'enveloppe.
+3. **G4** : confrontement de la divergence naturelle §C3/§N.3 **contre** cette
+   enveloppe. Si un `ssm_state` dépasse l'enveloppe, la cause est à chercher,
+   **jamais** à rattraper en remontant une borne.
+4. **G5** : `g5_bounds.py --report <rapport G3>` (les propositions sont
+   `proposed_unapproved` ; le tool sort en erreur si une métrique atteint 1,0).
+5. **G6** : demande d'approbation écrite sur #57. Tant que G6 n'existe pas,
+   aucune des bornes dérivées n'est consommable par un test, et #57 reste ouvert.
+
+### O.6 Limites de cette section
+
+- Le dump G2, le checkpoint et le rapport G3 ne sont pas comités : seuls le
+  manifeste de contrat, les empreintes, les outils et le jeu de prompts le sont.
+  La reproductibilité est assurée par les empreintes, pas par le stockage des
+  artéfacts lourds.
+- Les variantes G3 ne re-derivent **que** la décision de routage (logits puis
+  `CloverMoeRouter::route`) et la redonnent au `forward_moe` de production : ni
+  les normes, ni l'attention/GDN, ni l'arithmétique des experts, ni les caches ne
+  sont réimplémentés. Une variante d'ordre appliquée aux réductions internes de
+  l'attention ou de la convolution n'est **pas** couverte ici (aucune frontière
+  publique ne les expose) et reste à ouvrir comme décision distincte.
+- La métrique top-1/top-10 terminale est lue sur `lm_head(final_norm(hidden))`
+  après la passe causale, ce qui la rend indépendante de la longueur du bloc ; la
+  passe `preview` seule ne l'aurait pas couverte au-delà de 32 jetons.
