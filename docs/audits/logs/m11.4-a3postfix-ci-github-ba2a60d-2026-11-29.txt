@@ -8,3 +8,9 @@ Minimum supported Rust 1.86 | status=completed conclusion=success | run=https://
 2026-11-28T23:58:59.4017622Z [0m   [0m[0m[1m[38;5;12m--> [0m[0mcrates/claymore-model-clover/tests/m11_4_upstream_logits_forensics.rs:161:6[0m
 2026-11-28T23:58:59.4112847Z [0m    [0m[0m[1m[38;5;12m= [0m[0m[1mnote[0m[0m: `-D clippy::needless-lifetimes` implied by `-D warnings`[0m
 2026-11-28T23:59:00.1701709Z ##[error]Process completed with exit code 101.
+
+# GitHub Actions check-runs on 0d585a7 (docs-only head) — fetched 2026-11-29T01:03:26+01:00
+Format, test, and lint | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204408203/job/141163645896 | completed=2026-11-29T00:02:47Z
+Minimum supported Rust 1.86 | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204408203/job/141163645781 | completed=2026-11-29T00:02:45Z
+Format, test, and lint | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204404284/job/141163633829 | completed=2026-11-29T00:02:43Z
+Minimum supported Rust 1.86 | status=completed conclusion=success | job=https://github.com/zenhit777/Claymore/actions/runs/46204404284/job/141163633506 | completed=2026-11-29T00:02:33Z
