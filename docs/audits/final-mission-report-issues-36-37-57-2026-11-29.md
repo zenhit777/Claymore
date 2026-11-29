@@ -89,7 +89,16 @@ donc CI-vertes complètes : #58 SUCCESS, #59 SUCCESS, #60 SUCCESS.
   fusionner #58 d'abord, rebase #37 ensuite (déjà écrit dans les deux corps
   de PR).
 
-## 8. Mission complémentaire (2026-11-30) — réserves d'audit, rejeu checkpoint
+## 8. Mission complémentaire (2026-11-29) — réserves d'audit, rejeu checkpoint
+
+> **Datation.** Cette section portait un en-tête « 2026-11-30 » ; erreur de datation corrigée ici.
+> Tous les commits cités (`1390560`, `7239d39`, `ac1d2cb`, `da3bb0b`, `6017888`, `2a70e19`,
+> `c29f63f`, `004e10d`, `b337c09`, `073cab2`, `cf3f24e`) et toutes les exécutions consignées sont du
+> **2026-11-29** (dates `git log`, fuseau +0100). Les deux journaux de rejeu checkpoint gardent leur
+> nom de fichier `…-2026-11-30.txt` : ils sont **déjà commités** sur la branche
+> `fix/issue-57-clover-numerical-fidelity` (PR #60, approuvée pour G1) et référencés par le rapport
+> §M de cette branche ; renommer un artefact approuvé casserait les références croisées. Le suffixe
+> est donc un reste de l'erreur de datation, **expliqué** ici, pas une campagne du 30/11.
 
 Périmètre : réserver sans refaire le travail livré — audit de la frontière hôte #36, identité
 d'instance et non-blocage #37, primitif MoE bits et rejeu A3.x #57. Trois branches mises à jour,
@@ -102,9 +111,11 @@ fusionnée aucune, PRs toujours « Refs ».
 | #57 | `c29f63f` `004e10d` `b337c09` `073cab2` `cf3f24e` | `tools/m11/gen_cpu_reference.py`, `clover_gdn_upstream_fixtures.rs` (régénéré additif, 26 constantes préexistantes byte-identiques), `tests/issue_57_moe_gate_differential.rs`, manifeste m11.2, rapport §M, 2 logs checkpoint | 2 tests chaîne MoE (bits amont + discriminant `MOE_OUTPUT_ALT`) — 2/2 ; A3.1-A3.4 **exécutés** (exit 0 ×2, 4 passés) | vert direct (bits amont conformes ; fixture discriminant prouvé) |
 
 ### Décisions nouvelles
-- **#36** : aucun appelant de production de longue durée n'existe dans le dépôt (audit grep
-  consigné rapport §I) ; `ScheduledRuntime` confirmé frontière minimale correcte ; proposition
-  d'intégration hôte écrite ; aucun faux hôte inventé.
+- **#36** : aucun appelant applicatif de sessions diffusion n'existe dans le dépôt (audit grep
+  consigné rapport §I/§J) ; `ScheduledRuntime` confirmé frontière minimale correcte et **acceptée
+  comme surface prête pour l'hôte par l'arbitrage architecte du 2026-11-29 (option A)** ; le contrat
+  hôte est **normatif** (rapport §J.5) et l'intégration réelle est reportée à
+  [#61](https://github.com/zenhit777/Claymore/issues/61) ; aucun faux hôte inventé.
 - **#37** : l'unicité d'instance du graphe devient un invariant pub vérifiable
   (`diffusion_shares_graph`, `Rc::ptr_eq`) ; le sens inverse (amont externe → pas de diffusion)
   n'est exigé **ni par #37 ni par #52**, n'a aucune surface d'admission, et est documenté avec
