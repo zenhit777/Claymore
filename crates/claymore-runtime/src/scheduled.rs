@@ -510,6 +510,16 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     pub fn scheduler_config(&self) -> SchedulerConfig {
         self.scheduler.borrow().config()
     }
+
+    /// Graph identity (#37): `true` iff the diffusion orchestrator and the
+    /// request/transfer plane drive the very same `Scheduler` instance — one
+    /// graph, one identity space, by pointer equality, not by behaviour
+    /// alone. This holds for every `ScheduledRuntime` from `new` for the
+    /// runtime's whole lifetime; it exists so the contract is checkable from
+    /// the host instead of inferred from green cross-domain tests.
+    pub fn diffusion_shares_graph(&self) -> bool {
+        Rc::ptr_eq(&self.scheduler, self.diffusion.shared_scheduler())
+    }
 }
 
 #[cfg(test)]
