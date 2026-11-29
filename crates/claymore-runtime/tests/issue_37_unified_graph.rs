@@ -1,0 +1,598 @@
+//! Issue #37 — one unified typed task graph shared by diffusion, opaque
+//! requests and transfer/prefetch work.
+//!
+//! RED phase (2026-11-29): on `main` a8c8d82, `ScheduledRuntime` owns two
+//! separate `Scheduler` instances — requests/transfer/prefetch in one,
+//! diffusion steps in the other. The two raw `TaskId` spaces collide by
+//! construction, and a transfer task can *only* express `UnknownDependency`
+//! on a diffusion step: the dependency arrow `diffusion → transfer` is not
+//! representable at all. The red proof is therefore a compile failure
+//! (missing `DiffusionTaskId::as_raw`, missing
+//! `ScheduledRuntime::diffusion_session_tasks`, missing
+//! `ScheduledRuntimeError::DiffusionStepOnRequestApi`) captured in
+//! `docs/audits/logs/issue-37-red-2026-11-29.txt`; the behavioral red (an
+//! `UnknownDependency` error for a transfer that depends on a diffusion
+//! step, and `UnknownTask` for shared-graph inspection of a diffusion step)
+//! is the structural consequence of the two graphs and is re-asserted here
+//! as green against the unified graph.
+//!
+//! Typed separation (M11.4 P7) survives unification: a diffusion step id is
+//! still a distinct type at the API boundary, and the raw shared-graph id
+//! exposed by `as_raw` is refused by the request-side cancellation API.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use claymore_runtime::{
+    AdapterInstanceId, BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey,
+    DiffusionPlan, DiffusionRunOutcome, DiffusionSessionId, DiffusionStep, DiffusionStepOutcome,
+    ExecutionContext, GenerationStrategy, RequestInput, RequestOutput, RuntimeConfig,
+    ScheduledRuntime, ScheduledRuntimeError,
+};
+use claymore_scheduler::{
+    ExecutionOutcome, QueueRunner, SchedulerConfig, SchedulerError, TaskExecutor, TaskId, TaskKind,
+    TaskPriority, TaskSnapshot, TaskSpec, TaskState,
+};
+
+fn plan() -> DiffusionPlan {
+    DiffusionPlan::new(vec![
+        DiffusionStep::PrepareBlock { block: BlockId(0) },
+        DiffusionStep::Denoise {
+            block: BlockId(0),
+            iteration: 0,
+        },
+        DiffusionStep::ValidateBlock { block: BlockId(0) },
+        DiffusionStep::CommitBlock { block: BlockId(0) },
+    ])
+    .unwrap()
+}
+
+const PLAN_STEPS: usize = 4;
+
+struct Echo;
+impl GenerationStrategy for Echo {
+    fn execute(
+        &mut self,
+        _context: &mut ExecutionContext<'_>,
+        input: &RequestInput,
+    ) -> Result<RequestOutput, String> {
+        Ok(RequestOutput::new(input.payload.clone()))
+    }
+}
+
+fn host() -> ScheduledRuntime<Echo> {
+    ScheduledRuntime::new(RuntimeConfig::default(), SchedulerConfig::default(), Echo).unwrap()
+}
+
+#[derive(Default)]
+struct Stepper {
+    instance: AdapterInstanceId,
+    calls: usize,
+    /// Fails the step with this plan index (0-based) once.
+    fail_at: Option<usize>,
+}
+
+impl DiffusionExecutor for Stepper {
+    fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        let index = self.calls;
+        self.calls += 1;
+        if self.fail_at == Some(index) {
+            return Err("injected step failure".to_owned());
+        }
+        Ok(DiffusionStepOutcome::Executed)
+    }
+    fn adapter_instance_id(&self) -> AdapterInstanceId {
+        self.instance
+    }
+}
+
+/// Logs every executed queue task kind, to pin cross-domain ordering.
+#[derive(Clone, Default)]
+struct QueueLog {
+    log: Rc<RefCell<Vec<&'static str>>>,
+}
+
+impl QueueLog {
+    fn recorded(&self) -> Vec<&'static str> {
+        self.log.borrow().clone()
+    }
+}
+
+impl TaskExecutor for QueueLog {
+    fn execute(&mut self, task: &TaskSnapshot) -> Result<(), String> {
+        let name = match task.kind {
+            TaskKind::Transfer => "transfer",
+            TaskKind::Prefetch => "prefetch",
+            TaskKind::Compute => "compute",
+        };
+        self.log.borrow_mut().push(name);
+        Ok(())
+    }
+}
+
+fn submit_session(
+    runtime: &mut ScheduledRuntime<Echo>,
+    adapter: &mut Stepper,
+    priority: TaskPriority,
+) -> (DiffusionExecutorKey, DiffusionSessionId, Vec<claymore_runtime::DiffusionTaskId>) {
+    let key = runtime.register_diffusion_executor(adapter).unwrap();
+    let session = runtime
+        .submit_diffusion(plan(), CancellationToken::new(), priority, key)
+        .unwrap();
+    let tasks = runtime
+        .diffusion_session_tasks(session)
+        .expect("plan tasks are known at admission");
+    assert_eq!(tasks.len(), PLAN_STEPS);
+    (key, session, tasks)
+}
+
+fn drive_session(
+    runtime: &mut ScheduledRuntime<Echo>,
+    key: DiffusionExecutorKey,
+    adapter: &mut Stepper,
+) {
+    loop {
+        match runtime.run_diffusion_one(key, adapter).unwrap() {
+            DiffusionRunOutcome::StepCompleted { .. } => {}
+            DiffusionRunOutcome::SessionCompleted { .. } => return,
+            DiffusionRunOutcome::Idle => panic!("session went idle before completing"),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+    }
+}
+
+/// A — one graph, one identity space: a request task and the diffusion step
+/// tasks of the same `ScheduledRuntime` come from one counter (no collision),
+/// a diffusion step is inspectable through the shared graph, and driving the
+/// diffusion session never consumes request-side ready work.
+#[test]
+fn a_diffusion_and_requests_share_one_identity_and_one_inspectable_graph() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (key, _session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+
+    let request = runtime
+        .submit_request(
+            RequestInput::new([1_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [],
+        )
+        .unwrap();
+    let first_step = tasks[0].as_raw();
+
+    // One identity space: distinct ids, and the request id is not equal to
+    // any step id despite both being raw `TaskId`.
+    let step_ids: Vec<TaskId> = tasks.iter().map(|task| task.as_raw()).collect();
+    assert!(!step_ids.contains(&request), "id collision across domains");
+
+    // Run one diffusion step, then inspect it through the request-side
+    // inspection API: same graph. On the two-scheduler runtime this is
+    // `UnknownTask` — behavioural red on main.
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::StepCompleted { .. }
+    ));
+    let snapshot = runtime
+        .task(first_step)
+        .expect("a diffusion step is inspectable through the shared graph");
+    assert_eq!(snapshot.id, first_step);
+    assert_eq!(snapshot.kind, TaskKind::Compute);
+    assert_eq!(snapshot.state, TaskState::Completed);
+
+    // Driving diffusion did not consume the queued request.
+    assert_eq!(runtime.task(request).unwrap().state, TaskState::Ready);
+    runtime.run_one().unwrap().expect("request ran");
+}
+
+/// A (typed separation survives) — the shared-graph identity of a diffusion
+/// step is refused by the request-side cancellation API: cancelling diffusion
+/// work goes through its session, never through `cancel_queued`.
+#[test]
+fn a_cancel_queued_refuses_a_diffusion_step_id() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (key, _session, tasks) =
+        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+
+    let first_step = tasks[0].as_raw();
+    assert!(matches!(
+        runtime.cancel_queued(first_step),
+        Err(ScheduledRuntimeError::DiffusionStepOnRequestApi(id)) if id == first_step
+    ));
+    // The refusal has no side effect: the step is still Ready and runs.
+    assert_eq!(runtime.task(first_step).unwrap().state, TaskState::Ready);
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::StepCompleted { .. }
+    ));
+}
+
+/// B — the required cross-domain chain:
+/// `diffusion commit step → transfer → prefetch → compute request`.
+/// Each stage stays Blocked until the upstream stage completes, and each
+/// stage runs exactly once, in order.
+#[test]
+fn b_diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (key, _session, tasks) =
+        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let commit = tasks[PLAN_STEPS - 1].as_raw();
+
+    let queue_log = QueueLog::default();
+    let mut transfer_runner = QueueRunner::new(TaskKind::Transfer, queue_log.clone());
+    let mut prefetch_runner = QueueRunner::new(TaskKind::Prefetch, queue_log.clone());
+
+    let transfer = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(commit))
+        .expect("a transfer may depend on a diffusion step");
+    let prefetch = runtime
+        .submit_task(TaskSpec::new(TaskKind::Prefetch).depends_on(transfer))
+        .expect("a prefetch may depend on a transfer");
+    let request = runtime
+        .submit_request(
+            RequestInput::new([9_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [prefetch],
+        )
+        .unwrap();
+
+    // Nothing downstream is executable while the diffusion step is pending.
+    assert_eq!(runtime.task(transfer).unwrap().state, TaskState::Blocked);
+    assert_eq!(runtime.task(prefetch).unwrap().state, TaskState::Blocked);
+    assert_eq!(runtime.task(request).unwrap().state, TaskState::Blocked);
+    assert_eq!(
+        runtime.run_queue_one(&mut transfer_runner).unwrap(),
+        ExecutionOutcome::Idle,
+        "the transfer queue must stay idle while its diffusion dependency runs"
+    );
+
+    // Diffusion advances to the commit step: only the commit step releases
+    // the transfer, not the earlier steps.
+    for _ in 0..PLAN_STEPS - 1 {
+        assert!(matches!(
+            runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+            DiffusionRunOutcome::StepCompleted { .. }
+        ));
+        assert_eq!(runtime.task(transfer).unwrap().state, TaskState::Blocked);
+    }
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::SessionCompleted { .. }
+    ));
+    assert_eq!(runtime.task(transfer).unwrap().state, TaskState::Ready);
+
+    // Each downstream stage becomes ready only after its upstream completes.
+    assert_eq!(
+        runtime.run_queue_one(&mut transfer_runner).unwrap(),
+        ExecutionOutcome::Completed(transfer)
+    );
+    assert_eq!(runtime.task(prefetch).unwrap().state, TaskState::Ready);
+    assert_eq!(
+        runtime.run_queue_one(&mut prefetch_runner).unwrap(),
+        ExecutionOutcome::Completed(prefetch)
+    );
+    let execution = runtime.run_one().unwrap().expect("the request runs last");
+    assert_eq!(execution.task_id, request);
+
+    assert_eq!(
+        queue_log.recorded(),
+        vec!["transfer", "prefetch"],
+        "each queue task ran exactly once, in dependency order"
+    );
+}
+
+/// C — priorities and fairness: equal-priority requests and diffusion steps
+/// from one runtime make progress under either driver (no starvation of one
+/// domain by the other), and the shared transfer queue honours priority
+/// across domains.
+#[test]
+fn c_no_domain_starvation_and_shared_queue_priority() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (key, _session, _tasks) =
+        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    for payload in 0..3_u8 {
+        runtime
+            .submit_request(
+                RequestInput::new([payload]),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                [],
+            )
+            .unwrap();
+    }
+
+    // Requests run even though the diffusion session has ready steps.
+    for _ in 0..3 {
+        runtime.run_one().unwrap().expect("request progress");
+    }
+    assert_eq!(runtime.metrics().requests_completed, 3);
+    // Diffusion runs even though nothing else is pending: alternate drivers
+    // both make progress to completion.
+    drive_session(&mut runtime, key, &mut adapter);
+    assert_eq!(adapter.calls, PLAN_STEPS);
+
+    // Priority is honoured inside a shared queue.
+    let queue_log = QueueLog::default();
+    let mut transfer_runner = QueueRunner::new(TaskKind::Transfer, queue_log);
+    let low = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).with_priority(TaskPriority::Low))
+        .unwrap();
+    let high = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).with_priority(TaskPriority::High))
+        .unwrap();
+    assert_eq!(
+        runtime.run_queue_one(&mut transfer_runner).unwrap(),
+        ExecutionOutcome::Completed(high)
+    );
+    assert_eq!(
+        runtime.run_queue_one(&mut transfer_runner).unwrap(),
+        ExecutionOutcome::Completed(low)
+    );
+}
+
+/// D — cancellation propagates through the graph: cancelling a diffusion
+/// session cancels the transfer that depends on it and, through it, the
+/// dependent request; unlinked work is untouched.
+#[test]
+fn d_cancelling_a_diffusion_session_cancels_dependents_across_domains() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (_key, session, tasks) =
+        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let commit = tasks[PLAN_STEPS - 1].as_raw();
+
+    let transfer = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(commit))
+        .unwrap();
+    let dependent_request = runtime
+        .submit_request(
+            RequestInput::new([5_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [transfer],
+        )
+        .unwrap();
+    let unrelated = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer))
+        .unwrap();
+
+    // Cancel the diffusion session: its commit step is cancelled, so the
+    // linked transfer must be cancelled by graph propagation — a cross-domain
+    // edge that the two-scheduler runtime cannot even represent.
+    runtime.cancel_diffusion(session).unwrap();
+    assert_eq!(runtime.task(transfer).unwrap().state, TaskState::Cancelled);
+    assert_eq!(
+        runtime.task(dependent_request).unwrap().state,
+        TaskState::Cancelled
+    );
+    assert_eq!(runtime.task(unrelated).unwrap().state, TaskState::Ready);
+    // The unrelated transfer still runs.
+    let queue_log = QueueLog::default();
+    let mut transfer_runner = QueueRunner::new(TaskKind::Transfer, queue_log);
+    assert_eq!(
+        runtime.run_queue_one(&mut transfer_runner).unwrap(),
+        ExecutionOutcome::Completed(unrelated)
+    );
+}
+
+/// D — the request-side direction: cancelling a queued transfer cancels the
+/// dependent request while the diffusion session runs on, untouched.
+#[test]
+fn d_cancelling_a_transfer_cancels_dependents_not_diffusion() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (key, _session, _tasks) =
+        submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+
+    let transfer = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer))
+        .unwrap();
+    let dependent_request = runtime
+        .submit_request(
+            RequestInput::new([6_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [transfer],
+        )
+        .unwrap();
+    runtime.cancel_queued(transfer).unwrap();
+    assert_eq!(
+        runtime.task(dependent_request).unwrap().state,
+        TaskState::Cancelled
+    );
+
+    drive_session(&mut runtime, key, &mut adapter);
+    assert_eq!(adapter.calls, PLAN_STEPS);
+}
+
+/// E — upstream failure: a failed diffusion step cancels the dependent
+/// transfer (and through it the dependent request) deterministically, marks
+/// the session Failed, and leaves unrelated work schedulable.
+#[test]
+fn e_a_failed_diffusion_step_cancels_dependents_and_frees_state() {
+    let mut runtime = host();
+    let mut adapter = Stepper {
+        fail_at: Some(1), // fail the Denoise step
+        ..Default::default()
+    };
+    let (key, session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let commit = tasks[PLAN_STEPS - 1].as_raw();
+
+    let transfer = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(commit))
+        .unwrap();
+    let dependent_request = runtime
+        .submit_request(
+            RequestInput::new([7_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [transfer],
+        )
+        .unwrap();
+    let unrelated = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer))
+        .unwrap();
+
+    // Run the failing chain.
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::StepCompleted { .. }
+    ));
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::StepFailed { .. }
+    ));
+    assert_eq!(
+        runtime.diffusion_session(session).unwrap().state,
+        claymore_runtime::DiffusionSessionState::Failed
+    );
+    assert_eq!(runtime.task(transfer).unwrap().state, TaskState::Cancelled);
+    assert_eq!(
+        runtime.task(dependent_request).unwrap().state,
+        TaskState::Cancelled
+    );
+    // A later step of the failed chain must not run and must not execute
+    // downstream work by mistake.
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::Idle
+    ));
+    // Unrelated work keeps running.
+    let queue_log = QueueLog::default();
+    let mut transfer_runner = QueueRunner::new(TaskKind::Transfer, queue_log);
+    assert_eq!(
+        runtime.run_queue_one(&mut transfer_runner).unwrap(),
+        ExecutionOutcome::Completed(unrelated)
+    );
+
+    // After the session is closed and its records reclaimed, its step ids
+    // are forgotten in the shared graph: new dependents on erased history
+    // fail explicitly, never silently.
+    let report = runtime.reclaim_diffusion_sessions();
+    assert_eq!(report.reclaimed.len(), 1);
+    let failed_step = tasks[1].as_raw();
+    assert!(matches!(
+        runtime.submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(failed_step)),
+        Err(ScheduledRuntimeError::Scheduler(
+            SchedulerError::UnknownDependency(id)
+        )) if id == failed_step
+    ));
+    assert!(matches!(
+        runtime.task(failed_step),
+        Err(SchedulerError::UnknownTask(id)) if id == failed_step
+    ));
+}
+
+/// F — cycles and impossible edges: dependencies must pre-exist, so cycles
+/// are impossible by construction; duplicate edges and references to
+/// reclaimed (erased) ids are deterministic typed errors.
+#[test]
+fn f_cycles_are_impossible_and_impossible_edges_are_typed_errors() {
+    let mut runtime = host();
+    let first = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer))
+        .unwrap();
+    // Duplicate dependency.
+    assert_eq!(
+        runtime.submit_task(
+            TaskSpec::new(TaskKind::Transfer)
+                .depends_on(first)
+                .depends_on(first)
+        ),
+        Err(ScheduledRuntimeError::Scheduler(
+            SchedulerError::DuplicateDependency(first)
+        ))
+    );
+    // An id from another runtime's graph (and, after reclaim, erased from
+    // its own) cannot be a dependency here: a future task can never be a
+    // dependency — acyclicity by construction.
+    let unknown = {
+        let mut other = host();
+        let mut other_adapter = Stepper::default();
+        let (other_key, other_session, tasks) =
+            submit_session(&mut other, &mut other_adapter, TaskPriority::Normal);
+        drive_session(&mut other, other_key, &mut other_adapter);
+        other.reclaim_diffusion_sessions();
+        let _ = other_session;
+        tasks[0].as_raw()
+    };
+    assert!(matches!(
+        runtime.submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(unknown)),
+        Err(ScheduledRuntimeError::Scheduler(
+            SchedulerError::UnknownDependency(id)
+        )) if id == unknown
+    ));
+}
+
+/// G — memory/in-flight contracts survive on the shared graph: the prefetch
+/// window bounds outstanding prefetches admitted through the facade, and
+/// reclaiming a session bounds the shared graph's terminal records for its
+/// steps while request-side payloads stay host-owned until consumed.
+#[test]
+fn g_prefetch_window_and_graph_bounding_survive_unification() {
+    let mut runtime = host();
+    // Default config: max_prefetches 2 + lookahead 1 → window 3.
+    let window = 3;
+    let mut admitted = Vec::new();
+    for _ in 0..window {
+        admitted.push(
+            runtime
+                .submit_task(TaskSpec::new(TaskKind::Prefetch))
+                .expect("inside the prefetch window"),
+        );
+    }
+    assert_eq!(
+        runtime.submit_task(TaskSpec::new(TaskKind::Prefetch)),
+        Err(ScheduledRuntimeError::Scheduler(
+            SchedulerError::PrefetchWindowFull { limit: window }
+        ))
+    );
+    // Releasing capacity requires completion through the prefetch runner.
+    let prefetch_log = QueueLog::default();
+    let mut prefetch_runner = QueueRunner::new(TaskKind::Prefetch, prefetch_log);
+    for id in &admitted {
+        assert_eq!(
+            runtime.run_queue_one(&mut prefetch_runner).unwrap(),
+            ExecutionOutcome::Completed(*id)
+        );
+    }
+    runtime
+        .submit_task(TaskSpec::new(TaskKind::Prefetch))
+        .expect("capacity is released after completions");
+
+    // Graph bounding: drive a session, reclaim it, and every step id is gone
+    // from the shared graph (terminal records forgotten).
+    let mut adapter = Stepper::default();
+    let (key, _session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    let request = runtime
+        .submit_request(
+            RequestInput::new([3_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [],
+        )
+        .unwrap();
+    // The host still owns the request payload until it is consumed.
+    assert_eq!(runtime.pending_request_count(), 1);
+    drive_session(&mut runtime, key, &mut adapter);
+    let report = runtime.reclaim_diffusion_sessions();
+    assert_eq!(report.reclaimed.len(), 1);
+    for task in &tasks {
+        assert!(
+            matches!(
+                runtime.task(task.as_raw()),
+                Err(SchedulerError::UnknownTask(id)) if id == task.as_raw()
+            ),
+            "reclaimed step {:?} must be forgotten from the shared graph",
+            task.as_raw()
+        );
+    }
+    // The un-reclaimed request task survives untouched in the same graph.
+    assert_eq!(runtime.task(request).unwrap().state, TaskState::Ready);
+    runtime.run_one().unwrap().expect("request still runs");
+    assert_eq!(runtime.pending_request_count(), 0);
+}
