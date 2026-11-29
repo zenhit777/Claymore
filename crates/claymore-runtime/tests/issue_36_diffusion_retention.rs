@@ -633,7 +633,7 @@ fn g_partially_failed_cleanup_retries_then_retires_exactly_once() {
 }
 
 /// H — prolonged mixed serving load (issue #57 complementary mission, #36
-/// stress extension): 200 consecutive sessions cycling through the four host
+/// stress extension): 512 consecutive sessions cycling through the four host
 /// shapes (clean completion, cancellation with executor flush, cancellation
 /// deferred until an owner-driven flush, completion with one failed cleanup
 /// then retry), each retired through `retire_diffusion_session`. At every
@@ -644,7 +644,9 @@ fn g_partially_failed_cleanup_retries_then_retires_exactly_once() {
 /// concurrent-sessions, never accumulated-sessions.
 #[test]
 fn h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero() {
-    const SESSIONS: usize = 200;
+    // The review demands hundreds of sessions; 512 keeps the four patterns
+    // exactly balanced (128 each) at well under a second of CPU.
+    const SESSIONS: usize = 512;
     let mut runtime = host();
     let mut completed = 0;
     let mut cancelled = 0;

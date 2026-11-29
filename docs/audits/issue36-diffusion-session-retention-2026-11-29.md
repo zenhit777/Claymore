@@ -144,7 +144,7 @@ d'environnement) ; `cargo fmt --all -- --check` exit 0 ; `cargo clippy --workspa
 
 | Critère | Statut |
 | --- | --- |
-| 1. appelant de production : récupère/consomme le résultat puis réclame | **couvert** — `ScheduledRuntime::retire_diffusion_session` (code de production), testé A/C/D/E/F/G |
+| 1. appelant de production : récupère/consomme le résultat puis réclame | **partiellement couvert** — la frontière publique est livrée et testée (A/C/D/E/F/G), mais **aucun appelant de production n'existe dans le dépôt** (audit §J) ; le critère ne peut être clos que par l'architecte (§J.4) |
 | 2. ordre du cycle de vie documenté (cancel sans exécuteur diffère notification → réclamation) | **couvert** — docs `cancel_diffusion`/`retire_diffusion_session`, test F |
 | 3. test d'intégration `ScheduledRuntime` multi-sessions avec compteurs bornés | **couvert** — test E (20 sessions, pics 1/4, indépendants du nombre traité) |
 | 4. échec de cleanup garde la notification pending et bloque la réclamation jusqu'à retry du propriétaire | **couvert** — tests D/G (et les tests P4/P1c existants inchangés) |
@@ -187,3 +187,77 @@ de métadonnées) ; paires de sessions entrelacées : la borne vaut sessions **v
 `UnknownSession` typé. La charge n'a révélé aucune fuite : les invariants #36 tiennent sous
 charge, le test est une épingle de non-régression (vert direct, aucun correctif requis — pas de
 défaut à démontrer en rouge ici, le rouge initial de la frontière reste `3022a91`).
+
+## J. Ré-audit systématique de l'appelant de production (réponse à la revue Tech-Lead, 2026-11-30)
+
+La revue (à `a4e268f`) statue que `retire_diffusion_session` n'a **aucun appelant de production**
+et maintient le critère 1 non satisfait. §I affirmait déjà cette absence ; ce ré-audit la
+re-vérifie systématiquement, commande par commande, pour que la conclusion soit reproductible
+sans rejouer la revue. Périmètre : HEAD `a4e268f5a90e8de1d6ef684f36363cb15a1d1844`, dépôt complet,
+lecture seule, aucune allocation VRAM.
+
+### J.1 Inventaire exhaustif des exécutables
+
+`find crates -path '*/src/bin/*.rs'` renvoie trois fichiers, aucun n'est un hôte de sessions :
+
+| Exécutable | Rôle | Frontière runtime touchée |
+| --- | --- | --- |
+| `crates/claymore-cli/src/main.rs` (112 lignes) | commandes `profile`, `device`, `help` | `claymore_runtime::HardwareProfile` uniquement (import ligne 1) |
+| `crates/claymore-model-clover/src/bin/inspect_checkpoint.rs` | inventaire d'un checkpoint Clover | aucun |
+| `crates/claymore-model-gemma/src/bin/verify_checkpoint.rs` | inventaire d'un checkpoint Gemma | aucun |
+
+Aucune section `[[bin]]` dans les `Cargo.toml` (les trois exécutables relèvent de la découverte
+`src/bin/`) ; le workspace ne contient que onze crates bibliothèque/binaire listées dans
+`Cargo.toml`, aucun crate d'applicatif.
+
+### J.2 Frontière publique et appelants
+
+- Constructeurs `ScheduledRuntime` (`scheduled.rs:90`, `:108`) — `grep -rn
+  "ScheduledRuntime::new\|ScheduledRuntime::from_profile" --include='*.rs' crates` :
+  `scheduled.rs:487` et `:500` (sous `#[cfg(test)]` ligne **445**),
+  `tests/issue_36_diffusion_retention.rs:63`, `tests/m11_4_review_regressions.rs:281`.
+  → **zéro appelant hors tests**.
+- `retire_diffusion_session` (déf. `scheduled.rs:281`) — `grep -rn
+  "retire_diffusion_session" --include='*.rs' crates` : la définition, quatre références de
+  documentation (`scheduled.rs:51,219,237,253`) et dix appels, tous dans
+  `tests/issue_36_diffusion_retention.rs`. → **zéro appelant hors tests**.
+- Chaîne complète du cycle de vie : `register_diffusion_executor`
+  (`scheduled.rs:164`), `submit_diffusion` (`:185`), `run_diffusion_one` (`:203`),
+  `run_diffusion_until` (`:224`), `diffusion_session` (`:239`),
+  `cancel_diffusion_with_executor` (`:263`), `retire_diffusion_session` (`:281`),
+  `retained_diffusion_sessions` (`:121`) sont exposés dans `claymore-runtime/src/lib.rs:602-621`
+  mais ne sont composés par **aucune boucle d'hôte** dans le dépôt.
+- Aucun binaire de serving : pas de dépendance asynchrone/réseau dans tout le workspace
+  (`grep -rn "tokio\|axum\|TcpListener\|warp\|hyper" --include='Cargo.toml' .` → aucune
+  occurrence). Le moteur de boucle qui consommerait cette frontière n'existe pas encore.
+
+### J.3 Charge prolongée portée à l'échelle demandee
+
+`h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero` porte la charge de
+200 a **512 sessions** (128 par forme hote) pour couvrir littéralement « des centaines de
+sessions » : a chaque etape rétention == 1 session / `PLAN_STEPS` tâches, les résultats différés
+restent lisibles puis sont réclamés après reprise, compteurs retombent à zéro avec
+`reclaim_diffusion_sessions()` vide. Vert en 0,02 s (`cargo test --locked -p claymore-runtime
+--test issue_36_diffusion_retention` : 10 tests, 0 échec).
+
+### J.4 Ce que l'architecte doit trancher (proposition, pas une réécriture du critère)
+
+Le dépôt ne permet pas de faire apparaître un appelant de production sans inventer un composant
+d'applicatif hors périmètre. Deux issues sont compatibles avec l'intention du critère 1 :
+
+- **Option A — borne prête pour l'hôte** : reformuler le critère 1 en « frontière publique
+  prête pour l'hôte, vérifiée par tests d'intégration, appelant livré avec l'hôte de génération
+  de la phase M11.5 ». Le dépôt satisfait alors cette formulation ; #36 peut être fusionné
+  séparément, la charge de l'appelant étant transférée à la phase qui introduit la boucle d'hôte.
+- **Option B — critère inchangé** : #36 reste ouvert jusqu'à l'implémentation de l'hôte de
+  génération ; `retire_diffusion_session` et ses tests deviennent une dépendance de ce travail.
+
+Point d'intégration le plus court, quel que soit le choix (à budgéter par l'architecte, non
+implémenté ici) : le binaire `claymore-cli`, dont `profile` (`main.rs:51-113`) produit
+exactement le `HardwareProfile` consommé par `ScheduledRuntime::from_profile`
+(`scheduled.rs:108`). Il lui manque : une implémentation de `GenerationStrategy` pour un modèle
+Clover, la dépendance à `claymore-model-clover`, un adaptateur
+`claymore_scheduler::Scheduler` → `Executor` (`claymore-scheduler/src/lib.rs:177`), et la boucle
+de session soumettre → exécuter → consommer le résultat → `retire_diffusion_session`
+(± `run_diffusion_one` en reprise si `reclaimed == false`). Aucune de ces pièces n'existe
+aujourd'hui ; les composer relève d'une décision d'architecte, pas d'une correction de cette PR.
