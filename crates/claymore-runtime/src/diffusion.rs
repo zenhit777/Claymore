@@ -539,6 +539,16 @@ impl DiffusionOrchestrator {
         }
     }
 
+    /// The scheduler instance this orchestrator drives (#37 identity
+    /// contract). Inside a [`crate::ScheduledRuntime`] this is the very same
+    /// `Scheduler` the request plane and the transfer/prefetch queues use —
+    /// [`crate::ScheduledRuntime::diffusion_shares_graph`] checks the
+    /// pointer identity. A standalone `DiffusionOrchestrator::new` owns a
+    /// private graph instead.
+    pub fn shared_scheduler(&self) -> &Rc<RefCell<Scheduler>> {
+        &self.scheduler
+    }
+
     /// Issue the key bound to this adapter *instance*. The key admits exactly
     /// one session and is retired when that session is reclaimed. Reissuing a
     /// key for the same instance afterwards depends on the instance's lifecycle

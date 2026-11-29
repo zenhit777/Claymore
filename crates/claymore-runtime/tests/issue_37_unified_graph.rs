@@ -604,3 +604,146 @@ fn g_prefetch_window_and_graph_bounding_survive_unification() {
     runtime.run_one().unwrap().expect("request still runs");
     assert_eq!(runtime.pending_request_count(), 0);
 }
+
+/// A (instance identity, complementary mission) — the unified graph is one
+/// `Scheduler` *instance*, not two behaviourally-similar graphs: the host
+/// checks pointer identity directly, and the identity survives session
+/// churn, execution, cancellation and reclamation.
+#[test]
+fn a_scheduler_instance_is_shared_by_identity_and_survives_churn() {
+    let mut runtime = host();
+    assert!(
+        runtime.diffusion_shares_graph(),
+        "new() must share one graph"
+    );
+
+    let mut adapter = Stepper::default();
+    let (key, session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    assert!(runtime.diffusion_shares_graph(), "after session admission");
+
+    // External work depends on a live step, then the session is cancelled
+    // while live: the cascade must reach the dependent transfer through the
+    // shared instance.
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::StepCompleted { .. }
+    ));
+    assert!(runtime.diffusion_shares_graph(), "after execution");
+    // Depends on the last step, which is still pending: the first step is
+    // already Completed and cannot be the cascade target.
+    let victim = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(tasks[3].as_raw()))
+        .unwrap();
+
+    runtime.cancel_diffusion(session).unwrap();
+    // Owner-driven flush of the pending terminal notification (the branch's
+    // API surface; #36 adds `cancel_diffusion_with_executor` on top).
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::Idle
+    ));
+    assert!(
+        runtime.diffusion_shares_graph(),
+        "after cancellation cascade"
+    );
+
+    runtime.reclaim_diffusion_sessions();
+    assert!(runtime.diffusion_shares_graph(), "after reclamation");
+    assert_eq!(
+        runtime.task(victim).unwrap().state,
+        TaskState::Cancelled,
+        "the transfer depended on the cancelled step in the same instance"
+    );
+}
+
+/// H (no indefinite blocking / no deadlock, complementary mission) — a task
+/// blocked on a transfer nobody ever runs stays blocked without trapping
+/// either plane: unrelated queued work keeps executing, the request plane
+/// stays responsive, and `cancel_queued` on the upstream releases the whole
+/// dependent chain. There is no hidden deadlock edge: the graph is a DAG by
+/// construction (a dependency must exist before admission), so a blocked
+/// set always has a cancellable upstream — including a diffusion step.
+#[test]
+fn h_blocked_tasks_never_trap_the_planes_and_release_on_cancel() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+    let (key, _session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+
+    // The unrun upstream is a Prefetch: the transfer runner below cannot
+    // consume it, so it stays deliberately unexecuted.
+    let blocker = runtime
+        .submit_task(TaskSpec::new(TaskKind::Prefetch))
+        .unwrap();
+    let blocked = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(blocker))
+        .unwrap();
+    let blocked_request_id = runtime
+        .submit_request(
+            RequestInput::new([9_u8]),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            [blocked],
+        )
+        .unwrap();
+    let blocked_request = blocked_request_id;
+    assert_eq!(runtime.task(blocked).unwrap().state, TaskState::Blocked);
+    assert_eq!(
+        runtime.task(blocked_request).unwrap().state,
+        TaskState::Blocked
+    );
+
+    // Unrelated work keeps flowing while the blocked set waits: no plane is
+    // trapped by an upstream that never runs.
+    let free = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer))
+        .unwrap();
+    let _ = blocker;
+    let queue_log = QueueLog::default();
+    let mut runner = QueueRunner::new(TaskKind::Transfer, queue_log);
+    assert_eq!(
+        runtime.run_queue_one(&mut runner).unwrap(),
+        ExecutionOutcome::Completed(free),
+        "the scheduler skips blocked work and runs the free task"
+    );
+    assert_eq!(
+        runtime.run_one().unwrap(),
+        None,
+        "blocked request is not run"
+    );
+    assert!(matches!(
+        runtime.run_diffusion_one(key, &mut adapter).unwrap(),
+        DiffusionRunOutcome::StepCompleted { .. }
+    ));
+
+    // Cancelling the upstream releases the dependent chain; nothing is stuck.
+    runtime.cancel_queued(blocker).unwrap();
+    assert_eq!(runtime.task(blocker).unwrap().state, TaskState::Cancelled);
+    assert_eq!(
+        runtime.task(blocked).unwrap().state,
+        TaskState::Cancelled,
+        "cancellation of the unrun upstream must reach the dependent transfer"
+    );
+    let after = runtime.run_one().unwrap();
+    assert!(
+        matches!(
+            runtime.task(blocked_request).unwrap().state,
+            TaskState::Cancelled | TaskState::Failed
+        ),
+        "the dependent request is released, not trapped: {:?}",
+        runtime.task(blocked_request).unwrap().state
+    );
+    let _ = after;
+
+    // A diffusion step is a legal dependency target for external work and a
+    // cycle through it is structurally impossible: a step's dependencies are
+    // fixed at admission (DiffusionPlan has no external-dependency surface),
+    // and admission requires the dependency to already exist. So an
+    // external → step → same-external cycle cannot be expressed at all.
+    let step_dependent = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer).depends_on(tasks[3].as_raw()))
+        .unwrap();
+    assert_eq!(
+        runtime.task(step_dependent).unwrap().state,
+        TaskState::Blocked
+    );
+}
