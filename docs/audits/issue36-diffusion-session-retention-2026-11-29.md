@@ -150,3 +150,40 @@ d'environnement) ; `cargo fmt --all -- --check` exit 0 ; `cargo clippy --workspa
 | 4. échec de cleanup garde la notification pending et bloque la réclamation jusqu'à retry du propriétaire | **couvert** — tests D/G (et les tests P4/P1c existants inchangés) |
 
 Issue #36 laissée ouverte, PR non mergée : acceptation par revue Tech-Lead/architecte.
+
+## I. Mission complémentaire — audit d'appelant de production et charge prolongée (2026-11-30)
+
+### Audit de la véritable frontière hôte dans le dépôt
+
+- `grep` des appelants hors tests : `ScheduledRuntime` n'est instancié nulle part en code de
+  production ; toutes les utilisations de `DiffusionOrchestrator` dans `claymore-model-clover`
+  sont dans `#[cfg(test)]` (`executor.rs:494` `mod tests` et au-delà) ; le CLI
+  (`claymore-cli/src/main.rs`) n'utilise que `HardwareProfile` (profile/device). **Aucun hôte
+  applicatif de sessions diffusion de longue durée n'existe dans le dépôt.**
+- Conséquence, conformément au mandat : aucun faux appelant de production n'a été inventé.
+  `ScheduledRuntime` (frontière publique du runtime) **est** le niveau d'intégration minimale
+  correct : `retire_diffusion_session` y applique la récupération-avant-purge par construction
+  (le résultat est cloné dans le snapshot de retour avant toute tentative de purge ; notification
+  terminale non délivrée → `reclaimed: false`, session conservée, reprise par
+  `run_diffusion_one`/`cancel_diffusion_with_executor`, exactement-once après retries).
+- **Proposition d'intégration minimale pour l'hôte à venir** (binaire de serving, hors périmètre
+  de cette PR) : après chaque résultat consommé par le client, appeler
+  `retire_diffusion_session(session)` ; si `reclaimed == false`, conduire l'owner
+  (`run_diffusion_one`) puis retraiter ; l'assertion de borne à poser côté hôte est
+  `retained_diffusion_sessions() <= sessions_vérifiees_en_attente`.
+
+### Test de charge prolongée (vert, pas de défaut trouvé)
+
+`tests/issue_36_diffusion_retention.rs::h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero`
+(commit `1390560`) : 200 sessions consécutives couvrant les quatre formes hôte (terminaison
+propre, annulation avec flush exécuteur, annulation différée jusqu'au flush owner, terminaison
+dont le cleanup échoue une fois puis réussit), chacune retirée via l'API hôte. À chaque étape :
+rétention == 1 session / `PLAN_STEPS` tâches ; les résultats différés restent lisibles de bout
+en bout du différé puis sont réclamés après reprise ; compteurs de sessions et de tâches
+retombent à **zéro après chaque session** avec `reclaim_diffusion_sessions()` vide (aucun résidu
+de métadonnées) ; paires de sessions entrelacées : la borne vaut sessions **vivantes**
+(2/`2·PLAN_STEPS`), jamais sessions accumulées ; métriques cohérentes (`sessions_completed=100`,
+`sessions_cancelled=100`, `cleanups_failed=50`) ; second retrait après réclamation →
+`UnknownSession` typé. La charge n'a révélé aucune fuite : les invariants #36 tiennent sous
+charge, le test est une épingle de non-régression (vert direct, aucun correctif requis — pas de
+défaut à démontrer en rouge ici, le rouge initial de la frontière reste `3022a91`).
