@@ -1298,3 +1298,9 @@ fn natural_routing_matches_upstream_to_the_routing_frontier() {
 fn pinned_upstream_routing_matches_the_full_numeric_chain() {
     replay(true);
 }
+
+#[test]
+fn diagnostic_probe_uses_the_same_stride_as_the_numeric_comparison() {
+    let flattened = [10.0, 99.0, 20.0, 99.0, 30.0, 99.0];
+    assert_eq!(sampled_prefix(&flattened, 2, 3), vec![10.0, 20.0, 30.0]);
+}
