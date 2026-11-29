@@ -678,7 +678,11 @@ fn h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero() 
         }
         // Single live session: the retention bound is the session itself.
         assert_eq!(runtime.retained_diffusion_sessions(), 1, "session {i}");
-        assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS, "session {i}");
+        assert_eq!(
+            runtime.retained_diffusion_tasks(),
+            PLAN_STEPS,
+            "session {i}"
+        );
         let retired = runtime
             .retire_diffusion_session(session)
             .unwrap()
@@ -726,7 +730,10 @@ fn h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero() 
         (completed + SESSIONS / 4) as u64,
         "patterns 0 and 3 complete"
     );
-    assert_eq!(runtime.diffusion_metrics().sessions_cancelled, cancelled as u64);
+    assert_eq!(
+        runtime.diffusion_metrics().sessions_cancelled,
+        cancelled as u64
+    );
     assert_eq!(
         runtime.diffusion_metrics().cleanups_failed,
         (deferred / 2) as u64
@@ -739,10 +746,20 @@ fn h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero() 
     let key_first = runtime.register_diffusion_executor(&first).unwrap();
     let key_second = runtime.register_diffusion_executor(&second).unwrap();
     let session_first = runtime
-        .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key_first)
+        .submit_diffusion(
+            plan(),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            key_first,
+        )
         .unwrap();
     let session_second = runtime
-        .submit_diffusion(plan(), CancellationToken::new(), TaskPriority::Normal, key_second)
+        .submit_diffusion(
+            plan(),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+            key_second,
+        )
         .unwrap();
     for _ in 0..PLAN_STEPS / 2 {
         runtime.run_diffusion_one(key_first, &mut first).unwrap();
