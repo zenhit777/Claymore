@@ -336,6 +336,11 @@ impl Report {
     }
 }
 
+/// Return the values sampled by the differential comparator, preserving its stride.
+fn sampled_prefix(values: &[f32], stride: usize, count: usize) -> Vec<f32> {
+    values.iter().step_by(stride).take(count).copied().collect()
+}
+
 /// Compare one strided reference sample against a freshly computed slice.
 #[allow(clippy::too_many_arguments)]
 fn compare_sample(
@@ -715,7 +720,7 @@ fn compare_pass_layers(
                                 .take(6)
                                 .map(|value| *value as f32)
                                 .collect::<Vec<f32>>(),
-                            actual.iter().take(6).copied().collect::<Vec<f32>>(),
+                            sampled_prefix(actual, stride, 6),
                         );
                     }
                 }
