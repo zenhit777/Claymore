@@ -186,7 +186,10 @@ def f32_bits(value: float) -> int:
 def rust_const(name: str, tensor) -> str:
     values = tensor.detach().to(torch.float32).cpu().contiguous().reshape(-1).tolist()
     entries = [f"f32::from_bits(0x{f32_bits(value):08x})" for value in values]
-    return f"pub const {name}: &[f32] = &[\n    " + ",\n    ".join(entries) + ",\n];"
+    # #[rustfmt::skip] keeps the committed file byte-identical to this
+    # generator's output (rustfmt would otherwise fold short constants and
+    # break the manifest fixture_source_sha256 pin).
+    return f"#[rustfmt::skip]\npub const {name}: &[f32] = &[\n    " + ",\n    ".join(entries) + ",\n];"
 
 
 def main() -> int:

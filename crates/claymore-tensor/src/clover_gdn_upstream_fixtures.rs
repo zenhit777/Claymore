@@ -2,6 +2,7 @@
 pub const SOURCE_REVISION: &str = "4b0402b65e523d0183a14c431955438714cb16ff";
 pub const SOURCE_SHA256: &str = "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c";
 pub const TORCH_VERSION: &str = "2.12.0+cu130";
+#[rustfmt::skip]
 pub const REC_OUTPUT: &[f32] = &[
     f32::from_bits(0xbcf40000),
     f32::from_bits(0xbe850000),
@@ -16,6 +17,7 @@ pub const REC_OUTPUT: &[f32] = &[
     f32::from_bits(0xbcba0000),
     f32::from_bits(0x3ce50000),
 ];
+#[rustfmt::skip]
 pub const REC_STATE_OUT: &[f32] = &[
     f32::from_bits(0xbe1f462c),
     f32::from_bits(0xbca3b928),
@@ -26,6 +28,7 @@ pub const REC_STATE_OUT: &[f32] = &[
     f32::from_bits(0xbf141519),
     f32::from_bits(0xbe5bbc2c),
 ];
+#[rustfmt::skip]
 pub const PREVIEW_OUTPUT: &[f32] = &[
     f32::from_bits(0x3d240000),
     f32::from_bits(0x3d7b0000),
@@ -40,6 +43,7 @@ pub const PREVIEW_OUTPUT: &[f32] = &[
     f32::from_bits(0xbeff0000),
     f32::from_bits(0x3e9a0000),
 ];
+#[rustfmt::skip]
 pub const CAUSAL_OUTPUT: &[f32] = &[
     f32::from_bits(0x3dee0000),
     f32::from_bits(0x3e340000),
@@ -50,6 +54,7 @@ pub const CAUSAL_OUTPUT: &[f32] = &[
     f32::from_bits(0x3d8d0000),
     f32::from_bits(0xbe1e0000),
 ];
+#[rustfmt::skip]
 pub const CAUSAL_STATE_OUT: &[f32] = &[
     f32::from_bits(0x3e4d0000),
     f32::from_bits(0x3f330000),
@@ -58,6 +63,7 @@ pub const CAUSAL_STATE_OUT: &[f32] = &[
     f32::from_bits(0x3dcd0000),
     f32::from_bits(0x3f1a0000),
 ];
+#[rustfmt::skip]
 pub const BLOCK_OUTPUT: &[f32] = &[
     f32::from_bits(0x3e3b0000),
     f32::from_bits(0x3e2e0000),
@@ -66,6 +72,7 @@ pub const BLOCK_OUTPUT: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x80000000),
 ];
+#[rustfmt::skip]
 pub const GATE_DECAY: &[f32] = &[
     f32::from_bits(0xbfcf051a),
     f32::from_bits(0xbf3f5083),
@@ -74,6 +81,7 @@ pub const GATE_DECAY: &[f32] = &[
     f32::from_bits(0xbf9bfc25),
     f32::from_bits(0xbfa9f277),
 ];
+#[rustfmt::skip]
 pub const GATE_BETA: &[f32] = &[
     f32::from_bits(0x3f130000),
     f32::from_bits(0x3e9f0000),
@@ -82,6 +90,7 @@ pub const GATE_BETA: &[f32] = &[
     f32::from_bits(0x3ef30000),
     f32::from_bits(0x3f360000),
 ];
+#[rustfmt::skip]
 pub const NORM_ZERO_OUT: &[f32] = &[
     f32::from_bits(0x3e630000),
     f32::from_bits(0xbfc60000),
@@ -92,6 +101,7 @@ pub const NORM_ZERO_OUT: &[f32] = &[
     f32::from_bits(0x3e310000),
     f32::from_bits(0xbfe00000),
 ];
+#[rustfmt::skip]
 pub const NORM_GATE_OUT: &[f32] = &[
     f32::from_bits(0xbc5a0000),
     f32::from_bits(0xbe7e0000),
@@ -102,6 +112,7 @@ pub const NORM_GATE_OUT: &[f32] = &[
     f32::from_bits(0x3c5f0000),
     f32::from_bits(0xbe3a0000),
 ];
+#[rustfmt::skip]
 pub const ROPE_OUTPUT: &[f32] = &[
     f32::from_bits(0xbeb60000),
     f32::from_bits(0xbf350000),
@@ -136,6 +147,7 @@ pub const ROPE_OUTPUT: &[f32] = &[
     f32::from_bits(0x3e9a0000),
     f32::from_bits(0xbf1a0000),
 ];
+#[rustfmt::skip]
 pub const ROPE_BIG_COS: &[f32] = &[
     f32::from_bits(0x3f800000),
     f32::from_bits(0x3f800000),
@@ -234,6 +246,7 @@ pub const ROPE_BIG_COS: &[f32] = &[
     f32::from_bits(0x3f800000),
     f32::from_bits(0x3f800000),
 ];
+#[rustfmt::skip]
 pub const ROPE_BIG_SIN: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x00000000),
@@ -332,6 +345,7 @@ pub const ROPE_BIG_SIN: &[f32] = &[
     f32::from_bits(0x35130000),
     f32::from_bits(0x34b20000),
 ];
+#[rustfmt::skip]
 pub const ROPE_BIG_OUTPUT: &[f32] = &[
     f32::from_bits(0xbf300000),
     f32::from_bits(0xbf200000),
@@ -1102,6 +1116,7 @@ pub const ROPE_BIG_OUTPUT: &[f32] = &[
     f32::from_bits(0xbe800000),
     f32::from_bits(0xbe400000),
 ];
+#[rustfmt::skip]
 pub const ATTN_OUTPUT: &[f32] = &[
     f32::from_bits(0xbede0000),
     f32::from_bits(0xbec50000),
@@ -1232,6 +1247,7 @@ pub const ATTN_OUTPUT: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x00000000),
 ];
+#[rustfmt::skip]
 pub const ATTN_GATED_OUTPUT: &[f32] = &[
     f32::from_bits(0xbe1b0000),
     f32::from_bits(0xbe150000),
@@ -1362,6 +1378,7 @@ pub const ATTN_GATED_OUTPUT: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x00000000),
 ];
+#[rustfmt::skip]
 pub const MASK_COMMIT_ALLOW: &[f32] = &[
     f32::from_bits(0x3f800000),
     f32::from_bits(0x00000000),
@@ -1392,6 +1409,7 @@ pub const MASK_COMMIT_ALLOW: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x3f800000),
 ];
+#[rustfmt::skip]
 pub const SOFTPLUS_DOMAIN: &[f32] = &[
     f32::from_bits(0xc2a00000),
     f32::from_bits(0xc29fe666),
@@ -4607,6 +4625,7 @@ pub const SOFTPLUS_DOMAIN: &[f32] = &[
     f32::from_bits(0xb22bcc77),
     f32::from_bits(0x00000000),
 ];
+#[rustfmt::skip]
 pub const SOFTPLUS_TORCH: &[f32] = &[
     f32::from_bits(0x05bfecba),
     f32::from_bits(0x05c9c3fa),
@@ -7822,6 +7841,7 @@ pub const SOFTPLUS_TORCH: &[f32] = &[
     f32::from_bits(0x3f317218),
     f32::from_bits(0x3f317218),
 ];
+#[rustfmt::skip]
 pub const MOE_LOGITS: &[f32] = &[
     f32::from_bits(0x3e4ccccd),
     f32::from_bits(0xbecccccd),
@@ -7856,6 +7876,7 @@ pub const MOE_LOGITS: &[f32] = &[
     f32::from_bits(0xbdcccccd),
     f32::from_bits(0xbdcccccd),
 ];
+#[rustfmt::skip]
 pub const MOE_PROBS: &[f32] = &[
     f32::from_bits(0x3d8ecd05),
     f32::from_bits(0x3d1cbdd4),
@@ -7890,6 +7911,7 @@ pub const MOE_PROBS: &[f32] = &[
     f32::from_bits(0x3bbf99eb),
     f32::from_bits(0x3bbf99eb),
 ];
+#[rustfmt::skip]
 pub const MOE_IDS: &[f32] = &[
     f32::from_bits(0x40c00000),
     f32::from_bits(0x40000000),
@@ -7900,6 +7922,7 @@ pub const MOE_IDS: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x3f800000),
 ];
+#[rustfmt::skip]
 pub const MOE_WEIGHTS: &[f32] = &[
     f32::from_bits(0x3f3b26a8),
     f32::from_bits(0x3e89b2b2),
@@ -7910,6 +7933,7 @@ pub const MOE_WEIGHTS: &[f32] = &[
     f32::from_bits(0x3f7e72dd),
     f32::from_bits(0x3bc6914e),
 ];
+#[rustfmt::skip]
 pub const MOE_OUTPUT: &[f32] = &[
     f32::from_bits(0x3c9c0000),
     f32::from_bits(0xbd0d0000),
@@ -7920,6 +7944,7 @@ pub const MOE_OUTPUT: &[f32] = &[
     f32::from_bits(0x3e1e0000),
     f32::from_bits(0xbde30000),
 ];
+#[rustfmt::skip]
 pub const MOE_OUTPUT_ALT: &[f32] = &[
     f32::from_bits(0x3c9c0000),
     f32::from_bits(0xbd0d0000),
@@ -7930,6 +7955,7 @@ pub const MOE_OUTPUT_ALT: &[f32] = &[
     f32::from_bits(0x3e1e0000),
     f32::from_bits(0xbde30000),
 ];
+#[rustfmt::skip]
 pub const MOE_INPUT: &[f32] = &[
     f32::from_bits(0x3ebf0000),
     f32::from_bits(0x3ea20000),
@@ -7940,6 +7966,7 @@ pub const MOE_INPUT: &[f32] = &[
     f32::from_bits(0xbe830000),
     f32::from_bits(0x3eb30000),
 ];
+#[rustfmt::skip]
 pub const MOE_GATE_UP: &[f32] = &[
     f32::from_bits(0xbeaf0000),
     f32::from_bits(0xbc7a0000),
@@ -8014,6 +8041,7 @@ pub const MOE_GATE_UP: &[f32] = &[
     f32::from_bits(0x3e210000),
     f32::from_bits(0x3ea50000),
 ];
+#[rustfmt::skip]
 pub const MOE_DOWN: &[f32] = &[
     f32::from_bits(0xbe7b0000),
     f32::from_bits(0x3e220000),
@@ -8052,18 +8080,21 @@ pub const MOE_DOWN: &[f32] = &[
     f32::from_bits(0x3ea50000),
     f32::from_bits(0x3e970000),
 ];
+#[rustfmt::skip]
 pub const MOE_ROUTE_IDS: &[f32] = &[
     f32::from_bits(0x00000000),
     f32::from_bits(0x3f800000),
     f32::from_bits(0x40000000),
     f32::from_bits(0x3f800000),
 ];
+#[rustfmt::skip]
 pub const MOE_ROUTE_WEIGHTS: &[f32] = &[
     f32::from_bits(0x3f400000),
     f32::from_bits(0x3e800000),
     f32::from_bits(0x3f000000),
     f32::from_bits(0x00000000),
 ];
+#[rustfmt::skip]
 pub const MOE_SHARED_GATE_W: &[f32] = &[
     f32::from_bits(0xbfa10000),
     f32::from_bits(0xbee60000),
@@ -8078,6 +8109,7 @@ pub const MOE_SHARED_GATE_W: &[f32] = &[
     f32::from_bits(0x3ee60000),
     f32::from_bits(0xbe150000),
 ];
+#[rustfmt::skip]
 pub const MOE_SHARED_UP_W: &[f32] = &[
     f32::from_bits(0x3ed40000),
     f32::from_bits(0xbe0f0000),
@@ -8092,6 +8124,7 @@ pub const MOE_SHARED_UP_W: &[f32] = &[
     f32::from_bits(0xbe6f0000),
     f32::from_bits(0x3d3b0000),
 ];
+#[rustfmt::skip]
 pub const MOE_SHARED_DOWN_W: &[f32] = &[
     f32::from_bits(0x3ede0000),
     f32::from_bits(0x3e010000),
@@ -8106,10 +8139,15 @@ pub const MOE_SHARED_DOWN_W: &[f32] = &[
     f32::from_bits(0x3e9f0000),
     f32::from_bits(0xbe960000),
 ];
+#[rustfmt::skip]
 pub const MOE_SHARED_LOGIT_W: &[f32] = &[
     f32::from_bits(0xbe950000),
     f32::from_bits(0x3f470000),
     f32::from_bits(0x3f730000),
     f32::from_bits(0x3f8d0000),
 ];
-pub const MOE_SHARED_SIGMOID: &[f32] = &[f32::from_bits(0x3e3e0000), f32::from_bits(0x3f3f0000)];
+#[rustfmt::skip]
+pub const MOE_SHARED_SIGMOID: &[f32] = &[
+    f32::from_bits(0x3e3e0000),
+    f32::from_bits(0x3f3f0000),
+];
