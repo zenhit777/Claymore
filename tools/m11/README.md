@@ -215,13 +215,7 @@ the next power of two **only while that stays strictly below 1.0**; above that, 
 measured envelope is the bound, without margin (architect decision on #57,
 2026-11-30, which abrogated the earlier unconditional rule: on proportions capped
 by 1, rounding up collapses every envelope above 0.5 onto a vacuous `1.0`). A bound
-can therefore never fall below what was measured, and **both the write and the
-`--check` paths enforce it** (non-zero exit, code 6): a bound strictly below the
-envelope it derives from is a derivation error — the control would violate its own
-bound — and a display rounding can never lower one, because `0.695482` prints
-identically to `0.6954822954822955` at six decimals yet is strictly smaller as a
-double (architect erratum on #57, 2026-11-30: the machine value in the committed
-report is normative, comparisons run on the doubles with `<=`). It records the pinned bounds
+can therefore never fall below what was measured. It records the pinned bounds
 unchanged in `pinned_unchanged`, seals provenance (report digest, variant set,
 prompt digests), and stamps each metric with the architect's written status
 (`approved_architect_2026-11-30` / `proposed_unapproved`) — transcribing the
@@ -236,3 +230,74 @@ a bound — from a sample that never measured a deviation (a two-prompt smoke ru
 the case that surfaced this). `--check` re-verifies an existing bounds file against
 a report, so the pair cannot drift apart, and also exits non-zero when the file only
 escalates.
+
+### `gen_g71_attention_stage_reference.py` — G7.1, the upstream attention stage executed
+
+Produces `docs/audits/fixtures/issue57-g71-attention-stage-reference-2026-11-30.json`,
+the reference for the additive `AttentionDType::SdpaBf16` arm. It is **not** a
+transcription of the upstream equations (that is `gen_cpu_reference.py`): it imports
+`CloverAttention` from the pinned release, loads it with the **real** `L03`/`L39`
+projection weights read straight out of the shards, runs it on deterministic inputs at
+the real geometry (16 query heads, 2 KV heads, `head_dim` 256, GQA 8, prefill `t=4` and
+decode `t=1` over a 4-token prefix), and captures with hooks what upstream hands to
+`o_proj` — which is exactly what `attention_stage` returns as `gated`.
+
+Only the attention module is built, so the 65 GiB checkpoint is never loaded; digests of
+the pinned modeling and sampling sources are verified before any execution, and
+`CUDA_VISIBLE_DEVICES` is cleared *before* `torch` is imported (the host has a GPU and
+torch reports it — a CPU reference must not be able to reach it by accident). The
+fixture records `cuda_used: torch.cuda.is_initialized()` and the generator exits non-zero
+if a CUDA context was ever created. Tensors are stored in full as little-endian BF16 bit
+patterns in hex — no stride sampling — because the ruled criterion is `relL2` over the
+whole stage output. Layouts are recorded in `tensor_layouts`: the upstream cache is
+`[b, kv_heads, prefix, head_dim]` while the Rust stage consumes
+`[prefix][kv_heads][head_dim]`, and getting that wrong is silent and only shows on the
+prefill-with-prefix shape.
+
+```console
+python3 tools/m11/gen_g71_attention_stage_reference.py \
+  --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  --out docs/audits/fixtures/issue57-g71-attention-stage-reference-2026-11-30.json
+```
+
+Byte-reproducible: the same seed and digests yield identical bytes (sha256 of the
+committed file is recorded in the issue #57 thread).
+
+### `g7_union_envelope.py` — G7.2/G7.4, the state envelope as a *union*
+
+Condition G7.2 requires the state envelope to be the **union, per layer and per
+metric**, of two measurements: the G3 noise-floor campaign (its `per_layer_state`
+records, worst over every prompt and variant) and the pinned upstream release
+executed on its **FP32 attention branch** (whose per-layer deviations are carried
+by the G4 dtype attribution as `dtype_only`). Condition G7.4 then derives the
+candidate state bounds from that union with the §1 rounding rule, which
+`g5_bounds.relative_bound` owns — imported, never re-implemented, so the rule has
+exactly one source.
+
+A layer/metric present in only one source keeps that source's value: the union
+never drops a measurement (a max over the intersection of layers would silently
+understate the campaign). The raw upstream FP32 fixture is not committed, but its
+digest, its `cuda_used: false` and its backend pinning (`sdpa` pinned → `f32`
+effective) are read from the committed G4 record, and the tool refuses to run when
+the G3 digest inside that record no longer matches the report actually used — two
+campaigns cannot be merged by accident.
+
+**A metric whose union envelope reaches 1.0 is escalated, not bounded**, and the
+tool exits non-zero (code 6) — the same contract as `g5_bounds.py`. The §1 decision
+replaced the rounding that manufactured vacuous `1.0` bounds; it did not authorise
+bounding past 1.0, where a deviation is as large as the reference norm.
+
+Measured on the committed artefacts (sha256 of the emitted fixture
+`95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98`): `gdn_conv_state`
+0.5839 at L28 and `kv_key` 0.7240 at L35 get envelope-as-bound candidates;
+`gdn_ssm_state` 2.6707 at L33 and `kv_value` 1.3710 at L35 are **escalated** — both
+driven by the upstream FP32 branch, i.e. by the reference itself moving when only the
+attention branch changes. All four stay unapproved: the architect decides (G7.5).
+
+```console
+python3 tools/m11/g7_union_envelope.py \
+  --g3-report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
+  --g4-attribution docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json \
+  --out docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json
+python3 tools/m11/test_g7_union_envelope.py   # 15 cases
+```
