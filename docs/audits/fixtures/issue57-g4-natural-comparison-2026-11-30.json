@@ -28,9 +28,9 @@
           "layer": 0,
           "natural_rel_l2": 2.096744e-39,
           "pass": "prefill",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
           "stage": "gdn_conv_state",
-          "verdict": "outside_envelope"
+          "verdict": "not_comparable"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -748,9 +748,9 @@
           "layer": 0,
           "natural_rel_l2": 2.48644e-39,
           "pass": "continuation",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
           "stage": "gdn_conv_state",
-          "verdict": "outside_envelope"
+          "verdict": "not_comparable"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -1730,9 +1730,9 @@
           "layer": 0,
           "natural_rel_l2": 2.096744e-39,
           "pass": "prefill",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
           "stage": "gdn_conv_state",
-          "verdict": "outside_envelope"
+          "verdict": "not_comparable"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -2450,9 +2450,9 @@
           "layer": 0,
           "natural_rel_l2": 2.48644e-39,
           "pass": "continuation",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
           "stage": "gdn_conv_state",
-          "verdict": "outside_envelope"
+          "verdict": "not_comparable"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,

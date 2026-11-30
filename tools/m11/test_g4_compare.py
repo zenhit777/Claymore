@@ -164,6 +164,55 @@ class G4CompareTests(unittest.TestCase):
         ][0]["cases"]
         self.assertTrue(all(case["verdict"] == "outside_envelope" for case in cases))
 
+    def _state_case(self, natural_value: float, control_value: float | None):
+        """One per-layer state case, built through the real log-parsing path."""
+        line = (
+            f"diff,natural.prefill.gdn_conv_state#L03,48,1.000000e-1,1.000000e-2,"
+            f"{natural_value:.6e},0,0,0\n"
+        )
+        tail = "".join(
+            f"{entry}\n"
+            for entry in NATURAL_LOG.splitlines()
+            if entry and not entry.startswith("diff,natural")
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "natural.log"
+            log.write_text(line + tail, encoding="utf-8")
+            natural = G4.parse_natural_log(log)
+        control = G4.collect_control(report(0, 0.25, 4.0, {"conv": 0.0}))
+        control["state_max_rel_l2"] = (
+            {"conv_rel_l2": {3: control_value}} if control_value is not None else {}
+        )
+        comparison = G4.compare(control, natural)
+        cases = [
+            finding
+            for finding in comparison["findings"]
+            if finding["metric"] == "per_layer_state_rel_l2"
+        ][0]["cases"]
+        case = next(case for case in cases if case["layer"] == 3)
+        return case, comparison
+
+    def test_bit_identical_pair_at_underflow_is_not_a_structural_breach(self) -> None:
+        # A relL2 of ~2e-39 sits below the smallest positive normal F32 value: the
+        # two state vectors are identical up to denormal noise in a handful of the
+        # sampled elements. Reporting that as a structural divergence presents
+        # numerical noise as a defect, which the #57 contract forbids.
+        case, comparison = self._state_case(2.096744e-39, 0.0)
+        self.assertEqual(case["verdict"], "not_comparable")
+        self.assertFalse(comparison["outside_envelope"])
+
+    def test_zero_control_with_a_real_gap_still_is_a_breach(self) -> None:
+        # The underflow carve-out must not soften a genuine divergence: the control
+        # was bit-identical while the natural run differs by half a norm.
+        case, comparison = self._state_case(0.5, 0.0)
+        self.assertEqual(case["verdict"], "outside_envelope")
+        self.assertTrue(comparison["outside_envelope"])
+
+    def test_zero_versus_zero_is_not_comparable(self) -> None:
+        case, comparison = self._state_case(0.0, 0.0)
+        self.assertEqual(case["verdict"], "not_comparable")
+        self.assertFalse(comparison["outside_envelope"])
+
 
 if __name__ == "__main__":
     unittest.main()

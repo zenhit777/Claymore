@@ -46,6 +46,14 @@ STATE_STAGES = {
     "kv_value": "kv_values_rel_l2",
 }
 
+# Smallest positive normal F32 value. A relative L2 below it cannot be produced by
+# two state vectors that differ in any *representable* element: it is the residue of
+# denormal noise in a few of the sampled elements of a pair that is otherwise bit
+# identical. Such a case asserts nothing about fidelity, so it is reported as
+# `not_comparable` - neither a structural breach (that would present numerical noise
+# as a defect, which the #57 contract forbids) nor conformance.
+F32_MIN_NORMAL = 1.1754943508222875e-38
+
 NATURAL_STATE = re.compile(
     r"^diff,natural\.(?P<pass>prefill|continuation)\.(?P<stage>[^,]+)#L(?P<layer>\d+),"
     r"(?P<checked>\d+),(?P<worst_abs>[^,]+),(?P<worst_rel>[^,]+),(?P<rel_l2>[^,]+),"
@@ -219,6 +227,13 @@ def compare(control: dict, natural: dict) -> dict:
                 if bound is None:
                     verdict = "outside_envelope"
                     reason = "the control measured no state at this layer"
+                elif value < F32_MIN_NORMAL and bound < F32_MIN_NORMAL:
+                    verdict = "not_comparable"
+                    reason = (
+                        "both curves are below the smallest positive normal F32 "
+                        "value: the pair is bit identical up to denormal noise in "
+                        "the sampled elements, so the case asserts nothing"
+                    )
                 elif value <= bound:
                     verdict = "inside_envelope"
                     reason = "natural relative L2 within the control maximum"
@@ -293,9 +308,12 @@ def main() -> int:
             outside_cases = [
                 case for case in finding["cases"] if case["verdict"] == "outside_envelope"
             ]
+            not_comparable = [
+                case for case in finding["cases"] if case["verdict"] == "not_comparable"
+            ]
             print(
                 f"  {finding['metric']:32s} cases={len(finding['cases'])} "
-                f"outside={len(outside_cases)}"
+                f"outside={len(outside_cases)} not_comparable={len(not_comparable)}"
             )
             for case in outside_cases[:12]:
                 print(
