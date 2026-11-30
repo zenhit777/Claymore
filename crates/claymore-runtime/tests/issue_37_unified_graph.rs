@@ -777,3 +777,66 @@ fn h_blocked_tasks_never_trap_the_planes_and_release_on_cancel() {
         TaskState::Blocked
     );
 }
+
+/// I — the #58 retention path through the **unified** graph. Retirement purges
+/// the session's terminal tasks from the shared scheduler instance, so the purge
+/// scope is now a cross-plane concern: it must forget exactly the ids of the
+/// retired session and leave queued work of the other planes alive. A wrong
+/// scope (forgetting foreign ids, or clearing the shared graph instead of the
+/// session's entries) is invisible to a diffusion-only host and shows up here.
+#[test]
+fn i_retirement_purges_only_the_session_tasks_from_the_shared_graph() {
+    let mut runtime = host();
+    let mut adapter = Stepper::default();
+
+    // Independent queued work of the request plane: no dependency on the
+    // session, so nothing in its lifecycle may change when the session retires.
+    let foreign_transfer = runtime
+        .submit_task(TaskSpec::new(TaskKind::Transfer))
+        .unwrap();
+    let ready_before = runtime.ready_count_for(TaskKind::Transfer);
+    assert_eq!(
+        runtime.task(foreign_transfer).unwrap().state,
+        TaskState::Ready
+    );
+
+    let (key, session, tasks) = submit_session(&mut runtime, &mut adapter, TaskPriority::Normal);
+    drive_session(&mut runtime, key, &mut adapter);
+
+    let retired = runtime
+        .retire_diffusion_session(session)
+        .unwrap()
+        .expect("terminal snapshot");
+    assert!(
+        retired.reclaimed,
+        "a completed session with no pending notification purges at once"
+    );
+
+    // The session's own step tasks are out of the shared graph, and no session
+    // record or task-index entry lags behind.
+    for task in &tasks {
+        assert!(
+            matches!(
+                runtime.task(task.as_raw()),
+                Err(SchedulerError::UnknownTask(_))
+            ),
+            "step task {:?} must be forgotten by the purge",
+            task.as_raw()
+        );
+    }
+    assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    assert_eq!(runtime.retained_diffusion_tasks(), 0);
+
+    // The other plane is untouched: the same queued task, still Ready, still
+    // counted, and one graph still serves both planes.
+    assert_eq!(
+        runtime.task(foreign_transfer).unwrap().state,
+        TaskState::Ready,
+        "retiring a diffusion session must not disturb queued transfer work"
+    );
+    assert_eq!(runtime.ready_count_for(TaskKind::Transfer), ready_before);
+    assert!(
+        runtime.diffusion_shares_graph(),
+        "one graph survives retirement"
+    );
+}
