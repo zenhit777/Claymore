@@ -82,7 +82,7 @@ class G7StateCompareTests(unittest.TestCase):
     def test_approved_metrics_are_compared_and_diagnostic_metrics_are_not_gates(self):
         result = tool.build(UNION, APPROVAL, NATURAL, UNION_SHA, "b" * 64)
 
-        self.assertEqual(result["status"], "measured_pending_architect_review")
+        self.assertEqual(result["status"], "outside_approved_bounds")
         self.assertEqual(result["summary"]["approved_cases"], 8)
         self.assertEqual(result["summary"]["outside_approved_bounds"], 1)
         self.assertEqual(len(result["diagnostic_cases"]), 8)
