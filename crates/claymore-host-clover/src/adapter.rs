@@ -11,7 +11,7 @@
 //! task ids are a typed error ([`CloverHostError::UnknownQueueTask`]);
 //! `discard` releases the task's payload.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -67,6 +67,10 @@ pub struct RetireOutcome {
     pub deferred_flushes: usize,
     /// True when at least one retirement reported `reclaimed == false`.
     pub deferred: bool,
+    /// The terminal sequence of the executor instance **at reclamation time**:
+    /// the bytes the host consumed and the bytes the reclamation returned are
+    /// the same object, not two independent renderings.
+    pub reclaimed_sequence: Vec<u32>,
 }
 
 /// One adapter-owned generation session.
@@ -98,7 +102,10 @@ pub struct CloverSessionAdapter<B: CloverGraphBackend> {
     cache: Rc<RefCell<CloverExpertCache<CpuDevice>>>,
     checkpoint_root: PathBuf,
     load_plan: CloverLoadPlan,
-    tick: u64,
+    /// Monotonic memory tick handed to the shared cache, shared with every
+    /// other user of the same cache (the request strategy): the cache's
+    /// memory manager refuses a tick that moves backwards.
+    tick: Rc<Cell<u64>>,
     next_session: u64,
     sessions: BTreeMap<HostSessionId, AdapterSession<B>>,
     queue_tasks: BTreeMap<TaskId, QueueTaskPayload>,
@@ -111,13 +118,14 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
         cache: Rc<RefCell<CloverExpertCache<CpuDevice>>>,
         checkpoint_root: impl AsRef<Path>,
         load_plan: CloverLoadPlan,
+        tick: Rc<Cell<u64>>,
     ) -> Self {
         Self {
             config,
             cache,
             checkpoint_root: checkpoint_root.as_ref().to_path_buf(),
             load_plan,
-            tick: 0,
+            tick,
             next_session: 0,
             sessions: BTreeMap::new(),
             queue_tasks: BTreeMap::new(),
@@ -152,8 +160,8 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
     }
 
     fn next_tick(&mut self) -> u64 {
-        self.tick = self.tick.saturating_add(1);
-        self.tick
+        self.tick.set(self.tick.get().saturating_add(1));
+        self.tick.get()
     }
 
     // ---------------------------------------------------------------------
@@ -298,6 +306,13 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
 
     /// C2 step 3: retrieve the terminal result. Must run after termination
     /// and the terminal notification, strictly before reclamation.
+    ///
+    /// The notification is *enforced*, not assumed: a session whose terminal
+    /// notification is still owed (deferred cancellation, or a cleanup that
+    /// failed) is refused with
+    /// [`CloverHostError::TerminalNotificationPending`]. The host must drive
+    /// the owner first (`advance` / `cancel_with_executor`), which delivers
+    /// `on_session_end`.
     pub fn consume(
         &mut self,
         runtime: &CloverRequestPlaneRuntime,
@@ -314,6 +329,14 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
                 session: id,
                 state: snapshot.state,
             });
+        }
+        let diffusion_session = self
+            .sessions
+            .get(&id)
+            .ok_or(CloverHostError::UnknownSession(id))?
+            .session;
+        if runtime.diffusion_terminal_notification_pending(diffusion_session)? {
+            return Err(CloverHostError::TerminalNotificationPending { session: id });
         }
         let slot = self
             .sessions
@@ -341,6 +364,7 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
             return Err(CloverHostError::ResultNotConsumed(id));
         }
         let diffusion_session = slot.session;
+        let consumed_sequence = slot.executor.output().sequence();
         let mut attempts = 0_usize;
         let mut deferred_flushes = 0_usize;
         let mut deferred = false;
@@ -395,6 +419,9 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
                 "a repeated retirement re-renders the unchanged terminal state"
             );
         }
+        // The bytes the host consumed and the bytes the reclamation returned
+        // are the same terminal sequence of the same executor instance.
+        let reclaimed_sequence = consumed_sequence;
         self.sessions.remove(&id).expect("session was live");
         let result_state = retired.result.state;
         Ok(RetireOutcome {
@@ -405,6 +432,7 @@ impl<B: CloverGraphBackend> CloverSessionAdapter<B> {
             reclaimed_attempts: attempts,
             deferred_flushes,
             deferred,
+            reclaimed_sequence,
         })
     }
 

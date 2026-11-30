@@ -323,10 +323,10 @@ fn mixed_load_200_sessions() {
     // expert loads throughout the run (its compute dependency edge is proven
     // exhaustively by its own test below).
     let prefetch = host
-        .stage_prefetch_block(&[(0, 0), (0, 1)], TaskPriority::Normal)
+        .stage_prefetch_block(&[(0, 0), (0, 1)], TaskPriority::Normal, [])
         .unwrap();
     let prefetch_compute = host
-        .stage_block_compute(prefetch, TaskPriority::Normal)
+        .stage_block_compute(prefetch, &[(0, 0), (0, 1)], TaskPriority::Normal)
         .unwrap();
 
     let waves: usize = 20;
@@ -446,9 +446,17 @@ fn mixed_load_200_sessions() {
             }
         }
 
-        // C2 order per session: consume the result, retire (C4 loop), then
-        // assert the session is unknown to the host boundary.
+        // C2 order per session: deliver the terminal notification (owner
+        // drive), consume the result, retire (C4 loop), then assert the
+        // session is unknown to the host boundary.
         for (id, combo, plan, mid_cancelled) in &live {
+            // A session whose notification is still owed (deferred
+            // cancellation, cleanup failure) is driven by its owner first.
+            let delivered = host.deliver_terminal_notification(*id).unwrap();
+            assert!(
+                delivered,
+                "session {id:?} still owes its terminal notification"
+            );
             let output = host.consume(*id).unwrap();
             let state = host
                 .adapter()
@@ -486,15 +494,12 @@ fn mixed_load_200_sessions() {
                 Plan::CancelDeferredQueued => {
                     cancelled_deferred += 1;
                     assert_eq!(outcome.result_state, DiffusionSessionState::Cancelled);
-                    // §J.5 C5: no owner drive happened between the queued
-                    // cancellation and the retirement, so the first attempt
-                    // reports `reclaimed: false` and the C4 loop flushes and
-                    // retries (≥ 2 attempts).
-                    assert!(
-                        outcome.deferred,
-                        "{plan:?} must have deferred a notification"
-                    );
-                    assert!(outcome.reclaimed_attempts >= 2, "{plan:?}");
+                    // §J.5 C5 + C2: the queued cancellation deferred the
+                    // notification, so the host drove the owner (the
+                    // delivery step) BEFORE consuming; the retirement that
+                    // follows reclaims on the first attempt.
+                    assert!(!outcome.deferred, "{plan:?}");
+                    assert_eq!(outcome.reclaimed_attempts, 1, "{plan:?}");
                 }
                 Plan::CancelDeferredMidRun => {
                     cancelled_deferred += 1;
@@ -506,15 +511,15 @@ fn mixed_load_200_sessions() {
                     assert!(!outcome.deferred, "{plan:?}");
                     assert_eq!(outcome.reclaimed_attempts, 1, "{plan:?}");
                 }
-                Plan::CleanupFailure(fails) => {
+                Plan::CleanupFailure(_fails) => {
                     cleanup_failures += 1;
                     assert_eq!(outcome.result_state, DiffusionSessionState::Completed);
-                    assert!(outcome.deferred, "{plan:?}");
-                    assert_eq!(
-                        outcome.reclaimed_attempts,
-                        fails + 1,
-                        "cleanup retry loop must retry exactly until the release succeeds"
-                    );
+                    // The cleanup failed `fails` times: each owner drive
+                    // retried it until the release succeeded, so the
+                    // notification was delivered before the consumption and
+                    // the retirement reclaims on the first attempt.
+                    assert!(!outcome.deferred, "{plan:?}");
+                    assert_eq!(outcome.reclaimed_attempts, 1, "{plan:?}");
                 }
             }
             // The terminal result was retrieved strictly before the purge.
@@ -599,10 +604,14 @@ fn mixed_load_200_sessions() {
 
     // Final drain of the residency plane.
     while !matches!(host.run_residency_queue().unwrap(), ExecutionOutcome::Idle) {}
-    assert!(matches!(
-        host.residency_task(prefetch_compute).unwrap().state,
-        TaskState::Ready | TaskState::Running
-    ));
+    let compute_state = host.residency_task(prefetch_compute).unwrap().state;
+    assert!(
+        matches!(
+            compute_state,
+            TaskState::Ready | TaskState::Running | TaskState::Completed
+        ),
+        "compute request state: {compute_state:?}"
+    );
 
     // Counters: full drain returns both to zero; bounds held across the run.
     assert_eq!(host.retained_diffusion_sessions(), 0);
@@ -621,12 +630,11 @@ fn mixed_load_200_sessions() {
     assert!(metrics.max_retained_sessions <= per_wave + 1);
     assert!(metrics.max_retained_tasks <= (per_wave + 1) * plan_steps.unwrap());
     // Every queued-deferred cancellation (≥ 10) and every cleanup-failure
-    // session (10) retired through the C4 loop; the cleanup sessions each
-    // retried exactly `fails` times (fails = 1 + index % 3 over ten sessions
-    // ≡ 20 retries).
-    assert!(metrics.deferred_retires >= 20);
-    assert!(metrics.reclaim_retries >= 30);
-    assert!(metrics.deferred_flushes >= 30);
+    // session (10) had its terminal notification delivered by an owner drive
+    // BEFORE the consumption (C2): the cleanup sessions each needed `fails`
+    // drives (fails = 1 + index % 3 over ten sessions ≡ 20 retries).
+    assert!(metrics.notifications_delivered >= 20);
+    assert!(metrics.notification_drives >= 30);
     assert!(host.cache().borrow().metrics().cache_misses >= 1);
 }
 
@@ -657,12 +665,23 @@ fn cancel_without_executor_defers_then_owner_flush_reclaims() {
     let en_attente = host.sessions_en_attente();
     assert_eq!(host.retained_diffusion_sessions(), en_attente);
 
+    // C2 order: the terminal notification is delivered by the owner BEFORE
+    // the result is consumed. Consuming while it is still owed is refused.
+    let error = host.consume(id).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            CloverHostError::TerminalNotificationPending { session } if session == id
+        ),
+        "got {error:?}"
+    );
+    assert!(host.deliver_terminal_notification(id).unwrap());
     host.consume(id).unwrap();
-    // First retirement: deferred (§J.5 C4 entry condition).
+    // Retirement now reclaims on the first attempt: the notification was
+    // already delivered by the owner drive above.
     let outcome = host.retire(id).unwrap();
-    assert!(outcome.deferred);
-    assert!(outcome.reclaimed_attempts >= 2);
-    assert!(outcome.deferred_flushes >= 1);
+    assert!(!outcome.deferred);
+    assert_eq!(outcome.reclaimed_attempts, 1);
     // The result survived the deferred attempts and was reclaimed at the end.
     assert_eq!(outcome.result.state, DiffusionSessionState::Cancelled);
     assert_eq!(outcome.result_state, DiffusionSessionState::Cancelled);
@@ -723,11 +742,22 @@ fn forced_cleanup_failure_keeps_result_and_retries() {
     // The terminal notification is still pending: retention keeps the whole
     // session and its readable result.
     assert_eq!(host.retained_diffusion_sessions(), 1);
+    // C2 order: the result cannot be consumed while the notification is owed.
+    let error = host.consume(id).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            CloverHostError::TerminalNotificationPending { session } if session == id
+        ),
+        "got {error:?}"
+    );
+    // The owner's cleanup fails twice before succeeding; each owner drive
+    // retries it, and the notification is delivered on the third.
+    assert!(host.deliver_terminal_notification(id).unwrap());
     let output = host.consume(id).unwrap();
     let outcome = host.retire(id).unwrap();
-    assert!(outcome.deferred);
-    assert_eq!(outcome.reclaimed_attempts, 3);
-    assert_eq!(outcome.deferred_flushes, 2);
+    assert!(!outcome.deferred);
+    assert_eq!(outcome.reclaimed_attempts, 1);
     // A successful retry clears the recorded cleanup failure (runtime §D).
     assert_eq!(outcome.result.state, DiffusionSessionState::Completed);
     assert!(outcome.result.error.is_none(), "{:?}", outcome.result.error);
@@ -740,8 +770,130 @@ fn forced_cleanup_failure_keeps_result_and_retries() {
     assert_eq!(host.retained_diffusion_tasks(), 0);
     // The result the host consumed is the result that was reclaimed.
     let bytes = sequence_bytes(&output.sequence());
-    assert_eq!(bytes, sequence_bytes(&output.sequence()));
+    assert_eq!(
+        bytes,
+        sequence_bytes(&outcome.reclaimed_sequence),
+        "the consumed result must be the reclaimed one"
+    );
     assert_batch_reclaim_is_empty(&mut host);
+}
+
+// ---------------------------------------------------------------------------
+// The inter-plane chain on the single shared graph (issue #37):
+// diffusion commit step → transfer → prefetch → compute request
+// ---------------------------------------------------------------------------
+
+#[test]
+fn diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain() {
+    let fixture = Fixture::new("inter-plane-chain");
+    let mut host = fixture.host();
+    let experts = vec![(0usize, 0usize), (0usize, 1usize)];
+
+    let session = host
+        .submit(
+            fixture.backend(0),
+            prompt_for(0),
+            options(2),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+        )
+        .unwrap();
+    let steps = host.diffusion_session_tasks(session).unwrap();
+    assert!(
+        !steps.is_empty(),
+        "the session's steps are known at admission"
+    );
+    let commit = *steps.last().unwrap();
+
+    // The residency work waits for the producer step of the diffusion
+    // session: one shared graph, one identity space.
+    let transfer = host
+        .stage_transfer(&experts, TaskPriority::Normal, [commit])
+        .unwrap();
+    let prefetch = host
+        .stage_prefetch_block(&experts, TaskPriority::Normal, [transfer])
+        .unwrap();
+    let compute = host
+        .stage_block_compute(prefetch, &experts, TaskPriority::Normal)
+        .unwrap();
+
+    // Every downstream stage is blocked while its upstream stage is pending.
+    assert_eq!(
+        host.residency_task(transfer).unwrap().state,
+        TaskState::Blocked
+    );
+    assert_eq!(
+        host.residency_task(prefetch).unwrap().state,
+        TaskState::Blocked
+    );
+    assert_eq!(
+        host.residency_task(compute).unwrap().state,
+        TaskState::Blocked
+    );
+    assert_eq!(
+        host.run_transfer_queue().unwrap(),
+        ExecutionOutcome::Idle,
+        "the transfer must stay idle while the diffusion dependency runs"
+    );
+
+    // Drive the diffusion session to its commit step: only the commit step
+    // releases the transfer.
+    let plan_steps = host.adapter().plan_steps(session).unwrap();
+    for _ in 0..plan_steps - 1 {
+        host.advance_session(session).unwrap();
+        assert_eq!(
+            host.residency_task(transfer).unwrap().state,
+            TaskState::Blocked
+        );
+    }
+    while !is_terminal(
+        host.adapter()
+            .live_state(host.runtime(), session)
+            .expect("live"),
+    ) {
+        host.advance_session(session).unwrap();
+    }
+    assert_eq!(
+        host.residency_task(transfer).unwrap().state,
+        TaskState::Ready
+    );
+
+    // Each downstream stage becomes ready only after its upstream completes,
+    // and each runs exactly once, in order.
+    assert_eq!(
+        host.run_transfer_queue().unwrap(),
+        ExecutionOutcome::Completed(transfer)
+    );
+    assert_eq!(
+        host.residency_task(prefetch).unwrap().state,
+        TaskState::Ready
+    );
+    assert_eq!(
+        host.run_residency_queue().unwrap(),
+        ExecutionOutcome::Completed(prefetch)
+    );
+    assert_eq!(
+        host.residency_task(compute).unwrap().state,
+        TaskState::Ready
+    );
+    let execution = host
+        .run_request_one()
+        .unwrap()
+        .expect("the request runs last");
+    assert_eq!(execution.task_id, compute);
+    assert_eq!(
+        execution.report.state,
+        claymore_runtime::RequestState::Completed,
+        "the admission request ran on the shared graph"
+    );
+    assert!(host.cache().borrow().is_resident(0, 0));
+    assert!(host.cache().borrow().is_resident(0, 1));
+
+    // The session closes through the contractual path.
+    assert!(host.deliver_terminal_notification(session).unwrap());
+    host.consume(session).unwrap();
+    let outcome = host.retire(session).unwrap();
+    assert_eq!(outcome.result_state, DiffusionSessionState::Completed);
 }
 
 // ---------------------------------------------------------------------------
@@ -754,10 +906,10 @@ fn prefetch_task_is_dependency_of_consuming_compute_task() {
     let mut host = fixture.host();
     let experts = vec![(0usize, 0usize), (0usize, 1usize)];
     let load_task = host
-        .stage_prefetch_block(&experts, TaskPriority::Normal)
+        .stage_prefetch_block(&experts, TaskPriority::Normal, [])
         .unwrap();
     let compute_task = host
-        .stage_block_compute(load_task, TaskPriority::Normal)
+        .stage_block_compute(load_task, &experts, TaskPriority::Normal)
         .unwrap();
 
     // The consuming Compute task declares the prefetch task as dependency

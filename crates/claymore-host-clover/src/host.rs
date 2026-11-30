@@ -9,21 +9,21 @@
 //! is admitted on submit and leaves the accounting only when its result was
 //! consumed and its reclamation succeeded.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
 use claymore_device::CpuDevice;
 use claymore_model_clover::{
-    CloverConfig, CloverExpertCache, CloverExpertLoadSchedule, CloverGenerationOptions,
-    CloverGraph, CloverGraphBackend, CloverLoadPlan,
+    CloverConfig, CloverExpertCache, CloverGenerationOptions, CloverGraph, CloverGraphBackend,
+    CloverLoadPlan,
 };
 use claymore_runtime::{
     CancellationToken, DiffusionRunOutcome, DiffusionSessionId, RuntimeConfig, ScheduledRuntime,
 };
 use claymore_scheduler::{
-    ExecutionOutcome, QueueRunner, Scheduler, SchedulerConfig, TaskId, TaskKind, TaskPriority,
-    TaskSnapshot, TaskSpec,
+    ExecutionOutcome, QueueRunner, SchedulerConfig, TaskId, TaskKind, TaskPriority, TaskSnapshot,
+    TaskSpec,
 };
 
 use crate::adapter::{
@@ -31,6 +31,11 @@ use crate::adapter::{
 };
 use crate::strategy::{encode_admission_request, CloverRequestStrategy};
 use crate::CloverHostError;
+
+/// Maximum number of owner drives used to deliver one terminal notification
+/// (the owner's cleanup may fail and leave the notification owed; each drive
+/// retries it, exactly like the C4 retirement loop).
+const MAX_NOTIFICATION_DELIVERY_ATTEMPTS: usize = 64;
 
 /// Cumulative host counters. `sessions_completed` / `sessions_cancelled` /
 /// `sessions_failed` are accounted at retirement from the terminal result,
@@ -49,6 +54,12 @@ pub struct CloverHostMetrics {
     pub reclaim_retries: u64,
     /// Owner-driven drives performed to flush deferred notifications.
     pub deferred_flushes: u64,
+    /// Sessions whose terminal notification was still owed and had to be
+    /// delivered by an owner drive before their result could be consumed.
+    pub notifications_delivered: u64,
+    /// Owner drives performed to deliver those notifications (a cleanup that
+    /// fails is retried by the next drive).
+    pub notification_drives: u64,
     pub max_retained_sessions: usize,
     pub max_retained_tasks: usize,
     pub admission_requests: u64,
@@ -62,10 +73,11 @@ pub struct CloverHostMetrics {
 pub struct CloverGenerationHost<B: CloverGraphBackend> {
     runtime: CloverRequestPlaneRuntime,
     adapter: CloverSessionAdapter<B>,
-    /// Shared request/transfer scheduler for generation sessions lives in
-    /// `runtime`; this dedicated graph carries the `CloverExpertLoadSchedule`
-    /// prefetch tasks and the compute tasks that depend on them.
-    residency: Scheduler,
+    /// Expert residency, transfer, prefetch and diffusion work all live in
+    /// the runtime's single shared task graph (issue #37): the host never
+    /// owns a second scheduler, so a prefetch task can depend on a diffusion
+    /// step and the chain `diffusion → transfer → prefetch → compute` is
+    /// expressible.
     cache: Rc<RefCell<CloverExpertCache<CpuDevice>>>,
     /// Largest admitted plan step count: the multiplier of the C3 task bound
     /// (kept across retirements so the bound holds at zero live sessions).
@@ -83,12 +95,17 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
         load_plan: CloverLoadPlan,
     ) -> Result<Self, CloverHostError> {
         let scheduler_config = SchedulerConfig::default();
+        // One monotonic memory tick for the shared cache: the request strategy
+        // and the transfer/prefetch queue both load into the same cache, and
+        // its memory manager refuses a tick that moves backwards.
+        let tick = Rc::new(Cell::new(0_u64));
         let strategy_graph = CloverGraph::new(config.clone())?;
         let strategy = CloverRequestStrategy::new(
             strategy_graph,
             Rc::clone(&cache),
             checkpoint_root.as_ref(),
             load_plan.clone(),
+            Rc::clone(&tick),
         );
         let runtime = ScheduledRuntime::new(RuntimeConfig::default(), scheduler_config, strategy)?;
         let adapter = CloverSessionAdapter::new(
@@ -96,11 +113,11 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
             Rc::clone(&cache),
             checkpoint_root.as_ref(),
             load_plan,
+            tick,
         );
         Ok(Self {
             runtime,
             adapter,
-            residency: Scheduler::new(scheduler_config)?,
             cache,
             max_plan_steps: 0,
             metrics: CloverHostMetrics::default(),
@@ -279,7 +296,6 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
     pub fn cancel(&mut self, session: HostSessionId) -> Result<(), CloverHostError> {
         self.adapter
             .cancel_with_executor(&mut self.runtime, session)?;
-        self.metrics.sessions_cancelled += 1;
         Ok(())
     }
 
@@ -293,12 +309,60 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
     ) -> Result<(), CloverHostError> {
         self.adapter
             .cancel_without_executor(&mut self.runtime, session)?;
-        self.metrics.sessions_cancelled += 1;
         Ok(())
+    }
+
+    /// C2 step 2: deliver the terminal notification of one session by
+    /// driving its **owner** (`run_diffusion_one` semantics), and report
+    /// whether the notification is now delivered.
+    ///
+    /// The lifecycle order of #36 §J.5 C2 is *termination → terminal
+    /// notification delivered → result consumed → reclamation*. A terminal
+    /// session whose notification is still owed (deferred cancellation, or a
+    /// cleanup that failed) must therefore be driven by its owner before the
+    /// result may be consumed.
+    pub fn deliver_terminal_notification(
+        &mut self,
+        session: HostSessionId,
+    ) -> Result<bool, CloverHostError> {
+        let diffusion_session = self
+            .adapter
+            .diffusion_session_id(session)
+            .ok_or(CloverHostError::UnknownSession(session))?;
+        let mut drives = 0_u64;
+        for _ in 0..MAX_NOTIFICATION_DELIVERY_ATTEMPTS {
+            if !self
+                .runtime
+                .diffusion_terminal_notification_pending(diffusion_session)?
+            {
+                if drives > 0 {
+                    self.metrics.notifications_delivered += 1;
+                    self.metrics.notification_drives += drives;
+                }
+                return Ok(true);
+            }
+            // Driving the owner flushes the pending terminal notification
+            // (and runs the owner's cleanup, which may fail and leave the
+            // notification owed — the next attempt retries it).
+            self.advance_session(session)?;
+            drives += 1;
+        }
+        if drives > 0 {
+            self.metrics.notifications_delivered += 1;
+            self.metrics.notification_drives += drives;
+        }
+        Ok(!self
+            .runtime
+            .diffusion_terminal_notification_pending(diffusion_session)?)
     }
 
     /// C2 step 3: consume the terminal result of one session (after
     /// termination and terminal notification, before reclamation).
+    ///
+    /// The terminal notification must already be delivered: a session that
+    /// still owes it is refused with
+    /// [`CloverHostError::TerminalNotificationPending`] — drive the owner
+    /// first with [`Self::deliver_terminal_notification`].
     pub fn consume(
         &mut self,
         session: HostSessionId,
@@ -321,7 +385,9 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
             claymore_runtime::DiffusionSessionState::Completed => {
                 self.metrics.sessions_completed += 1
             }
-            claymore_runtime::DiffusionSessionState::Cancelled => {}
+            claymore_runtime::DiffusionSessionState::Cancelled => {
+                self.metrics.sessions_cancelled += 1
+            }
             claymore_runtime::DiffusionSessionState::Failed => self.metrics.sessions_failed += 1,
             other => unreachable!("retirement only reports terminal states: {other:?}"),
         }
@@ -402,52 +468,63 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
     }
 
     // ---------------------------------------------------------------------
-    // Residency prefetch plane (CloverExpertLoadSchedule graph)
+    // Residency prefetch plane (shared task graph, issue #37)
     // ---------------------------------------------------------------------
 
-    /// Submit one block-level prefetch task through the real
-    /// `CloverExpertLoadSchedule::submit_block` on the host's residency
-    /// graph. The chunk groups are the real byte-range chunk tasks; the
-    /// adapter keeps their payload.
+    /// Submit one block-level prefetch task in the runtime's shared task
+    /// graph. The chunk groups are the real byte-range chunk tasks of the
+    /// declared experts; the adapter keeps their payload.
+    ///
+    /// `dependencies` are ids of the shared graph — typically the diffusion
+    /// commit step of a session (see [`Self::diffusion_session_tasks`]) — so
+    /// the residency work waits for the producer step.
     pub fn stage_prefetch_block(
         &mut self,
         experts: &[(usize, usize)],
         priority: TaskPriority,
+        dependencies: impl IntoIterator<Item = TaskId>,
     ) -> Result<TaskId, CloverHostError> {
-        let mut groups = Vec::with_capacity(experts.len());
-        let mut all = Vec::new();
+        let mut chunks = Vec::new();
         for &(layer, expert) in experts {
-            let group = self.adapter.expert_chunks(layer, expert)?;
-            all.extend(group.iter().cloned());
-            groups.push(group);
+            chunks.extend(self.adapter.expert_chunks(layer, expert)?);
         }
-        let schedule =
-            CloverExpertLoadSchedule::submit_block(&mut self.residency, groups, priority)?;
-        let task = schedule.load_task();
+        let mut spec = TaskSpec::new(TaskKind::Prefetch).with_priority(priority);
+        for dependency in dependencies {
+            spec = spec.depends_on(dependency);
+        }
+        let task = self.runtime.submit_task(spec)?;
         self.adapter
-            .register_queue_task(task, experts.to_vec(), &all);
+            .register_queue_task(task, experts.to_vec(), &chunks);
         Ok(task)
     }
 
-    /// Submit the Compute task that consumes a staged prefetch block on the
-    /// residency graph: `TaskSpec::depends_on` the prefetch task id returned
-    /// by [`Self::stage_prefetch_block`] — the scheduler↔executor dependency
-    /// edge of the host.
+    /// Submit the Compute request that consumes a staged prefetch block in
+    /// the shared graph: the request declares the prefetch task id returned
+    /// by [`Self::stage_prefetch_block`] as a dependency — the
+    /// scheduler↔executor dependency edge of the host. The request is a
+    /// real residency-admission request for the same experts.
     pub fn stage_block_compute(
         &mut self,
         load_task: TaskId,
+        experts: &[(usize, usize)],
         priority: TaskPriority,
     ) -> Result<TaskId, CloverHostError> {
-        let mut spec = TaskSpec::new(TaskKind::Compute).with_priority(priority);
-        spec = spec.depends_on(load_task);
-        Ok(self.residency.submit(spec)?)
+        let layer = experts.first().map_or(0, |(layer, _)| *layer);
+        let expert_ids: Vec<usize> = experts.iter().map(|(_, expert)| *expert).collect();
+        let input =
+            claymore_runtime::RequestInput::new(encode_admission_request(layer, &expert_ids));
+        let task =
+            self.runtime
+                .submit_request(input, CancellationToken::new(), priority, [load_task])?;
+        self.metrics.admission_requests += 1;
+        Ok(task)
     }
 
     /// Drive the residency prefetch queue once (same adapter executor, the
-    /// dedicated residency graph).
+    /// runtime's shared graph).
     pub fn run_residency_queue(&mut self) -> Result<ExecutionOutcome, CloverHostError> {
         let mut runner = QueueRunner::new(TaskKind::Prefetch, &mut self.adapter);
-        let outcome = runner.run_one(&mut self.residency)?;
+        let outcome = self.runtime.run_queue_one(&mut runner)?;
         match &outcome {
             ExecutionOutcome::Completed(_) => self.metrics.queue_tasks_completed += 1,
             ExecutionOutcome::Failed { .. } => self.metrics.queue_tasks_failed += 1,
@@ -456,15 +533,37 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
         Ok(outcome)
     }
 
-    /// The scheduler's refusal to start a dependent compute task while its
-    /// prefetch dependency is still queued (`None` until the prefetch task
-    /// completes).
+    /// The scheduler's refusal to start a dependent compute request while its
+    /// prefetch dependency is still queued: the request driver returns `None`
+    /// until the prefetch task completes.
     pub fn try_start_block_compute(&mut self) -> Option<TaskId> {
-        self.residency.start_next(TaskKind::Compute)
+        self.runtime
+            .run_one()
+            .ok()
+            .flatten()
+            .map(|execution| execution.task_id)
+    }
+
+    /// Ordered shared-graph identities of one diffusion session's plan steps:
+    /// the ids a host wires its cross-domain dependencies on.
+    pub fn diffusion_session_tasks(
+        &self,
+        session: HostSessionId,
+    ) -> Result<Vec<TaskId>, CloverHostError> {
+        let diffusion_session = self
+            .adapter
+            .diffusion_session_id(session)
+            .ok_or(CloverHostError::UnknownSession(session))?;
+        Ok(self
+            .runtime
+            .diffusion_session_tasks(diffusion_session)?
+            .into_iter()
+            .map(|task| task.as_raw())
+            .collect())
     }
 
     pub fn residency_task(&self, task: TaskId) -> Result<TaskSnapshot, CloverHostError> {
-        Ok(self.residency.task(task)?)
+        Ok(self.runtime.task(task)?)
     }
 
     pub fn take_queue_failures(&mut self) -> Vec<QueueFailure> {

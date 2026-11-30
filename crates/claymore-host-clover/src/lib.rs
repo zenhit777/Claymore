@@ -94,6 +94,11 @@ pub enum CloverHostError {
     },
     #[error("host session {0:?} result was not consumed; call consume() before retire()")]
     ResultNotConsumed(HostSessionId),
+    #[error(
+        "host session {session:?} still owes its terminal notification; drive the owner \
+         (advance_session / cancel) before consuming the result"
+    )]
+    TerminalNotificationPending { session: HostSessionId },
     #[error("invalid request payload: {0}")]
     Payload(String),
     #[error("retirement of host session {session:?} made {attempts} attempts without reclaim")]

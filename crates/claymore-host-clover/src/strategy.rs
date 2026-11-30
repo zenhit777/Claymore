@@ -8,7 +8,7 @@
 //! [`CloverExpertCache`]`<CpuDevice>`. The request output is a typed summary
 //! (counts + bytes), never tensor payloads.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -99,8 +99,12 @@ pub struct CloverRequestStrategy {
     cache: Rc<RefCell<CloverExpertCache<CpuDevice>>>,
     checkpoint_root: PathBuf,
     load_plan: CloverLoadPlan,
-    /// Monotonic memory tick handed to the shared cache.
-    tick: u64,
+    /// Monotonic memory tick handed to the shared cache. It is **shared with
+    /// every other user of the same cache** (the host's transfer/prefetch
+    /// queue): the cache's memory manager refuses a tick that moves
+    /// backwards, so a per-component counter would break as soon as two
+    /// components interleave their loads.
+    tick: Rc<Cell<u64>>,
 }
 
 impl CloverRequestStrategy {
@@ -109,13 +113,14 @@ impl CloverRequestStrategy {
         cache: Rc<RefCell<CloverExpertCache<CpuDevice>>>,
         checkpoint_root: impl AsRef<Path>,
         load_plan: CloverLoadPlan,
+        tick: Rc<Cell<u64>>,
     ) -> Self {
         Self {
             graph,
             cache,
             checkpoint_root: checkpoint_root.as_ref().to_path_buf(),
             load_plan,
-            tick: 0,
+            tick,
         }
     }
 
@@ -148,8 +153,8 @@ impl CloverRequestStrategy {
                 .iter()
                 .map(|task| task.length_bytes as u64)
                 .sum::<u64>();
-            self.tick = self.tick.saturating_add(1);
-            let tick = self.tick;
+            self.tick.set(self.tick.get().saturating_add(1));
+            let tick = self.tick.get();
             cache
                 .ensure_resident(CloverExpertLoadRequest {
                     checkpoint_root: &self.checkpoint_root,
