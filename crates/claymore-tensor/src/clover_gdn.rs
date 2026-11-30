@@ -4,8 +4,11 @@
 //! derived from the immutable Clover release. All recurrent state is FP32;
 //! activation outputs are explicitly rounded to F32 or BF16.
 
+use claymore_device::{DType, Device};
+
 use crate::activations::{sigmoid_scalar, silu_scalar};
-use crate::Bf16;
+use crate::ops::{read_numeric, write_numeric, OpError};
+use crate::{Bf16, Tensor};
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -557,6 +560,197 @@ fn stable_softmax(logits: &[f32]) -> Vec<f32> {
         .into_iter()
         .map(|value| value / denominator)
         .collect()
+}
+
+/// Exact F32 read for a dispatch-registered GDN slot. The capability table
+/// pins these operations to F32 tensors (the pinned PyTorch path materializes
+/// BF16 activations and immediately widens them; the recurrent state is
+/// always FP32), so any other dtype is a typed refusal, never a widening.
+fn require_f32(device: &dyn Device, tensor: &Tensor) -> Result<Vec<f32>, OpError> {
+    if tensor.layout().dtype() != DType::F32 {
+        return Err(OpError::UnsupportedDType);
+    }
+    Ok(read_numeric(device, tensor)?.to_f32())
+}
+
+/// F32 validity flags: a non-zero flag marks a valid token.
+fn validity_flags(flags: &[f32]) -> Vec<bool> {
+    flags.iter().map(|flag| *flag != 0.0).collect()
+}
+
+/// Dispatch adapter for [`gdn_gates`]: consumes the `[tokens, value_heads]`
+/// streams and the `[value_heads]` parameters, emits a single F32 tensor
+/// `[tokens, 2 * value_heads]` whose columns `[0, heads)` are the FP32 decay
+/// and `[heads, 2 * heads)` the activation-dtype-rounded beta. No numeric
+/// step is added or reordered: the output regions are the two returned
+/// vectors, verbatim.
+pub(crate) fn gdn_gates_op(
+    device: &dyn Device,
+    a: &Tensor,
+    b: &Tensor,
+    a_log: &Tensor,
+    dt_bias: &Tensor,
+    output_dtype: GdnOutputDType,
+) -> Result<Tensor, OpError> {
+    let shape = a.layout().shape();
+    let (tokens, value_heads) = (shape[0], shape[1]);
+    let (decay, beta) = gdn_gates(
+        &require_f32(device, a)?,
+        &require_f32(device, b)?,
+        &require_f32(device, a_log)?,
+        &require_f32(device, dt_bias)?,
+        tokens,
+        value_heads,
+        output_dtype,
+    )?;
+    let mut packed = Vec::with_capacity(decay.len() + beta.len());
+    for token in 0..tokens {
+        packed.extend_from_slice(&decay[token * value_heads..(token + 1) * value_heads]);
+        packed.extend_from_slice(&beta[token * value_heads..(token + 1) * value_heads]);
+    }
+    write_numeric(device, &packed, vec![tokens, 2 * value_heads], DType::F32)
+}
+
+/// Dispatch adapter for [`causal_conv_silu`]: emits one flat F32 tensor
+/// `[tokens * channels + channels * (kernel_width - 1)]`: the row-major
+/// `[tokens, channels]` activation, then the row-major
+/// `[channels, kernel_width - 1]` next conv history, both verbatim from the
+/// reference. A `kernel_width` of 1 (zero-length conv state) carries its
+/// history slot as a one-element tensor whose value is never read; the
+/// reference receives the same empty slice the direct call would.
+pub(crate) fn causal_conv_silu_op(
+    device: &dyn Device,
+    input: &Tensor,
+    history: &Tensor,
+    weights: &Tensor,
+    kernel_width: usize,
+    valid: &Tensor,
+    output_dtype: GdnOutputDType,
+) -> Result<Tensor, OpError> {
+    let shape = input.layout().shape();
+    let (tokens, channels) = (shape[0], shape[1]);
+    let history_values = require_f32(device, history)?;
+    let (output, next_history) = causal_conv_silu(
+        &require_f32(device, input)?,
+        tokens,
+        channels,
+        &history_values[..channels * (kernel_width - 1)],
+        &require_f32(device, weights)?,
+        kernel_width,
+        &validity_flags(&require_f32(device, valid)?),
+        output_dtype,
+    )?;
+    let mut packed = output;
+    packed.extend_from_slice(&next_history);
+    write_numeric(device, &packed, vec![packed.len()], DType::F32)
+}
+
+/// Dispatch adapter for [`block_conv_silu`]: single F32 tensor with the
+/// reference output shape `[tokens, channels]`, verbatim.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn block_conv_silu_op(
+    device: &dyn Device,
+    input: &Tensor,
+    clean_history: &Tensor,
+    causal_weights: &Tensor,
+    right_weights: &Tensor,
+    kernel_width: usize,
+    valid: &Tensor,
+    output_dtype: GdnOutputDType,
+) -> Result<Tensor, OpError> {
+    let shape = input.layout().shape();
+    let (tokens, channels) = (shape[0], shape[1]);
+    let history_values = require_f32(device, clean_history)?;
+    let right_values = require_f32(device, right_weights)?;
+    let output = block_conv_silu(
+        &require_f32(device, input)?,
+        tokens,
+        channels,
+        &history_values[..channels * (kernel_width - 1)],
+        &require_f32(device, causal_weights)?,
+        &right_values[..channels * (kernel_width - 1)],
+        kernel_width,
+        &validity_flags(&require_f32(device, valid)?),
+        output_dtype,
+    )?;
+    write_numeric(device, &output, vec![tokens, channels], DType::F32)
+}
+
+/// Dispatch adapter for [`recurrent_commit`]: emits one flat F32 tensor
+/// `[tokens * value_heads * value_dim + value_heads * value_dim * key_dim]`:
+/// the row-major `[tokens, value_heads, value_dim]` output, then the
+/// committed `[value_heads, value_dim, key_dim]` FP32 state, both verbatim.
+/// The caller's state tensor is read-only input here, never mutated; the
+/// next state is returned as the trailing region.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn recurrent_commit_op(
+    device: &dyn Device,
+    dims: GdnDimensions,
+    q: &Tensor,
+    k: &Tensor,
+    v: &Tensor,
+    g: &Tensor,
+    beta: &Tensor,
+    valid: &Tensor,
+    output_dtype: GdnOutputDType,
+    state: &Tensor,
+) -> Result<Tensor, OpError> {
+    let mut next_state = require_f32(device, state)?;
+    let output = recurrent_commit(
+        dims,
+        &require_f32(device, q)?,
+        &require_f32(device, k)?,
+        &require_f32(device, v)?,
+        &require_f32(device, g)?,
+        &require_f32(device, beta)?,
+        &validity_flags(&require_f32(device, valid)?),
+        output_dtype,
+        &mut next_state,
+    )?;
+    let mut packed = output;
+    packed.extend_from_slice(&next_state);
+    write_numeric(device, &packed, vec![packed.len()], DType::F32)
+}
+
+/// Dispatch adapter for [`block_preview`]: single F32 tensor
+/// `[tokens, value_heads, value_dim]` with the reference output, verbatim.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn block_preview_op(
+    device: &dyn Device,
+    dims: GdnDimensions,
+    q: &Tensor,
+    k: &Tensor,
+    v: &Tensor,
+    g: &Tensor,
+    valid: &Tensor,
+    clean_state: &Tensor,
+    scale: f32,
+    output_dtype: GdnOutputDType,
+    logit_scale: &Tensor,
+    history_bias: &Tensor,
+    history_c: &Tensor,
+) -> Result<Tensor, OpError> {
+    let tokens = valid.layout().shape()[0];
+    let output = block_preview(
+        dims,
+        &require_f32(device, q)?,
+        &require_f32(device, k)?,
+        &require_f32(device, v)?,
+        &require_f32(device, g)?,
+        &validity_flags(&require_f32(device, valid)?),
+        &require_f32(device, clean_state)?,
+        scale,
+        output_dtype,
+        &require_f32(device, logit_scale)?,
+        &require_f32(device, history_bias)?,
+        &require_f32(device, history_c)?,
+    )?;
+    write_numeric(
+        device,
+        &output,
+        vec![tokens, dims.value_heads, dims.value_dim],
+        DType::F32,
+    )
 }
 
 #[cfg(test)]

@@ -50,6 +50,18 @@ pub enum OpError {
     InvalidEmbedScale,
     #[error("scale factor must be finite")]
     InvalidScaleFactor,
+    #[error("GDN dimensions must be non-zero and value_heads must be divisible by key_heads")]
+    InvalidGdnDimensions,
+    #[error("GDN scale must be finite and strictly positive")]
+    InvalidGdnScale,
+    #[error("Clover router logits must be finite: token {token}, expert {expert}")]
+    InvalidRouterLogit { token: usize, expert: usize },
+    #[error("coreset top-p must be finite and in (0, 1]")]
+    InvalidCoresetTopP,
+    #[error("Clover block coreset mass is not finite")]
+    InvalidCoresetMass,
+    #[error(transparent)]
+    Gdn(#[from] crate::clover_gdn::GdnError),
     #[error("RoPE parameters are invalid: {0}")]
     InvalidRopeParameter(String),
     #[error("attention head configuration is invalid: {0}")]
@@ -282,6 +294,34 @@ pub fn rms_norm_silu_gate(
         }
     }
     write_numeric(device, &output, shape.to_vec(), dtype)
+}
+
+/// Clover SwiGLU intermediate activation: `silu(gate) * up`.
+///
+/// This is the exact formula pinned by the Clover MoE reference in
+/// `claymore-model-clover/src/moe.rs`: the canonical FP32 [`silu_scalar`]
+/// is multiplied by the exact-widened `up` value and the product is rounded
+/// once to the input dtype at output (no intermediate rounding of the
+/// activation itself, unlike the Gemma `gelu_mul_up` path).
+pub fn silu_mul_up(device: &dyn Device, gate: &Tensor, up: &Tensor) -> Result<Tensor, OpError> {
+    if gate.layout().shape() != up.layout().shape() {
+        return Err(OpError::ShapeMismatch);
+    }
+    let shape = gate.layout().shape().to_vec();
+    let gate = read_numeric(device, gate)?;
+    let up = read_numeric(device, up)?;
+    if gate.dtype() != up.dtype() {
+        return Err(OpError::MixedDType);
+    }
+    let dtype = gate.dtype();
+    let g = gate.to_f32();
+    let u = up.to_f32();
+    let out: Vec<f32> = g
+        .iter()
+        .zip(u.iter())
+        .map(|(gate_value, up_value)| crate::activations::silu_scalar(*gate_value) * *up_value)
+        .collect();
+    write_numeric(device, &out, shape, dtype)
 }
 
 /// Row-major matrix multiplication for rank-2 F32/BF16 tensors.

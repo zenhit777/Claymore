@@ -11,6 +11,7 @@ use std::fmt;
 use claymore_core::MemoryTier;
 use claymore_device::{CpuDevice, DType, Device, DeviceKind};
 
+use crate::clover_gdn::{GdnDimensions, GdnOutputDType};
 use crate::ops::{self, OpError};
 use crate::{Bf16, Tensor};
 
@@ -53,10 +54,37 @@ pub enum OpKind {
     RowMask,
     /// Explicit `(x * scale) - bias` over the last dimension.
     ScaleBias,
+    /// Clover GDN gate derivation: FP32 decay `-exp(A_log) * softplus(a +
+    /// dt_bias)` and `sigmoid(b)` rounded to an explicit activation dtype.
+    GdnGates,
+    /// Clover causal depthwise convolution with SiLU and an explicit conv
+    /// state transition (invalid tokens do not advance history).
+    CausalConvSilu,
+    /// Clover bidirectional block-preview convolution over the clean causal
+    /// history.
+    BlockConvSilu,
+    /// Clover recurrent delta-rule commit over an FP32 state.
+    RecurrentCommit,
+    /// Clover read-only bidirectional block preview over a clean FP32 state.
+    BlockPreview,
+    /// Clover GDN RMSNorm with a SiLU output gate (FP32 until the single
+    /// final output rounding).
+    RmsNormSiluGate,
+    /// Clover SwiGLU intermediate activation `silu(gate) * up`, rounded once
+    /// at output (distinct from the Gemma `gelu_mul_up` rounding points).
+    SiluMulUp,
+    /// Clover natural routing: stable softmax, block coreset, canonical
+    /// stable-descending top-k over the score row and a single renormalizing
+    /// division. Distinct from [`OpKind::RouterTopK`]: that kind selects with
+    /// ATen's unstable `topk` over FP32 probabilities and multiplies a
+    /// per-expert scale; Clover ranks the raw FP32 logits with the canonical
+    /// stable order (ties by ascending id), masks by coreset, and never
+    /// applies a per-expert scale.
+    RouterTopKClover,
 }
 
 impl OpKind {
-    pub const ALL: [OpKind; 18] = [
+    pub const ALL: [OpKind; 26] = [
         OpKind::Add,
         OpKind::MatMul,
         OpKind::SoftmaxLastDim,
@@ -75,6 +103,14 @@ impl OpKind {
         OpKind::EmbedGather,
         OpKind::RowMask,
         OpKind::ScaleBias,
+        OpKind::GdnGates,
+        OpKind::CausalConvSilu,
+        OpKind::BlockConvSilu,
+        OpKind::RecurrentCommit,
+        OpKind::BlockPreview,
+        OpKind::RmsNormSiluGate,
+        OpKind::SiluMulUp,
+        OpKind::RouterTopKClover,
     ];
 
     pub fn name(self) -> &'static str {
@@ -97,6 +133,14 @@ impl OpKind {
             OpKind::EmbedGather => "embed_gather",
             OpKind::RowMask => "row_mask",
             OpKind::ScaleBias => "scale_bias",
+            OpKind::GdnGates => "gdn_gates",
+            OpKind::CausalConvSilu => "causal_conv_silu",
+            OpKind::BlockConvSilu => "block_conv_silu",
+            OpKind::RecurrentCommit => "recurrent_commit",
+            OpKind::BlockPreview => "block_preview",
+            OpKind::RmsNormSiluGate => "rms_norm_silu_gate",
+            OpKind::SiluMulUp => "silu_mul_up",
+            OpKind::RouterTopKClover => "router_top_k_clover",
         }
     }
 }
@@ -255,6 +299,106 @@ pub enum TensorOp<'a> {
         scale: &'a Tensor,
         bias: &'a Tensor,
     },
+    /// Clover GDN gate derivation. `a` and `b` are F32 `[tokens,
+    /// value_heads]`; `a_log` and `dt_bias` are F32 `[value_heads]`. The
+    /// output dtype of the activation values is an explicit parameter;
+    /// the decay always stays FP32.
+    GdnGates {
+        a: &'a Tensor,
+        b: &'a Tensor,
+        a_log: &'a Tensor,
+        dt_bias: &'a Tensor,
+        output_dtype: GdnOutputDType,
+    },
+    /// Clover causal depthwise conv + SiLU. `input` is F32 `[tokens,
+    /// channels]`, `weights` F32 `[channels, kernel_width]`, `valid` F32
+    /// `[tokens]` flags (non-zero marks a valid token). The conv state
+    /// history is F32 `[channels, kernel_width - 1]`; the zero-length state
+    /// of `kernel_width == 1` is carried as the contract's degenerate
+    /// one-element rank-1 tensor `[1]`, whose value is never read.
+    CausalConvSilu {
+        input: &'a Tensor,
+        history: &'a Tensor,
+        weights: &'a Tensor,
+        kernel_width: usize,
+        valid: &'a Tensor,
+        output_dtype: GdnOutputDType,
+    },
+    /// Clover bidirectional block-preview convolution. Same slots as
+    /// [`TensorOp::CausalConvSilu`] plus F32 `[channels, kernel_width - 1]`
+    /// right-context weights; the clean history is read-only.
+    BlockConvSilu {
+        input: &'a Tensor,
+        clean_history: &'a Tensor,
+        causal_weights: &'a Tensor,
+        right_weights: &'a Tensor,
+        kernel_width: usize,
+        valid: &'a Tensor,
+        output_dtype: GdnOutputDType,
+    },
+    /// Clover recurrent delta-rule commit. `q`/`k` are F32 `[tokens,
+    /// key_heads, key_dim]`, `v` F32 `[tokens, value_heads, value_dim]`,
+    /// `g`/`beta` F32 `[tokens, value_heads]`, `state` the FP32
+    /// `[value_heads, value_dim, key_dim]` input state (never mutated; the
+    /// committed state is returned as the trailing output region), `valid`
+    /// F32 `[tokens]` flags.
+    RecurrentCommit {
+        dims: GdnDimensions,
+        q: &'a Tensor,
+        k: &'a Tensor,
+        v: &'a Tensor,
+        g: &'a Tensor,
+        beta: &'a Tensor,
+        valid: &'a Tensor,
+        output_dtype: GdnOutputDType,
+        state: &'a Tensor,
+    },
+    /// Clover read-only bidirectional block preview. Same tensor slots as
+    /// [`TensorOp::RecurrentCommit`] minus `beta`, with the clean state in
+    /// place of the mutable state and three F32 `[value_heads]` calibration
+    /// vectors.
+    BlockPreview {
+        dims: GdnDimensions,
+        q: &'a Tensor,
+        k: &'a Tensor,
+        v: &'a Tensor,
+        g: &'a Tensor,
+        valid: &'a Tensor,
+        clean_state: &'a Tensor,
+        scale: f32,
+        output_dtype: GdnOutputDType,
+        logit_scale: &'a Tensor,
+        history_bias: &'a Tensor,
+        history_c: &'a Tensor,
+    },
+    /// Clover GDN RMSNorm with SiLU output gate, mirroring
+    /// [`TensorOp::RmsNorm`] plus a gate of the input shape.
+    RmsNormSiluGate {
+        input: &'a Tensor,
+        scale: &'a Tensor,
+        gate: &'a Tensor,
+        epsilon: f32,
+    },
+    /// Clover SwiGLU intermediate: `silu(gate) * up`, both F32 or both BF16,
+    /// rank-2 `[tokens, intermediate]`.
+    SiluMulUp {
+        gate: &'a Tensor,
+        up: &'a Tensor,
+    },
+    /// Clover natural routing. `logits` is F32 `[batch_size *
+    /// tokens_per_batch, experts]`, `valid` the matching F32 `[tokens]`
+    /// flags. The coreset parameters and the preview/commit mode are
+    /// explicit: no defaulting and no hidden per-expert scale.
+    RouterTopKClover {
+        logits: &'a Tensor,
+        valid: &'a Tensor,
+        batch_size: usize,
+        tokens_per_batch: usize,
+        top_k: usize,
+        coreset_enabled: bool,
+        coreset_top_p: f32,
+        preview: bool,
+    },
 }
 
 impl<'a> TensorOp<'a> {
@@ -278,6 +422,14 @@ impl<'a> TensorOp<'a> {
             TensorOp::EmbedGather { .. } => OpKind::EmbedGather,
             TensorOp::RowMask { .. } => OpKind::RowMask,
             TensorOp::ScaleBias { .. } => OpKind::ScaleBias,
+            TensorOp::GdnGates { .. } => OpKind::GdnGates,
+            TensorOp::CausalConvSilu { .. } => OpKind::CausalConvSilu,
+            TensorOp::BlockConvSilu { .. } => OpKind::BlockConvSilu,
+            TensorOp::RecurrentCommit { .. } => OpKind::RecurrentCommit,
+            TensorOp::BlockPreview { .. } => OpKind::BlockPreview,
+            TensorOp::RmsNormSiluGate { .. } => OpKind::RmsNormSiluGate,
+            TensorOp::SiluMulUp { .. } => OpKind::SiluMulUp,
+            TensorOp::RouterTopKClover { .. } => OpKind::RouterTopKClover,
         }
     }
 
@@ -321,6 +473,65 @@ impl<'a> TensorOp<'a> {
             TensorOp::EmbedGather { ids, table, .. } => vec![ids, table],
             TensorOp::RowMask { input, flags } => vec![input, flags],
             TensorOp::ScaleBias { input, scale, bias } => vec![input, scale, bias],
+            TensorOp::GdnGates {
+                a,
+                b,
+                a_log,
+                dt_bias,
+                ..
+            } => vec![a, b, a_log, dt_bias],
+            TensorOp::CausalConvSilu {
+                input,
+                history,
+                weights,
+                valid,
+                ..
+            } => vec![input, history, weights, valid],
+            TensorOp::BlockConvSilu {
+                input,
+                clean_history,
+                causal_weights,
+                right_weights,
+                valid,
+                ..
+            } => vec![input, clean_history, causal_weights, right_weights, valid],
+            TensorOp::RecurrentCommit {
+                q,
+                k,
+                v,
+                g,
+                beta,
+                valid,
+                state,
+                ..
+            } => vec![q, k, v, g, beta, valid, state],
+            TensorOp::BlockPreview {
+                q,
+                k,
+                v,
+                g,
+                valid,
+                clean_state,
+                logit_scale,
+                history_bias,
+                history_c,
+                ..
+            } => vec![
+                q,
+                k,
+                v,
+                g,
+                valid,
+                clean_state,
+                logit_scale,
+                history_bias,
+                history_c,
+            ],
+            TensorOp::RmsNormSiluGate {
+                input, scale, gate, ..
+            } => vec![input, scale, gate],
+            TensorOp::SiluMulUp { gate, up } => vec![gate, up],
+            TensorOp::RouterTopKClover { logits, valid, .. } => vec![logits, valid],
         }
     }
 
@@ -356,6 +567,36 @@ impl<'a> TensorOp<'a> {
             }
             TensorOp::RowMask { input, .. } => input.layout().shape().to_vec(),
             TensorOp::ScaleBias { input, .. } => input.layout().shape().to_vec(),
+            TensorOp::GdnGates { a, .. } => {
+                let shape = a.layout().shape();
+                vec![shape[0], 2 * shape[1]]
+            }
+            TensorOp::CausalConvSilu {
+                input,
+                kernel_width,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                let (tokens, channels) = (shape[0], shape[1]);
+                vec![tokens * channels + channels * (kernel_width - 1)]
+            }
+            TensorOp::BlockConvSilu { input, .. } => input.layout().shape().to_vec(),
+            TensorOp::RecurrentCommit { dims, valid, .. } => {
+                let tokens = valid.layout().shape()[0];
+                vec![
+                    tokens * dims.value_heads * dims.value_dim
+                        + dims.value_heads * dims.value_dim * dims.key_dim,
+                ]
+            }
+            TensorOp::BlockPreview { dims, valid, .. } => {
+                let tokens = valid.layout().shape()[0];
+                vec![tokens, dims.value_heads, dims.value_dim]
+            }
+            TensorOp::RmsNormSiluGate { input, .. } => input.layout().shape().to_vec(),
+            TensorOp::SiluMulUp { gate, .. } => gate.layout().shape().to_vec(),
+            TensorOp::RouterTopKClover { logits, top_k, .. } => {
+                vec![logits.layout().shape()[0], 2 * top_k]
+            }
         }
     }
 
@@ -604,9 +845,176 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::ScaleMismatch);
                 }
             }
+            TensorOp::GdnGates {
+                a,
+                b,
+                a_log,
+                dt_bias,
+                ..
+            } => {
+                let shape = a.layout().shape();
+                if shape.len() != 2 || shape[0] == 0 || shape[1] == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if b.layout().shape() != shape
+                    || a_log.layout().shape() != [shape[1]]
+                    || dt_bias.layout().shape() != [shape[1]]
+                {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::CausalConvSilu {
+                input,
+                history,
+                weights,
+                kernel_width,
+                valid,
+                ..
+            } => {
+                Self::validate_conv_shapes(input, *kernel_width, history, valid)?;
+                if weights.layout().shape() != [input.layout().shape()[1], *kernel_width] {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::BlockConvSilu {
+                input,
+                clean_history,
+                causal_weights,
+                right_weights,
+                kernel_width,
+                valid,
+                ..
+            } => {
+                Self::validate_conv_shapes(input, *kernel_width, clean_history, valid)?;
+                let channels = input.layout().shape()[1];
+                if causal_weights.layout().shape() != [channels, *kernel_width] {
+                    return Err(OpError::ShapeMismatch);
+                }
+                let right_shape = if *kernel_width == 1 {
+                    vec![1]
+                } else {
+                    vec![channels, *kernel_width - 1]
+                };
+                if right_weights.layout().shape() != right_shape {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::RecurrentCommit {
+                dims,
+                q,
+                k,
+                v,
+                g,
+                beta,
+                valid,
+                state,
+                ..
+            } => {
+                Self::validate_gdn_dims(*dims)?;
+                let tokens = Self::validate_gdn_qkv(dims, q, k, v, g, valid)?;
+                if beta.layout().shape() != [tokens, dims.value_heads] {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if state.layout().shape() != [dims.value_heads, dims.value_dim, dims.key_dim] {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::BlockPreview {
+                dims,
+                q,
+                k,
+                v,
+                g,
+                valid,
+                clean_state,
+                scale,
+                logit_scale,
+                history_bias,
+                history_c,
+                ..
+            } => {
+                Self::validate_gdn_dims(*dims)?;
+                if !scale.is_finite() || *scale <= 0.0 {
+                    return Err(OpError::InvalidGdnScale);
+                }
+                Self::validate_gdn_qkv(dims, q, k, v, g, valid)?;
+                if clean_state.layout().shape() != [dims.value_heads, dims.value_dim, dims.key_dim]
+                    || logit_scale.layout().shape() != [dims.value_heads]
+                    || history_bias.layout().shape() != [dims.value_heads]
+                    || history_c.layout().shape() != [dims.value_heads]
+                {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::RmsNormSiluGate {
+                input,
+                scale,
+                gate,
+                epsilon,
+            } => {
+                if input.layout().shape().is_empty() {
+                    return Err(OpError::InvalidRank);
+                }
+                let width = input.layout().shape().last().copied().unwrap_or(0);
+                if scale.layout().shape() != [width] {
+                    return Err(OpError::ScaleMismatch);
+                }
+                if gate.layout().shape() != input.layout().shape() {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if !epsilon.is_finite() || *epsilon < 0.0 {
+                    return Err(OpError::InvalidEpsilon);
+                }
+            }
+            TensorOp::SiluMulUp { gate, up } => {
+                if gate.layout().shape() != up.layout().shape() || gate.layout().shape().len() != 2
+                {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::RouterTopKClover {
+                logits,
+                valid,
+                batch_size,
+                tokens_per_batch,
+                top_k,
+                coreset_top_p,
+                ..
+            } => {
+                let Some(expected_tokens) = batch_size.checked_mul(*tokens_per_batch) else {
+                    return Err(OpError::ShapeMismatch);
+                };
+                if *batch_size == 0 || *tokens_per_batch == 0 || expected_tokens == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                let shape = logits.layout().shape();
+                if shape.len() != 2 || shape[0] != expected_tokens || shape[1] == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if *top_k == 0 || *top_k > shape[1] {
+                    return Err(OpError::InvalidTopK(*top_k, shape[1]));
+                }
+                if valid.layout().shape() != [expected_tokens] {
+                    return Err(OpError::ScaleMismatch);
+                }
+                if !coreset_top_p.is_finite() || *coreset_top_p <= 0.0 || *coreset_top_p > 1.0 {
+                    return Err(OpError::InvalidCoresetTopP);
+                }
+            }
         }
         let output_dtype = match self {
             TensorOp::Widen { .. } => DType::F32,
+            // The GDN references consume exact-widened FP32 and emit FP32
+            // regions (BF16 activations are rounded to their BF16 value but
+            // represented in FP32, exactly as the pinned PyTorch path
+            // materializes and immediately widens them; the recurrent state
+            // is always FP32). The Clover router consumes FP32 logits.
+            TensorOp::GdnGates { .. }
+            | TensorOp::CausalConvSilu { .. }
+            | TensorOp::BlockConvSilu { .. }
+            | TensorOp::RecurrentCommit { .. }
+            | TensorOp::BlockPreview { .. }
+            | TensorOp::RouterTopKClover { .. } => DType::F32,
             _ => dtype,
         };
         Ok(ValidatedOp {
@@ -620,6 +1028,75 @@ impl<'a> TensorOp<'a> {
             alias_rule: self.alias_rule(),
             device_instance_id: inputs[primary].storage().device_instance_id(),
         })
+    }
+
+    /// Shared shape rule for the two convolutions: rank-2 `[tokens,
+    /// channels]` input, a rank-2 `[channels, kernel_width - 1]` history
+    /// (the zero-length state of `kernel_width == 1`, which the layout
+    /// contract cannot express as an empty dimension, is carried as the
+    /// degenerate one-element rank-1 tensor `[1]` whose value is never
+    /// read), and rank-1 `[tokens]` validity flags.
+    fn validate_conv_shapes(
+        input: &Tensor,
+        kernel_width: usize,
+        history: &Tensor,
+        valid: &Tensor,
+    ) -> Result<(), OpError> {
+        let shape = input.layout().shape();
+        if shape.len() != 2 || shape[0] == 0 || shape[1] == 0 || kernel_width == 0 {
+            return Err(OpError::ShapeMismatch);
+        }
+        let (tokens, channels) = (shape[0], shape[1]);
+        let history_shape: Vec<usize> = if kernel_width == 1 {
+            vec![1]
+        } else {
+            vec![channels, kernel_width - 1]
+        };
+        if history.layout().shape() != history_shape || valid.layout().shape() != [tokens] {
+            return Err(OpError::ShapeMismatch);
+        }
+        Ok(())
+    }
+
+    fn validate_gdn_dims(dims: GdnDimensions) -> Result<(), OpError> {
+        if dims.key_heads == 0
+            || dims.value_heads == 0
+            || dims.key_dim == 0
+            || dims.value_dim == 0
+            || dims.value_heads % dims.key_heads != 0
+        {
+            return Err(OpError::InvalidGdnDimensions);
+        }
+        Ok(())
+    }
+
+    /// Shared q/k/v/gate/flag shape rule for the recurrent stages; returns
+    /// the token count after checking it against every declared dimension.
+    fn validate_gdn_qkv(
+        dims: &GdnDimensions,
+        q: &Tensor,
+        k: &Tensor,
+        v: &Tensor,
+        g: &Tensor,
+        valid: &Tensor,
+    ) -> Result<usize, OpError> {
+        let shape = q.layout().shape();
+        if shape.len() != 3
+            || shape[0] == 0
+            || shape[1] != dims.key_heads
+            || shape[2] != dims.key_dim
+        {
+            return Err(OpError::ShapeMismatch);
+        }
+        let tokens = shape[0];
+        if k.layout().shape() != shape
+            || v.layout().shape() != [tokens, dims.value_heads, dims.value_dim]
+            || g.layout().shape() != [tokens, dims.value_heads]
+            || valid.layout().shape() != [tokens]
+        {
+            return Err(OpError::ShapeMismatch);
+        }
+        Ok(tokens)
     }
 }
 
@@ -704,6 +1181,57 @@ pub enum ShapeSignature {
         numel: usize,
         width: usize,
     },
+    /// CPU-reference-only signatures: these contracts have no CUDA launch
+    /// configuration (the capability table never declares them for a CUDA
+    /// backend), so the launch-grid rule declines and the exact capability
+    /// match stays the single gate.
+    GdnGates {
+        tokens: usize,
+        value_heads: usize,
+        output_dtype: GdnOutputDType,
+    },
+    ConvSilu {
+        tokens: usize,
+        channels: usize,
+        kernel_width: usize,
+        bidirectional: bool,
+        output_dtype: GdnOutputDType,
+    },
+    RecurrentCommit {
+        tokens: usize,
+        key_heads: usize,
+        value_heads: usize,
+        key_dim: usize,
+        value_dim: usize,
+        output_dtype: GdnOutputDType,
+    },
+    BlockPreview {
+        tokens: usize,
+        key_heads: usize,
+        value_heads: usize,
+        key_dim: usize,
+        value_dim: usize,
+        scale: f32,
+        output_dtype: GdnOutputDType,
+    },
+    RmsNormSiluGate {
+        rows: usize,
+        width: usize,
+        epsilon: f32,
+    },
+    SiluMulUp {
+        numel: usize,
+    },
+    RouterTopKClover {
+        rows: usize,
+        experts: usize,
+        top_k: usize,
+        batch_size: usize,
+        tokens_per_batch: usize,
+        coreset: bool,
+        coreset_top_p: f32,
+        preview: bool,
+    },
 }
 
 /// CUDA grid limits for the launch configurations used by the Claymore kernels.
@@ -739,6 +1267,16 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
         ShapeSignature::EmbedGather { tokens, width, .. } => (tokens, width.div_ceil(256)),
         ShapeSignature::RowMask { rows, width } => (rows, width.div_ceil(256)),
         ShapeSignature::ScaleBias { numel, .. } => (numel.div_ceil(256), 1),
+        // CPU reference contracts: no CUDA kernel exists, so the capability
+        // table (never declaring these for a CUDA backend) is the gate, and
+        // there is no launch grid to bound.
+        ShapeSignature::GdnGates { .. }
+        | ShapeSignature::ConvSilu { .. }
+        | ShapeSignature::RecurrentCommit { .. }
+        | ShapeSignature::BlockPreview { .. }
+        | ShapeSignature::RmsNormSiluGate { .. }
+        | ShapeSignature::SiluMulUp { .. }
+        | ShapeSignature::RouterTopKClover { .. } => return None,
     };
     if grid_x > CUDA_GRID_X_MAX {
         return Some(UnsupportedReason::LaunchLimit {
@@ -854,6 +1392,104 @@ impl TensorOp<'_> {
             TensorOp::ScaleBias { input, .. } => ShapeSignature::ScaleBias {
                 numel: input.layout().numel(),
                 width: input.layout().shape()[1],
+            },
+            TensorOp::GdnGates {
+                a, output_dtype, ..
+            } => {
+                let shape = a.layout().shape();
+                ShapeSignature::GdnGates {
+                    tokens: shape[0],
+                    value_heads: shape[1],
+                    output_dtype: *output_dtype,
+                }
+            }
+            TensorOp::CausalConvSilu {
+                input,
+                kernel_width,
+                output_dtype,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                ShapeSignature::ConvSilu {
+                    tokens: shape[0],
+                    channels: shape[1],
+                    kernel_width: *kernel_width,
+                    bidirectional: false,
+                    output_dtype: *output_dtype,
+                }
+            }
+            TensorOp::BlockConvSilu {
+                input,
+                kernel_width,
+                output_dtype,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                ShapeSignature::ConvSilu {
+                    tokens: shape[0],
+                    channels: shape[1],
+                    kernel_width: *kernel_width,
+                    bidirectional: true,
+                    output_dtype: *output_dtype,
+                }
+            }
+            TensorOp::RecurrentCommit {
+                dims,
+                valid,
+                output_dtype,
+                ..
+            } => ShapeSignature::RecurrentCommit {
+                tokens: valid.layout().shape()[0],
+                key_heads: dims.key_heads,
+                value_heads: dims.value_heads,
+                key_dim: dims.key_dim,
+                value_dim: dims.value_dim,
+                output_dtype: *output_dtype,
+            },
+            TensorOp::BlockPreview {
+                dims,
+                valid,
+                scale,
+                output_dtype,
+                ..
+            } => ShapeSignature::BlockPreview {
+                tokens: valid.layout().shape()[0],
+                key_heads: dims.key_heads,
+                value_heads: dims.value_heads,
+                key_dim: dims.key_dim,
+                value_dim: dims.value_dim,
+                scale: *scale,
+                output_dtype: *output_dtype,
+            },
+            TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
+                let width = input.layout().shape().last().copied().unwrap_or(0);
+                ShapeSignature::RmsNormSiluGate {
+                    rows: input.layout().numel() / width,
+                    width,
+                    epsilon: *epsilon,
+                }
+            }
+            TensorOp::SiluMulUp { gate, .. } => ShapeSignature::SiluMulUp {
+                numel: gate.layout().numel(),
+            },
+            TensorOp::RouterTopKClover {
+                logits,
+                batch_size,
+                tokens_per_batch,
+                top_k,
+                coreset_enabled,
+                coreset_top_p,
+                preview,
+                ..
+            } => ShapeSignature::RouterTopKClover {
+                rows: logits.layout().shape()[0],
+                experts: logits.layout().shape()[1],
+                top_k: *top_k,
+                batch_size: *batch_size,
+                tokens_per_batch: *tokens_per_batch,
+                coreset: *coreset_enabled,
+                coreset_top_p: *coreset_top_p,
+                preview: *preview,
             },
         }
     }
@@ -1132,8 +1768,11 @@ impl TensorDispatcher {
             None if !capabilities
                 .supported_ops
                 .iter()
-                .any(|entry| entry.dtype == validated.dtype) =>
+                .any(|entry| entry.kind == validated.kind && entry.dtype == validated.dtype) =>
             {
+                // The kind is declared, but never with this dtype: the
+                // refusal is a dtype refusal for this operation, never a
+                // hint that some substitute dtype might run.
                 UnsupportedReason::DType {
                     dtype: validated.dtype,
                 }
@@ -1372,7 +2011,7 @@ impl CpuReferenceBackend {
     }
 }
 
-const CPU_OPS: [OpSupport; 34] = {
+const CPU_OPS: [OpSupport; 44] = {
     const fn entry(kind: OpKind, dtype: DType) -> OpSupport {
         OpSupport {
             kind,
@@ -1418,6 +2057,27 @@ const CPU_OPS: [OpSupport; 34] = {
         entry(OpKind::RowMask, DType::BF16),
         entry(OpKind::ScaleBias, DType::F32),
         entry(OpKind::ScaleBias, DType::BF16),
+        // Clover primitives. The GDN references and the Clover router are
+        // declared for FP32 tensors only: the pinned upstream path widens
+        // BF16 activations exactly before these stages (the only
+        // cross-dtype step stays the explicit `Widen` kind), the conv state
+        // and recurrent state are FP32 by contract, and the activation
+        // rounding precision is an explicit `GdnOutputDType` parameter of
+        // the operation, not a tensor dtype. The single declared exception
+        // is the zero-length conv state of `kernel_width == 1`, carried as
+        // the contract's degenerate one-element history tensor.
+        entry(OpKind::GdnGates, DType::F32),
+        entry(OpKind::CausalConvSilu, DType::F32),
+        entry(OpKind::BlockConvSilu, DType::F32),
+        entry(OpKind::RecurrentCommit, DType::F32),
+        entry(OpKind::BlockPreview, DType::F32),
+        entry(OpKind::RouterTopKClover, DType::F32),
+        // Tensor-dtype-preserving activations: input and output share the
+        // tensor dtype, FP32 until the single final output rounding.
+        entry(OpKind::RmsNormSiluGate, DType::F32),
+        entry(OpKind::RmsNormSiluGate, DType::BF16),
+        entry(OpKind::SiluMulUp, DType::F32),
+        entry(OpKind::SiluMulUp, DType::BF16),
     ]
 };
 
@@ -1490,6 +2150,124 @@ impl TensorComputeBackend for CpuReferenceBackend {
             TensorOp::ScaleBias { input, scale, bias } => {
                 crate::diffusion::scale_bias(&self.device, input, scale, bias)
             }
+            TensorOp::GdnGates {
+                a,
+                b,
+                a_log,
+                dt_bias,
+                output_dtype,
+            } => crate::clover_gdn::gdn_gates_op(&self.device, a, b, a_log, dt_bias, *output_dtype),
+            TensorOp::CausalConvSilu {
+                input,
+                history,
+                weights,
+                kernel_width,
+                valid,
+                output_dtype,
+            } => crate::clover_gdn::causal_conv_silu_op(
+                &self.device,
+                input,
+                history,
+                weights,
+                *kernel_width,
+                valid,
+                *output_dtype,
+            ),
+            TensorOp::BlockConvSilu {
+                input,
+                clean_history,
+                causal_weights,
+                right_weights,
+                kernel_width,
+                valid,
+                output_dtype,
+            } => crate::clover_gdn::block_conv_silu_op(
+                &self.device,
+                input,
+                clean_history,
+                causal_weights,
+                right_weights,
+                *kernel_width,
+                valid,
+                *output_dtype,
+            ),
+            TensorOp::RecurrentCommit {
+                dims,
+                q,
+                k,
+                v,
+                g,
+                beta,
+                valid,
+                output_dtype,
+                state,
+            } => crate::clover_gdn::recurrent_commit_op(
+                &self.device,
+                *dims,
+                q,
+                k,
+                v,
+                g,
+                beta,
+                valid,
+                *output_dtype,
+                state,
+            ),
+            TensorOp::BlockPreview {
+                dims,
+                q,
+                k,
+                v,
+                g,
+                valid,
+                clean_state,
+                scale,
+                output_dtype,
+                logit_scale,
+                history_bias,
+                history_c,
+            } => crate::clover_gdn::block_preview_op(
+                &self.device,
+                *dims,
+                q,
+                k,
+                v,
+                g,
+                valid,
+                clean_state,
+                *scale,
+                *output_dtype,
+                logit_scale,
+                history_bias,
+                history_c,
+            ),
+            TensorOp::RmsNormSiluGate {
+                input,
+                scale,
+                gate,
+                epsilon,
+            } => ops::rms_norm_silu_gate(&self.device, input, scale, gate, *epsilon),
+            TensorOp::SiluMulUp { gate, up } => ops::silu_mul_up(&self.device, gate, up),
+            TensorOp::RouterTopKClover {
+                logits,
+                valid,
+                batch_size,
+                tokens_per_batch,
+                top_k,
+                coreset_enabled,
+                coreset_top_p,
+                preview,
+            } => crate::clover_router::router_top_k_clover(
+                &self.device,
+                logits,
+                valid,
+                *batch_size,
+                *tokens_per_batch,
+                *top_k,
+                *coreset_enabled,
+                *coreset_top_p,
+                *preview,
+            ),
         }
     }
 }
@@ -1808,14 +2586,23 @@ mod tests {
 
     #[test]
     fn cpu_capabilities_cover_both_dtypes_for_every_operation() {
-        // Every operation is declared for both F32 and BF16, with two typed
-        // exceptions fixed by the contract's shape rules: `widen` is defined
-        // for BF16 inputs only (BF16 -> F32 is the sole cross-dtype operation)
-        // and the router operates on FP32-normalized scores only.
+        // Every operation is declared for both F32 and BF16, with typed
+        // exceptions fixed by the contract: `widen` is defined for BF16
+        // inputs only (BF16 -> F32 is the sole cross-dtype operation), both
+        // routers operate on FP32 scores only, and the GDN references are
+        // FP32-tensor contracts (exact-widened activations, FP32 state; the
+        // activation rounding precision is an explicit operation parameter,
+        // not a tensor dtype).
         let capabilities = CpuReferenceBackend::new().capabilities();
         let single_dtype_ops = [
             (OpKind::Widen, DType::BF16),
             (OpKind::RouterTopK, DType::F32),
+            (OpKind::GdnGates, DType::F32),
+            (OpKind::CausalConvSilu, DType::F32),
+            (OpKind::BlockConvSilu, DType::F32),
+            (OpKind::RecurrentCommit, DType::F32),
+            (OpKind::BlockPreview, DType::F32),
+            (OpKind::RouterTopKClover, DType::F32),
         ];
         assert_eq!(
             capabilities.supported_ops.len(),
@@ -1845,6 +2632,139 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn clover_signatures_carry_parameters_and_decline_the_cuda_grid_rule() {
+        let device = CpuDevice::new();
+        let f32_tensor = |shape: Vec<usize>, values: &[f32]| {
+            let mut bytes = Vec::new();
+            for value in values {
+                bytes.extend_from_slice(&value.to_ne_bytes());
+            }
+            let mut storage = device
+                .allocate(MemoryTier::Host, bytes.len() as u64)
+                .unwrap();
+            device.write(storage.as_mut(), 0, &bytes).unwrap();
+            Tensor::new(storage, shape, DType::F32).unwrap()
+        };
+        assert_eq!(
+            TensorOp::GdnGates {
+                a: &f32_tensor(vec![4, 2], &[0.0; 8]),
+                b: &f32_tensor(vec![4, 2], &[0.0; 8]),
+                a_log: &f32_tensor(vec![2], &[0.0; 2]),
+                dt_bias: &f32_tensor(vec![2], &[0.0; 2]),
+                output_dtype: GdnOutputDType::BF16,
+            }
+            .shape_signature(),
+            ShapeSignature::GdnGates {
+                tokens: 4,
+                value_heads: 2,
+                output_dtype: GdnOutputDType::BF16,
+            }
+        );
+        assert_eq!(
+            TensorOp::BlockConvSilu {
+                input: &f32_tensor(vec![3, 2], &[0.0; 6]),
+                clean_history: &f32_tensor(vec![2, 3], &[0.0; 6]),
+                causal_weights: &f32_tensor(vec![2, 4], &[0.0; 8]),
+                right_weights: &f32_tensor(vec![2, 3], &[0.0; 6]),
+                kernel_width: 4,
+                valid: &f32_tensor(vec![3], &[1.0; 3]),
+                output_dtype: GdnOutputDType::F32,
+            }
+            .shape_signature(),
+            ShapeSignature::ConvSilu {
+                tokens: 3,
+                channels: 2,
+                kernel_width: 4,
+                bidirectional: true,
+                output_dtype: GdnOutputDType::F32,
+            }
+        );
+        assert_eq!(
+            TensorOp::RouterTopKClover {
+                logits: &f32_tensor(vec![6, 4], &[0.0; 24]),
+                valid: &f32_tensor(vec![6], &[1.0; 6]),
+                batch_size: 3,
+                tokens_per_batch: 2,
+                top_k: 2,
+                coreset_enabled: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }
+            .shape_signature(),
+            ShapeSignature::RouterTopKClover {
+                rows: 6,
+                experts: 4,
+                top_k: 2,
+                batch_size: 3,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }
+        );
+        // CPU reference signatures carry no CUDA launch grid: the capability
+        // table is the single gate, and the grid rule declines them all.
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RecurrentCommit {
+                tokens: usize::MAX,
+                key_heads: 1,
+                value_heads: 1,
+                key_dim: 1,
+                value_dim: 1,
+                output_dtype: GdnOutputDType::F32,
+            }),
+            None
+        );
+        // Validation rules: bad dimensions and a degenerate conv history are
+        // typed contract errors before any backend is consulted.
+        let q = f32_tensor(vec![1, 2, 2], &[0.0; 4]);
+        let k = f32_tensor(vec![1, 2, 2], &[0.0; 4]);
+        let v = f32_tensor(vec![1, 3, 2], &[0.0; 6]);
+        let g = f32_tensor(vec![1, 3], &[0.0; 3]);
+        let beta = f32_tensor(vec![1, 3], &[0.0; 3]);
+        let valid = f32_tensor(vec![1], &[1.0]);
+        let state = f32_tensor(vec![3, 2, 2], &[0.0; 12]);
+        let request = ExecutionRequest::new(TensorOp::RecurrentCommit {
+            dims: GdnDimensions {
+                key_heads: 2,
+                value_heads: 3,
+                key_dim: 2,
+                value_dim: 2,
+            },
+            q: &q,
+            k: &k,
+            v: &v,
+            g: &g,
+            beta: &beta,
+            valid: &valid,
+            output_dtype: GdnOutputDType::F32,
+            state: &state,
+        });
+        assert_eq!(
+            dispatcher().0.plan(&request).unwrap_err(),
+            DispatchError::Contract(OpError::InvalidGdnDimensions)
+        );
+        let input = f32_tensor(vec![2, 2], &[0.0; 4]);
+        // A `[2, 2]` history cannot be the `[channels, kernel_width - 1]`
+        // conv state of a width-4 kernel: typed shape refusal.
+        let history = f32_tensor(vec![2, 2], &[0.0; 4]);
+        let weights = f32_tensor(vec![2, 4], &[0.0; 8]);
+        let valid = f32_tensor(vec![2], &[1.0; 2]);
+        let request = ExecutionRequest::new(TensorOp::CausalConvSilu {
+            input: &input,
+            history: &history,
+            weights: &weights,
+            kernel_width: 4,
+            valid: &valid,
+            output_dtype: GdnOutputDType::F32,
+        });
+        assert_eq!(
+            dispatcher().0.plan(&request).unwrap_err(),
+            DispatchError::Contract(OpError::ShapeMismatch)
+        );
     }
 
     #[test]
