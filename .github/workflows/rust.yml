@@ -42,6 +42,15 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run tests
         run: cargo test --workspace --all-targets --locked
+      # Les outils de la campagne d'audit #57 (derivation des bornes, enveloppes
+      # union, attribution de dtype, combinaison des rapports G3) sont ce qui
+      # produit les nombres cites dans docs/audits : leurs tests unitaires sont
+      # donc sous CI. Aucune dependance n'est installee -- les modules charges par
+      # la decouverte (g3_combine_reports, g4_compare, g4_dtype_attribution,
+      # g5_bounds) ne utilisent que la bibliotheque standard, et les generateurs
+      # qui importent torch ne sont pas importables par un test.
+      - name: Run the M11 audit tool unit tests
+        run: python3 -m unittest discover tools/m11 -v
       # Mesure, pas une assertion : l'image du runner n'est pas l'oracle de
       # parite (glibc 2.39, voir crates/claymore-model-gemma/tests/
       # kernel_order_parity.rs). Cette etape publie le jeu de divergence de
