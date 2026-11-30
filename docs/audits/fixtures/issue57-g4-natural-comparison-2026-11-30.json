@@ -1,0 +1,3182 @@
+{
+  "comparison": [
+    {
+      "control_minimum": 0,
+      "metric": "first_expert_flip_layer",
+      "natural": 1,
+      "reason": "natural flip at L1, control minimum L0",
+      "verdict": "inside_envelope"
+    },
+    {
+      "control_minimum": 0.25,
+      "metric": "terminal_top1_agreement",
+      "natural": 0.875,
+      "reason": "7/8 natural rows agree",
+      "verdict": "inside_envelope"
+    },
+    {
+      "control_minimum": 3.5,
+      "metric": "terminal_top10_mean_overlap",
+      "natural": 8.125,
+      "reason": "65/80 natural overlap",
+      "verdict": "inside_envelope"
+    },
+    {
+      "cases": [
+        {
+          "control_max_rel_l2": 0.002499849497206338,
+          "layer": 0,
+          "natural_rel_l2": 2.096744e-39,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.03313236736208439,
+          "layer": 1,
+          "natural_rel_l2": 0.00181954,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.044704385806301455,
+          "layer": 2,
+          "natural_rel_l2": 0.00442756,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07531019407371596,
+          "layer": 4,
+          "natural_rel_l2": 0.01756714,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0939195678710827,
+          "layer": 5,
+          "natural_rel_l2": 0.01912145,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0915278721917834,
+          "layer": 6,
+          "natural_rel_l2": 0.02802248,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.12945604833640528,
+          "layer": 8,
+          "natural_rel_l2": 0.07786927,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13272899055858117,
+          "layer": 9,
+          "natural_rel_l2": 0.04269273,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.15271129541702283,
+          "layer": 10,
+          "natural_rel_l2": 0.04335008,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.166565124587502,
+          "layer": 12,
+          "natural_rel_l2": 0.1159803,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18070613417576492,
+          "layer": 13,
+          "natural_rel_l2": 0.1723289,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.20625843353015116,
+          "layer": 14,
+          "natural_rel_l2": 0.2182702,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.24303275980379577,
+          "layer": 16,
+          "natural_rel_l2": 0.4391685,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22320862233100086,
+          "layer": 17,
+          "natural_rel_l2": 0.2178018,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2650269781560719,
+          "layer": 18,
+          "natural_rel_l2": 0.379908,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.25513892057358695,
+          "layer": 20,
+          "natural_rel_l2": 0.2408999,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2638045300589939,
+          "layer": 21,
+          "natural_rel_l2": 0.1811211,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26992471440629917,
+          "layer": 22,
+          "natural_rel_l2": 0.1821764,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.392414393045659,
+          "layer": 24,
+          "natural_rel_l2": 0.7423771,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37011126636182085,
+          "layer": 25,
+          "natural_rel_l2": 0.52118,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3776845161292161,
+          "layer": 26,
+          "natural_rel_l2": 0.5764661,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4735567947997204,
+          "layer": 28,
+          "natural_rel_l2": 0.5371912,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.38537669072045827,
+          "layer": 29,
+          "natural_rel_l2": 0.3769594,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.463535238453198,
+          "layer": 30,
+          "natural_rel_l2": 0.6777435,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41697058726276987,
+          "layer": 32,
+          "natural_rel_l2": 0.2680205,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42117418099257686,
+          "layer": 33,
+          "natural_rel_l2": 0.5613126,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41791092317056383,
+          "layer": 34,
+          "natural_rel_l2": 0.4440546,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.30382028241672226,
+          "layer": 36,
+          "natural_rel_l2": 0.4923277,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2740331759209408,
+          "layer": 37,
+          "natural_rel_l2": 0.418971,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26987098861403086,
+          "layer": 38,
+          "natural_rel_l2": 0.2193842,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.00436995013673003,
+          "layer": 0,
+          "natural_rel_l2": 9.158889e-05,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.027085831923068574,
+          "layer": 1,
+          "natural_rel_l2": 0.005098647,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.042752892998614594,
+          "layer": 2,
+          "natural_rel_l2": 0.01152942,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.06407739905124109,
+          "layer": 4,
+          "natural_rel_l2": 0.04879905,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07370035861484585,
+          "layer": 5,
+          "natural_rel_l2": 0.0489205,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.08271297098248548,
+          "layer": 6,
+          "natural_rel_l2": 0.164244,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.14019455743873555,
+          "layer": 8,
+          "natural_rel_l2": 0.1307914,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.17567279903305308,
+          "layer": 9,
+          "natural_rel_l2": 0.1473199,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22139231845813906,
+          "layer": 10,
+          "natural_rel_l2": 0.1183316,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1596572770750836,
+          "layer": 12,
+          "natural_rel_l2": 0.3181456,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2076208194266568,
+          "layer": 13,
+          "natural_rel_l2": 0.06065373,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.23802177544406775,
+          "layer": 14,
+          "natural_rel_l2": 0.1577626,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22841021144191845,
+          "layer": 16,
+          "natural_rel_l2": 0.4183171,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3103512595660489,
+          "layer": 17,
+          "natural_rel_l2": 0.5173511,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2612109468475541,
+          "layer": 18,
+          "natural_rel_l2": 0.842833,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.28985854571145414,
+          "layer": 20,
+          "natural_rel_l2": 0.482082,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42942507553839204,
+          "layer": 21,
+          "natural_rel_l2": 0.7402546,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3910507807289184,
+          "layer": 22,
+          "natural_rel_l2": 0.5765941,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4972689143753036,
+          "layer": 24,
+          "natural_rel_l2": 1.152573,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.476093368857859,
+          "layer": 25,
+          "natural_rel_l2": 0.4171301,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.7033198623450125,
+          "layer": 26,
+          "natural_rel_l2": 0.9808329,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48672384123348944,
+          "layer": 28,
+          "natural_rel_l2": 0.7745018,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.49603043266634056,
+          "layer": 29,
+          "natural_rel_l2": 0.8138679,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5703372623307551,
+          "layer": 30,
+          "natural_rel_l2": 0.7303718,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.6608223896649077,
+          "layer": 32,
+          "natural_rel_l2": 0.4007787,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4722282536527212,
+          "layer": 33,
+          "natural_rel_l2": 1.054936,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5369884324052931,
+          "layer": 34,
+          "natural_rel_l2": 0.69005,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.47920092849093243,
+          "layer": 36,
+          "natural_rel_l2": 0.5508103,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5051466617008099,
+          "layer": 37,
+          "natural_rel_l2": 0.2817359,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4633656058282111,
+          "layer": 38,
+          "natural_rel_l2": 0.5895391,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.04258351955848789,
+          "layer": 3,
+          "natural_rel_l2": 0.02594948,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.11196375725194345,
+          "layer": 7,
+          "natural_rel_l2": 0.08755502,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18432347984617944,
+          "layer": 11,
+          "natural_rel_l2": 0.259087,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2850366366504994,
+          "layer": 15,
+          "natural_rel_l2": 0.5016612,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3164143221268614,
+          "layer": 19,
+          "natural_rel_l2": 0.6309558,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37233080178443995,
+          "layer": 23,
+          "natural_rel_l2": 0.4807271,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48766069266591267,
+          "layer": 27,
+          "natural_rel_l2": 0.9514207,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.573014836284333,
+          "layer": 31,
+          "natural_rel_l2": 0.8624711,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.528529511849564,
+          "layer": 35,
+          "natural_rel_l2": 0.9637557,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.39607454064101566,
+          "layer": 39,
+          "natural_rel_l2": 0.7606571,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.05605270929688859,
+          "layer": 3,
+          "natural_rel_l2": 0.0328256,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13760958000977624,
+          "layer": 7,
+          "natural_rel_l2": 0.03576093,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2129634155197909,
+          "layer": 11,
+          "natural_rel_l2": 0.2411379,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3110980210358011,
+          "layer": 15,
+          "natural_rel_l2": 0.4235503,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3555775018017987,
+          "layer": 19,
+          "natural_rel_l2": 0.450972,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4047286123812323,
+          "layer": 23,
+          "natural_rel_l2": 0.5679397,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5980154301663726,
+          "layer": 27,
+          "natural_rel_l2": 0.9411415,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5802564955935576,
+          "layer": 31,
+          "natural_rel_l2": 0.7570564,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4383177685863625,
+          "layer": 35,
+          "natural_rel_l2": 0.9379148,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1501824998452025,
+          "layer": 39,
+          "natural_rel_l2": 0.3459728,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.002499849497206338,
+          "layer": 0,
+          "natural_rel_l2": 2.48644e-39,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.03313236736208439,
+          "layer": 1,
+          "natural_rel_l2": 0.002507759,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.044704385806301455,
+          "layer": 2,
+          "natural_rel_l2": 0.004446896,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07531019407371596,
+          "layer": 4,
+          "natural_rel_l2": 0.02466523,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0939195678710827,
+          "layer": 5,
+          "natural_rel_l2": 0.0243452,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0915278721917834,
+          "layer": 6,
+          "natural_rel_l2": 0.03973255,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.12945604833640528,
+          "layer": 8,
+          "natural_rel_l2": 0.07872225,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13272899055858117,
+          "layer": 9,
+          "natural_rel_l2": 0.05597902,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.15271129541702283,
+          "layer": 10,
+          "natural_rel_l2": 0.03516016,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.166565124587502,
+          "layer": 12,
+          "natural_rel_l2": 0.1321811,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18070613417576492,
+          "layer": 13,
+          "natural_rel_l2": 0.2002361,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.20625843353015116,
+          "layer": 14,
+          "natural_rel_l2": 0.2453471,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.24303275980379577,
+          "layer": 16,
+          "natural_rel_l2": 0.3707176,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22320862233100086,
+          "layer": 17,
+          "natural_rel_l2": 0.2764063,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2650269781560719,
+          "layer": 18,
+          "natural_rel_l2": 0.4064181,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.25513892057358695,
+          "layer": 20,
+          "natural_rel_l2": 0.3598691,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2638045300589939,
+          "layer": 21,
+          "natural_rel_l2": 0.2153351,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26992471440629917,
+          "layer": 22,
+          "natural_rel_l2": 0.1673801,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.392414393045659,
+          "layer": 24,
+          "natural_rel_l2": 0.5268686,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37011126636182085,
+          "layer": 25,
+          "natural_rel_l2": 0.5468897,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3776845161292161,
+          "layer": 26,
+          "natural_rel_l2": 0.5117579,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4735567947997204,
+          "layer": 28,
+          "natural_rel_l2": 0.8054577,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.38537669072045827,
+          "layer": 29,
+          "natural_rel_l2": 0.3969786,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.463535238453198,
+          "layer": 30,
+          "natural_rel_l2": 0.5832786,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41697058726276987,
+          "layer": 32,
+          "natural_rel_l2": 0.3667918,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42117418099257686,
+          "layer": 33,
+          "natural_rel_l2": 0.5916828,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41791092317056383,
+          "layer": 34,
+          "natural_rel_l2": 0.3446175,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.30382028241672226,
+          "layer": 36,
+          "natural_rel_l2": 0.3722829,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2740331759209408,
+          "layer": 37,
+          "natural_rel_l2": 0.1570979,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26987098861403086,
+          "layer": 38,
+          "natural_rel_l2": 0.2298663,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.00436995013673003,
+          "layer": 0,
+          "natural_rel_l2": 9.725426e-05,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.027085831923068574,
+          "layer": 1,
+          "natural_rel_l2": 0.0009239924,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.042752892998614594,
+          "layer": 2,
+          "natural_rel_l2": 0.007770095,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.06407739905124109,
+          "layer": 4,
+          "natural_rel_l2": 0.06130444,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07370035861484585,
+          "layer": 5,
+          "natural_rel_l2": 0.08226077,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.08271297098248548,
+          "layer": 6,
+          "natural_rel_l2": 0.162188,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.14019455743873555,
+          "layer": 8,
+          "natural_rel_l2": 0.1402015,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.17567279903305308,
+          "layer": 9,
+          "natural_rel_l2": 0.1012954,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22139231845813906,
+          "layer": 10,
+          "natural_rel_l2": 0.2745242,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1596572770750836,
+          "layer": 12,
+          "natural_rel_l2": 0.2881517,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2076208194266568,
+          "layer": 13,
+          "natural_rel_l2": 0.08767983,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.23802177544406775,
+          "layer": 14,
+          "natural_rel_l2": 0.1693351,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22841021144191845,
+          "layer": 16,
+          "natural_rel_l2": 0.4390533,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3103512595660489,
+          "layer": 17,
+          "natural_rel_l2": 0.4069696,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2612109468475541,
+          "layer": 18,
+          "natural_rel_l2": 0.6019448,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.28985854571145414,
+          "layer": 20,
+          "natural_rel_l2": 0.610063,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42942507553839204,
+          "layer": 21,
+          "natural_rel_l2": 1.083733,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3910507807289184,
+          "layer": 22,
+          "natural_rel_l2": 1.389864,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4972689143753036,
+          "layer": 24,
+          "natural_rel_l2": 1.212125,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.476093368857859,
+          "layer": 25,
+          "natural_rel_l2": 0.2441773,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.7033198623450125,
+          "layer": 26,
+          "natural_rel_l2": 0.8690088,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48672384123348944,
+          "layer": 28,
+          "natural_rel_l2": 0.8985429,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.49603043266634056,
+          "layer": 29,
+          "natural_rel_l2": 0.7769631,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5703372623307551,
+          "layer": 30,
+          "natural_rel_l2": 1.054664,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.6608223896649077,
+          "layer": 32,
+          "natural_rel_l2": 0.2965303,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4722282536527212,
+          "layer": 33,
+          "natural_rel_l2": 1.352707,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5369884324052931,
+          "layer": 34,
+          "natural_rel_l2": 0.949478,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.47920092849093243,
+          "layer": 36,
+          "natural_rel_l2": 0.5889749,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5051466617008099,
+          "layer": 37,
+          "natural_rel_l2": 0.1906149,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4633656058282111,
+          "layer": 38,
+          "natural_rel_l2": 0.5321079,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.04258351955848789,
+          "layer": 3,
+          "natural_rel_l2": 0.02594948,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.11196375725194345,
+          "layer": 7,
+          "natural_rel_l2": 0.08755502,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18432347984617944,
+          "layer": 11,
+          "natural_rel_l2": 0.259087,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2850366366504994,
+          "layer": 15,
+          "natural_rel_l2": 0.5016612,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3164143221268614,
+          "layer": 19,
+          "natural_rel_l2": 0.6309558,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37233080178443995,
+          "layer": 23,
+          "natural_rel_l2": 0.4807271,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48766069266591267,
+          "layer": 27,
+          "natural_rel_l2": 0.9514207,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.573014836284333,
+          "layer": 31,
+          "natural_rel_l2": 0.9227091,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.528529511849564,
+          "layer": 35,
+          "natural_rel_l2": 0.9637557,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.39607454064101566,
+          "layer": 39,
+          "natural_rel_l2": 0.7606571,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.05605270929688859,
+          "layer": 3,
+          "natural_rel_l2": 0.0328256,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13760958000977624,
+          "layer": 7,
+          "natural_rel_l2": 0.04846052,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2129634155197909,
+          "layer": 11,
+          "natural_rel_l2": 0.2411379,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3110980210358011,
+          "layer": 15,
+          "natural_rel_l2": 0.4235503,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3555775018017987,
+          "layer": 19,
+          "natural_rel_l2": 0.6392016,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4047286123812323,
+          "layer": 23,
+          "natural_rel_l2": 0.7931257,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5980154301663726,
+          "layer": 27,
+          "natural_rel_l2": 0.9411415,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5802564955935576,
+          "layer": 31,
+          "natural_rel_l2": 0.7570564,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4383177685863625,
+          "layer": 35,
+          "natural_rel_l2": 0.9379148,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1501824998452025,
+          "layer": 39,
+          "natural_rel_l2": 0.3459728,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        }
+      ],
+      "metric": "per_layer_state_rel_l2"
+    }
+  ],
+  "control": {
+    "min_first_expert_flip_layer": 0,
+    "min_terminal_top10_mean_overlap": 3.5,
+    "min_terminal_top1_agreement": 0.25,
+    "state_max_rel_l2": {
+      "conv_rel_l2": {
+        "0": 0.002499849497206338,
+        "1": 0.03313236736208439,
+        "2": 0.044704385806301455,
+        "3": 0.0,
+        "4": 0.07531019407371596,
+        "5": 0.0939195678710827,
+        "6": 0.0915278721917834,
+        "7": 0.0,
+        "8": 0.12945604833640528,
+        "9": 0.13272899055858117,
+        "10": 0.15271129541702283,
+        "11": 0.0,
+        "12": 0.166565124587502,
+        "13": 0.18070613417576492,
+        "14": 0.20625843353015116,
+        "15": 0.0,
+        "16": 0.24303275980379577,
+        "17": 0.22320862233100086,
+        "18": 0.2650269781560719,
+        "19": 0.0,
+        "20": 0.25513892057358695,
+        "21": 0.2638045300589939,
+        "22": 0.26992471440629917,
+        "23": 0.0,
+        "24": 0.392414393045659,
+        "25": 0.37011126636182085,
+        "26": 0.3776845161292161,
+        "27": 0.0,
+        "28": 0.4735567947997204,
+        "29": 0.38537669072045827,
+        "30": 0.463535238453198,
+        "31": 0.0,
+        "32": 0.41697058726276987,
+        "33": 0.42117418099257686,
+        "34": 0.41791092317056383,
+        "35": 0.0,
+        "36": 0.30382028241672226,
+        "37": 0.2740331759209408,
+        "38": 0.26987098861403086,
+        "39": 0.0
+      },
+      "kv_keys_rel_l2": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0,
+        "3": 0.04258351955848789,
+        "4": 0.0,
+        "5": 0.0,
+        "6": 0.0,
+        "7": 0.11196375725194345,
+        "8": 0.0,
+        "9": 0.0,
+        "10": 0.0,
+        "11": 0.18432347984617944,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0,
+        "15": 0.2850366366504994,
+        "16": 0.0,
+        "17": 0.0,
+        "18": 0.0,
+        "19": 0.3164143221268614,
+        "20": 0.0,
+        "21": 0.0,
+        "22": 0.0,
+        "23": 0.37233080178443995,
+        "24": 0.0,
+        "25": 0.0,
+        "26": 0.0,
+        "27": 0.48766069266591267,
+        "28": 0.0,
+        "29": 0.0,
+        "30": 0.0,
+        "31": 0.573014836284333,
+        "32": 0.0,
+        "33": 0.0,
+        "34": 0.0,
+        "35": 0.528529511849564,
+        "36": 0.0,
+        "37": 0.0,
+        "38": 0.0,
+        "39": 0.39607454064101566
+      },
+      "kv_values_rel_l2": {
+        "0": 0.0,
+        "1": 0.0,
+        "2": 0.0,
+        "3": 0.05605270929688859,
+        "4": 0.0,
+        "5": 0.0,
+        "6": 0.0,
+        "7": 0.13760958000977624,
+        "8": 0.0,
+        "9": 0.0,
+        "10": 0.0,
+        "11": 0.2129634155197909,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0,
+        "15": 0.3110980210358011,
+        "16": 0.0,
+        "17": 0.0,
+        "18": 0.0,
+        "19": 0.3555775018017987,
+        "20": 0.0,
+        "21": 0.0,
+        "22": 0.0,
+        "23": 0.4047286123812323,
+        "24": 0.0,
+        "25": 0.0,
+        "26": 0.0,
+        "27": 0.5980154301663726,
+        "28": 0.0,
+        "29": 0.0,
+        "30": 0.0,
+        "31": 0.5802564955935576,
+        "32": 0.0,
+        "33": 0.0,
+        "34": 0.0,
+        "35": 0.4383177685863625,
+        "36": 0.0,
+        "37": 0.0,
+        "38": 0.0,
+        "39": 0.1501824998452025
+      },
+      "ssm_rel_l2": {
+        "0": 0.00436995013673003,
+        "1": 0.027085831923068574,
+        "2": 0.042752892998614594,
+        "3": 0.0,
+        "4": 0.06407739905124109,
+        "5": 0.07370035861484585,
+        "6": 0.08271297098248548,
+        "7": 0.0,
+        "8": 0.14019455743873555,
+        "9": 0.17567279903305308,
+        "10": 0.22139231845813906,
+        "11": 0.0,
+        "12": 0.1596572770750836,
+        "13": 0.2076208194266568,
+        "14": 0.23802177544406775,
+        "15": 0.0,
+        "16": 0.22841021144191845,
+        "17": 0.3103512595660489,
+        "18": 0.2612109468475541,
+        "19": 0.0,
+        "20": 0.28985854571145414,
+        "21": 0.42942507553839204,
+        "22": 0.3910507807289184,
+        "23": 0.0,
+        "24": 0.4972689143753036,
+        "25": 0.476093368857859,
+        "26": 0.7033198623450125,
+        "27": 0.0,
+        "28": 0.48672384123348944,
+        "29": 0.49603043266634056,
+        "30": 0.5703372623307551,
+        "31": 0.0,
+        "32": 0.6608223896649077,
+        "33": 0.4722282536527212,
+        "34": 0.5369884324052931,
+        "35": 0.0,
+        "36": 0.47920092849093243,
+        "37": 0.5051466617008099,
+        "38": 0.4633656058282111,
+        "39": 0.0
+      }
+    },
+    "variant_count": 96
+  },
+  "gate": "G4",
+  "issue": 57,
+  "natural": {
+    "logits": [
+      {
+        "claymore_top": 48,
+        "row": 0,
+        "top10_overlap": 4,
+        "top10_total": 10,
+        "upstream_top": 5566
+      },
+      {
+        "claymore_top": 1167,
+        "row": 1,
+        "top10_overlap": 9,
+        "top10_total": 10,
+        "upstream_top": 1167
+      },
+      {
+        "claymore_top": 198,
+        "row": 2,
+        "top10_overlap": 8,
+        "top10_total": 10,
+        "upstream_top": 198
+      },
+      {
+        "claymore_top": 9707,
+        "row": 3,
+        "top10_overlap": 4,
+        "top10_total": 10,
+        "upstream_top": 9707
+      },
+      {
+        "claymore_top": 5566,
+        "row": 0,
+        "top10_overlap": 10,
+        "top10_total": 10,
+        "upstream_top": 5566
+      },
+      {
+        "claymore_top": 1167,
+        "row": 1,
+        "top10_overlap": 10,
+        "top10_total": 10,
+        "upstream_top": 1167
+      },
+      {
+        "claymore_top": 198,
+        "row": 2,
+        "top10_overlap": 10,
+        "top10_total": 10,
+        "upstream_top": 198
+      },
+      {
+        "claymore_top": 9707,
+        "row": 3,
+        "top10_overlap": 10,
+        "top10_total": 10,
+        "upstream_top": 9707
+      }
+    ],
+    "routing": {
+      "continuation": {
+        "first_set_flip_layer": 3,
+        "order_only_flips": 3,
+        "set_mismatches": 34
+      },
+      "prefill": {
+        "first_set_flip_layer": 1,
+        "order_only_flips": 17,
+        "set_mismatches": 130
+      },
+      "preview": {
+        "first_set_flip_layer": 6,
+        "order_only_flips": 18,
+        "set_mismatches": 120
+      }
+    }
+  },
+  "outside_envelope": [
+    {
+      "cases": [
+        {
+          "control_max_rel_l2": 0.002499849497206338,
+          "layer": 0,
+          "natural_rel_l2": 2.096744e-39,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.03313236736208439,
+          "layer": 1,
+          "natural_rel_l2": 0.00181954,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.044704385806301455,
+          "layer": 2,
+          "natural_rel_l2": 0.00442756,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07531019407371596,
+          "layer": 4,
+          "natural_rel_l2": 0.01756714,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0939195678710827,
+          "layer": 5,
+          "natural_rel_l2": 0.01912145,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0915278721917834,
+          "layer": 6,
+          "natural_rel_l2": 0.02802248,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.12945604833640528,
+          "layer": 8,
+          "natural_rel_l2": 0.07786927,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13272899055858117,
+          "layer": 9,
+          "natural_rel_l2": 0.04269273,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.15271129541702283,
+          "layer": 10,
+          "natural_rel_l2": 0.04335008,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.166565124587502,
+          "layer": 12,
+          "natural_rel_l2": 0.1159803,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18070613417576492,
+          "layer": 13,
+          "natural_rel_l2": 0.1723289,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.20625843353015116,
+          "layer": 14,
+          "natural_rel_l2": 0.2182702,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.24303275980379577,
+          "layer": 16,
+          "natural_rel_l2": 0.4391685,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22320862233100086,
+          "layer": 17,
+          "natural_rel_l2": 0.2178018,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2650269781560719,
+          "layer": 18,
+          "natural_rel_l2": 0.379908,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.25513892057358695,
+          "layer": 20,
+          "natural_rel_l2": 0.2408999,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2638045300589939,
+          "layer": 21,
+          "natural_rel_l2": 0.1811211,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26992471440629917,
+          "layer": 22,
+          "natural_rel_l2": 0.1821764,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.392414393045659,
+          "layer": 24,
+          "natural_rel_l2": 0.7423771,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37011126636182085,
+          "layer": 25,
+          "natural_rel_l2": 0.52118,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3776845161292161,
+          "layer": 26,
+          "natural_rel_l2": 0.5764661,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4735567947997204,
+          "layer": 28,
+          "natural_rel_l2": 0.5371912,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.38537669072045827,
+          "layer": 29,
+          "natural_rel_l2": 0.3769594,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.463535238453198,
+          "layer": 30,
+          "natural_rel_l2": 0.6777435,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41697058726276987,
+          "layer": 32,
+          "natural_rel_l2": 0.2680205,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42117418099257686,
+          "layer": 33,
+          "natural_rel_l2": 0.5613126,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41791092317056383,
+          "layer": 34,
+          "natural_rel_l2": 0.4440546,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.30382028241672226,
+          "layer": 36,
+          "natural_rel_l2": 0.4923277,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2740331759209408,
+          "layer": 37,
+          "natural_rel_l2": 0.418971,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26987098861403086,
+          "layer": 38,
+          "natural_rel_l2": 0.2193842,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.00436995013673003,
+          "layer": 0,
+          "natural_rel_l2": 9.158889e-05,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.027085831923068574,
+          "layer": 1,
+          "natural_rel_l2": 0.005098647,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.042752892998614594,
+          "layer": 2,
+          "natural_rel_l2": 0.01152942,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.06407739905124109,
+          "layer": 4,
+          "natural_rel_l2": 0.04879905,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07370035861484585,
+          "layer": 5,
+          "natural_rel_l2": 0.0489205,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.08271297098248548,
+          "layer": 6,
+          "natural_rel_l2": 0.164244,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.14019455743873555,
+          "layer": 8,
+          "natural_rel_l2": 0.1307914,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.17567279903305308,
+          "layer": 9,
+          "natural_rel_l2": 0.1473199,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22139231845813906,
+          "layer": 10,
+          "natural_rel_l2": 0.1183316,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1596572770750836,
+          "layer": 12,
+          "natural_rel_l2": 0.3181456,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2076208194266568,
+          "layer": 13,
+          "natural_rel_l2": 0.06065373,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.23802177544406775,
+          "layer": 14,
+          "natural_rel_l2": 0.1577626,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22841021144191845,
+          "layer": 16,
+          "natural_rel_l2": 0.4183171,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3103512595660489,
+          "layer": 17,
+          "natural_rel_l2": 0.5173511,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2612109468475541,
+          "layer": 18,
+          "natural_rel_l2": 0.842833,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.28985854571145414,
+          "layer": 20,
+          "natural_rel_l2": 0.482082,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42942507553839204,
+          "layer": 21,
+          "natural_rel_l2": 0.7402546,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3910507807289184,
+          "layer": 22,
+          "natural_rel_l2": 0.5765941,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4972689143753036,
+          "layer": 24,
+          "natural_rel_l2": 1.152573,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.476093368857859,
+          "layer": 25,
+          "natural_rel_l2": 0.4171301,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.7033198623450125,
+          "layer": 26,
+          "natural_rel_l2": 0.9808329,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48672384123348944,
+          "layer": 28,
+          "natural_rel_l2": 0.7745018,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.49603043266634056,
+          "layer": 29,
+          "natural_rel_l2": 0.8138679,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5703372623307551,
+          "layer": 30,
+          "natural_rel_l2": 0.7303718,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.6608223896649077,
+          "layer": 32,
+          "natural_rel_l2": 0.4007787,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4722282536527212,
+          "layer": 33,
+          "natural_rel_l2": 1.054936,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5369884324052931,
+          "layer": 34,
+          "natural_rel_l2": 0.69005,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.47920092849093243,
+          "layer": 36,
+          "natural_rel_l2": 0.5508103,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5051466617008099,
+          "layer": 37,
+          "natural_rel_l2": 0.2817359,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4633656058282111,
+          "layer": 38,
+          "natural_rel_l2": 0.5895391,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.04258351955848789,
+          "layer": 3,
+          "natural_rel_l2": 0.02594948,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.11196375725194345,
+          "layer": 7,
+          "natural_rel_l2": 0.08755502,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18432347984617944,
+          "layer": 11,
+          "natural_rel_l2": 0.259087,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2850366366504994,
+          "layer": 15,
+          "natural_rel_l2": 0.5016612,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3164143221268614,
+          "layer": 19,
+          "natural_rel_l2": 0.6309558,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37233080178443995,
+          "layer": 23,
+          "natural_rel_l2": 0.4807271,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48766069266591267,
+          "layer": 27,
+          "natural_rel_l2": 0.9514207,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.573014836284333,
+          "layer": 31,
+          "natural_rel_l2": 0.8624711,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.528529511849564,
+          "layer": 35,
+          "natural_rel_l2": 0.9637557,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.39607454064101566,
+          "layer": 39,
+          "natural_rel_l2": 0.7606571,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.05605270929688859,
+          "layer": 3,
+          "natural_rel_l2": 0.0328256,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13760958000977624,
+          "layer": 7,
+          "natural_rel_l2": 0.03576093,
+          "pass": "prefill",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2129634155197909,
+          "layer": 11,
+          "natural_rel_l2": 0.2411379,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3110980210358011,
+          "layer": 15,
+          "natural_rel_l2": 0.4235503,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3555775018017987,
+          "layer": 19,
+          "natural_rel_l2": 0.450972,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4047286123812323,
+          "layer": 23,
+          "natural_rel_l2": 0.5679397,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5980154301663726,
+          "layer": 27,
+          "natural_rel_l2": 0.9411415,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5802564955935576,
+          "layer": 31,
+          "natural_rel_l2": 0.7570564,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4383177685863625,
+          "layer": 35,
+          "natural_rel_l2": 0.9379148,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1501824998452025,
+          "layer": 39,
+          "natural_rel_l2": 0.3459728,
+          "pass": "prefill",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.002499849497206338,
+          "layer": 0,
+          "natural_rel_l2": 2.48644e-39,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.03313236736208439,
+          "layer": 1,
+          "natural_rel_l2": 0.002507759,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.044704385806301455,
+          "layer": 2,
+          "natural_rel_l2": 0.004446896,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07531019407371596,
+          "layer": 4,
+          "natural_rel_l2": 0.02466523,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0939195678710827,
+          "layer": 5,
+          "natural_rel_l2": 0.0243452,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.0915278721917834,
+          "layer": 6,
+          "natural_rel_l2": 0.03973255,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.12945604833640528,
+          "layer": 8,
+          "natural_rel_l2": 0.07872225,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13272899055858117,
+          "layer": 9,
+          "natural_rel_l2": 0.05597902,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.15271129541702283,
+          "layer": 10,
+          "natural_rel_l2": 0.03516016,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.166565124587502,
+          "layer": 12,
+          "natural_rel_l2": 0.1321811,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18070613417576492,
+          "layer": 13,
+          "natural_rel_l2": 0.2002361,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.20625843353015116,
+          "layer": 14,
+          "natural_rel_l2": 0.2453471,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.24303275980379577,
+          "layer": 16,
+          "natural_rel_l2": 0.3707176,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22320862233100086,
+          "layer": 17,
+          "natural_rel_l2": 0.2764063,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2650269781560719,
+          "layer": 18,
+          "natural_rel_l2": 0.4064181,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.25513892057358695,
+          "layer": 20,
+          "natural_rel_l2": 0.3598691,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2638045300589939,
+          "layer": 21,
+          "natural_rel_l2": 0.2153351,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26992471440629917,
+          "layer": 22,
+          "natural_rel_l2": 0.1673801,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.392414393045659,
+          "layer": 24,
+          "natural_rel_l2": 0.5268686,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37011126636182085,
+          "layer": 25,
+          "natural_rel_l2": 0.5468897,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3776845161292161,
+          "layer": 26,
+          "natural_rel_l2": 0.5117579,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4735567947997204,
+          "layer": 28,
+          "natural_rel_l2": 0.8054577,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.38537669072045827,
+          "layer": 29,
+          "natural_rel_l2": 0.3969786,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.463535238453198,
+          "layer": 30,
+          "natural_rel_l2": 0.5832786,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41697058726276987,
+          "layer": 32,
+          "natural_rel_l2": 0.3667918,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42117418099257686,
+          "layer": 33,
+          "natural_rel_l2": 0.5916828,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.41791092317056383,
+          "layer": 34,
+          "natural_rel_l2": 0.3446175,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.30382028241672226,
+          "layer": 36,
+          "natural_rel_l2": 0.3722829,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2740331759209408,
+          "layer": 37,
+          "natural_rel_l2": 0.1570979,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.26987098861403086,
+          "layer": 38,
+          "natural_rel_l2": 0.2298663,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_conv_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.00436995013673003,
+          "layer": 0,
+          "natural_rel_l2": 9.725426e-05,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.027085831923068574,
+          "layer": 1,
+          "natural_rel_l2": 0.0009239924,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.042752892998614594,
+          "layer": 2,
+          "natural_rel_l2": 0.007770095,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.06407739905124109,
+          "layer": 4,
+          "natural_rel_l2": 0.06130444,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.07370035861484585,
+          "layer": 5,
+          "natural_rel_l2": 0.08226077,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.08271297098248548,
+          "layer": 6,
+          "natural_rel_l2": 0.162188,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.14019455743873555,
+          "layer": 8,
+          "natural_rel_l2": 0.1402015,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.17567279903305308,
+          "layer": 9,
+          "natural_rel_l2": 0.1012954,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22139231845813906,
+          "layer": 10,
+          "natural_rel_l2": 0.2745242,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1596572770750836,
+          "layer": 12,
+          "natural_rel_l2": 0.2881517,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2076208194266568,
+          "layer": 13,
+          "natural_rel_l2": 0.08767983,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.23802177544406775,
+          "layer": 14,
+          "natural_rel_l2": 0.1693351,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.22841021144191845,
+          "layer": 16,
+          "natural_rel_l2": 0.4390533,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3103512595660489,
+          "layer": 17,
+          "natural_rel_l2": 0.4069696,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2612109468475541,
+          "layer": 18,
+          "natural_rel_l2": 0.6019448,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.28985854571145414,
+          "layer": 20,
+          "natural_rel_l2": 0.610063,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.42942507553839204,
+          "layer": 21,
+          "natural_rel_l2": 1.083733,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3910507807289184,
+          "layer": 22,
+          "natural_rel_l2": 1.389864,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4972689143753036,
+          "layer": 24,
+          "natural_rel_l2": 1.212125,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.476093368857859,
+          "layer": 25,
+          "natural_rel_l2": 0.2441773,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.7033198623450125,
+          "layer": 26,
+          "natural_rel_l2": 0.8690088,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48672384123348944,
+          "layer": 28,
+          "natural_rel_l2": 0.8985429,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.49603043266634056,
+          "layer": 29,
+          "natural_rel_l2": 0.7769631,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5703372623307551,
+          "layer": 30,
+          "natural_rel_l2": 1.054664,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.6608223896649077,
+          "layer": 32,
+          "natural_rel_l2": 0.2965303,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4722282536527212,
+          "layer": 33,
+          "natural_rel_l2": 1.352707,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5369884324052931,
+          "layer": 34,
+          "natural_rel_l2": 0.949478,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.47920092849093243,
+          "layer": 36,
+          "natural_rel_l2": 0.5889749,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5051466617008099,
+          "layer": 37,
+          "natural_rel_l2": 0.1906149,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4633656058282111,
+          "layer": 38,
+          "natural_rel_l2": 0.5321079,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "gdn_ssm_state",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.04258351955848789,
+          "layer": 3,
+          "natural_rel_l2": 0.02594948,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.11196375725194345,
+          "layer": 7,
+          "natural_rel_l2": 0.08755502,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_key",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.18432347984617944,
+          "layer": 11,
+          "natural_rel_l2": 0.259087,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2850366366504994,
+          "layer": 15,
+          "natural_rel_l2": 0.5016612,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3164143221268614,
+          "layer": 19,
+          "natural_rel_l2": 0.6309558,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.37233080178443995,
+          "layer": 23,
+          "natural_rel_l2": 0.4807271,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.48766069266591267,
+          "layer": 27,
+          "natural_rel_l2": 0.9514207,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.573014836284333,
+          "layer": 31,
+          "natural_rel_l2": 0.9227091,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.528529511849564,
+          "layer": 35,
+          "natural_rel_l2": 0.9637557,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.39607454064101566,
+          "layer": 39,
+          "natural_rel_l2": 0.7606571,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_key",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.05605270929688859,
+          "layer": 3,
+          "natural_rel_l2": 0.0328256,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.13760958000977624,
+          "layer": 7,
+          "natural_rel_l2": 0.04846052,
+          "pass": "continuation",
+          "reason": "natural relative L2 within the control maximum",
+          "stage": "kv_value",
+          "verdict": "inside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.2129634155197909,
+          "layer": 11,
+          "natural_rel_l2": 0.2411379,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3110980210358011,
+          "layer": 15,
+          "natural_rel_l2": 0.4235503,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.3555775018017987,
+          "layer": 19,
+          "natural_rel_l2": 0.6392016,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4047286123812323,
+          "layer": 23,
+          "natural_rel_l2": 0.7931257,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5980154301663726,
+          "layer": 27,
+          "natural_rel_l2": 0.9411415,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.5802564955935576,
+          "layer": 31,
+          "natural_rel_l2": 0.7570564,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.4383177685863625,
+          "layer": 35,
+          "natural_rel_l2": 0.9379148,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        },
+        {
+          "control_max_rel_l2": 0.1501824998452025,
+          "layer": 39,
+          "natural_rel_l2": 0.3459728,
+          "pass": "continuation",
+          "reason": "natural relative L2 exceeds the control maximum",
+          "stage": "kv_value",
+          "verdict": "outside_envelope"
+        }
+      ],
+      "metric": "per_layer_state_rel_l2"
+    }
+  ],
+  "schema_version": 1,
+  "source_natural_log": {
+    "path": "docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt",
+    "sha256": "0e157570933af5b71f4531668973ce776aca04d1cf137d0d4c6d8e0db2089c3a"
+  },
+  "source_report": {
+    "path": "docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json",
+    "sha256": "998fb468712aaa172de21b3342088365959cc3cba3c5c33257e7b332bc38d7b0"
+  },
+  "status": "measured_pending_architect_approval"
+}

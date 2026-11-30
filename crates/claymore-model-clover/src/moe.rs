@@ -20,8 +20,6 @@ pub enum CloverMoeError {
     NonFiniteLogit { token: usize, expert: usize },
     #[error("top-p must be finite and in (0, 1], got {0}")]
     InvalidTopP(f32),
-    #[error("token {token} has no finite route after coreset filtering")]
-    EmptyTokenRoute { token: usize },
     #[error("missing routed expert weights for expert {0}")]
     MissingExpert(usize),
     #[error("expert {expert} weight shape is invalid: {reason}")]
@@ -198,6 +196,7 @@ impl CloverMoeRouter {
         let mut dispatch: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
         for token in 0..token_count {
             let row = &logits[token * self.num_experts..(token + 1) * self.num_experts];
+            let probabilities = &probabilities[token];
             let batch_mask = allowed
                 .as_ref()
                 .map(|masks| &masks[token / tokens_per_batch]);
@@ -218,31 +217,25 @@ impl CloverMoeRouter {
             }
             let mut candidates = claymore_tensor::stable_descending_order(&scores);
             candidates.truncate(self.experts_per_token);
-
-            let maximum = candidates
-                .iter()
-                .map(|&expert| scores[expert])
-                .fold(f32::NEG_INFINITY, f32::max);
-            if !maximum.is_finite() {
-                return Err(CloverMoeError::EmptyTokenRoute { token });
-            }
+            // Issue #57 fidelity: route weights follow the pinned upstream
+            // sequence exactly — gather the full-row softmax probabilities of
+            // the selected experts (a coreset-masked expert has upstream
+            // probability exactly zero because upstream masks the logits
+            // before the softmax) and renormalize once by the selected sum
+            // clamped at 1e-12. A softmax re-derived only over the selected
+            // scores is algebraically identical but rounds differently.
             let mut selected = Vec::with_capacity(candidates.len());
             let mut denominator = 0.0f32;
             for &expert in &candidates {
-                // A -inf score (coreset or batch masked) contributes exactly
-                // zero weight; a finite score gets the shifted-exponential
-                // softmax numerator.
-                let score = if scores[expert] == f32::NEG_INFINITY {
+                let probability = if scores[expert] == f32::NEG_INFINITY {
                     0.0
                 } else {
-                    (scores[expert] - maximum).exp()
+                    probabilities[expert]
                 };
-                selected.push(score);
-                denominator += score;
+                selected.push(probability);
+                denominator += probability;
             }
-            if !denominator.is_finite() || denominator <= 0.0 {
-                return Err(CloverMoeError::EmptyTokenRoute { token });
-            }
+            let denominator = denominator.max(1e-12);
             let weights: Vec<f32> = selected
                 .into_iter()
                 .map(|value| value / denominator)
@@ -558,6 +551,52 @@ fn dot_bf16_f32(input: &[Bf16], weights: &[Bf16]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #57: route weights must follow the pinned upstream normalization
+    /// sequence (mirrors `tools/m11/gen_m114_reference.py` `routing_from_logits`):
+    /// probabilities = softmax(full row); weights = probabilities[gathered ids]
+    /// renormalized by a single division over the selected sum clamped at
+    /// `1e-12`. A re-derived softmax restricted to the selected scores
+    /// (shifted by the selected maximum) is algebraically identical but rounds
+    /// differently in FP32, so this test pins the exact operation order.
+    #[test]
+    fn route_weights_follow_upstream_gather_renormalize_sequence() {
+        let logits = claymore_tensor::clover_gdn_upstream_fixtures::MOE_LOGITS;
+        let ids = claymore_tensor::clover_gdn_upstream_fixtures::MOE_IDS;
+        let token_count = 4usize;
+        let expert_count = 8usize;
+        let mut valid = Vec::with_capacity(token_count);
+        valid.extend_from_slice(&[true; 4]);
+        let plan = CloverMoeRouter {
+            num_experts: expert_count,
+            experts_per_token: 2,
+            coreset_enabled: true,
+            coreset_top_p: 0.8,
+        }
+        .route(logits, token_count, &valid, false)
+        .unwrap();
+        for token in 0..token_count {
+            let row = &logits[token * expert_count..(token + 1) * expert_count];
+            let probabilities = softmax(row);
+            let route = &plan.routes[token];
+            for slot in 0..2 {
+                assert_eq!(route.expert_ids[slot], ids[token * 2 + slot] as usize);
+            }
+            let mut selected_sum = 0.0f32;
+            for &expert in &route.expert_ids {
+                selected_sum += probabilities[expert];
+            }
+            let denominator = selected_sum.max(1e-12);
+            for (slot, &expert) in route.expert_ids.iter().enumerate() {
+                let expected = probabilities[expert] / denominator;
+                assert_eq!(
+                    route.weights[slot].to_bits(),
+                    expected.to_bits(),
+                    "token {token} slot {slot} (expert {expert}): expected upstream gather/renormalize bits of the full-row softmax probability"
+                );
+            }
+        }
+    }
 
     fn router(coreset: bool) -> CloverMoeRouter {
         CloverMoeRouter {

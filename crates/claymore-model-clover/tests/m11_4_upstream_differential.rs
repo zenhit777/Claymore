@@ -336,6 +336,11 @@ impl Report {
     }
 }
 
+/// Return the values sampled by the differential comparator, preserving its stride.
+fn sampled_prefix(values: &[f32], stride: usize, count: usize) -> Vec<f32> {
+    values.iter().step_by(stride).take(count).copied().collect()
+}
+
 /// Compare one strided reference sample against a freshly computed slice.
 #[allow(clippy::too_many_arguments)]
 fn compare_sample(
@@ -715,7 +720,11 @@ fn compare_pass_layers(
                                 .take(6)
                                 .map(|value| *value as f32)
                                 .collect::<Vec<f32>>(),
-                            actual.iter().take(6).copied().collect::<Vec<f32>>(),
+                            sampled_prefix(
+                                &actual[row * config.hidden_size..(row + 1) * config.hidden_size],
+                                hidden_stride,
+                                6,
+                            ),
                         );
                     }
                 }
@@ -1297,4 +1306,10 @@ fn natural_routing_matches_upstream_to_the_routing_frontier() {
 #[ignore = "requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)"]
 fn pinned_upstream_routing_matches_the_full_numeric_chain() {
     replay(true);
+}
+
+#[test]
+fn diagnostic_probe_uses_the_same_stride_as_the_numeric_comparison() {
+    let flattened = [10.0, 99.0, 20.0, 99.0, 30.0, 99.0];
+    assert_eq!(sampled_prefix(&flattened, 2, 3), vec![10.0, 20.0, 30.0]);
 }

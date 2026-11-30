@@ -186,7 +186,10 @@ def f32_bits(value: float) -> int:
 def rust_const(name: str, tensor) -> str:
     values = tensor.detach().to(torch.float32).cpu().contiguous().reshape(-1).tolist()
     entries = [f"f32::from_bits(0x{f32_bits(value):08x})" for value in values]
-    return f"pub const {name}: &[f32] = &[\n    " + ",\n    ".join(entries) + ",\n];"
+    # #[rustfmt::skip] keeps the committed file byte-identical to this
+    # generator's output (rustfmt would otherwise fold short constants and
+    # break the manifest fixture_source_sha256 pin).
+    return f"#[rustfmt::skip]\npub const {name}: &[f32] = &[\n    " + ",\n    ".join(entries) + ",\n];"
 
 
 def main() -> int:
@@ -382,6 +385,139 @@ def main() -> int:
     }.items():
         add(name, value)
 
+    # Softplus gate branch differential (issue #57): pinned upstream decay gate
+    # (modeling_clover_moe.py:349-350) evaluates -exp(A_log)*F.softplus(a+bias)
+    # through torch's F.softplus, whose CPU kernel returns x exactly once
+    # x > 20 and log1p(exp(x)) below. The domain covers the whole practical
+    # gate range plus the branch edges at 20 and the exp overflow edge at 88.
+    softplus_domain = torch.cat(
+        (
+            torch.linspace(-80.0, 80.0, 3201, dtype=torch.float32),
+            torch.tensor(
+                [20.0, 20.000015, 19.999998, 21.0, 60.0, 87.0, 88.0, 88.72,
+                 -88.0, 1e-8, -1e-8, 0.0],
+                dtype=torch.float32,
+            ),
+        )
+    )
+    softplus_ref = F.softplus(softplus_domain)
+    for name, value in {
+        "SOFTPLUS_DOMAIN": softplus_domain,
+        "SOFTPLUS_TORCH": softplus_ref,
+    }.items():
+        add(name, value)
+
+    # Natural MoE routing (issue #57): exact pinned upstream decision formula
+    # from tools/m11/gen_m114_reference.py `routing_from_logits` with preview
+    # disabled (no coreset): full-row FP32 softmax, argsort(descending=True,
+    # stable=True), gather selected probabilities, renormalize by the selected
+    # sum clamped at 1e-12. Four hand-picked rows: ordinary scores, a full tie
+    # at the top-k boundary, a wide exponential range with underflow, and ties
+    # among unselected experts.
+    moe_logits = torch.tensor(
+        [
+            [0.2, -0.4, 1.1, 0.3, -0.2, 0.7, 2.1, -1.3],
+            [3.0, 3.0, 1.0, -2.0, 0.5, 0.5, -1.0, 0.0],
+            [10.0, -10.0, 9.9999008, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [5.0, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1],
+        ],
+        dtype=torch.float32,
+    )
+    moe_probs = moe_logits.softmax(-1)
+    moe_ids = torch.argsort(moe_logits, dim=-1, descending=True, stable=True)[:, :2]
+    moe_weights = moe_probs.gather(-1, moe_ids)
+    moe_weights = moe_weights / moe_weights.sum(-1, keepdim=True).clamp_min(1e-12)
+    for name, value in {
+        "MOE_LOGITS": moe_logits,
+        "MOE_PROBS": moe_probs,
+        "MOE_IDS": moe_ids.to(torch.float32),
+        "MOE_WEIGHTS": moe_weights,
+    }.items():
+        add(name, value)
+
+    # MoE expert-chain nonlinearity (issue #57 complementary mission):
+    # CloverExperts.forward (upstream lines 515-531), linear_fp32_output CPU
+    # branch (lines 466-479), CloverMLP.forward (lines 509-511) and the shared
+    # expert gate (line 567). Two tokens, three experts, one coreset-masked
+    # zero-weight slot. The expected output pins the exact rounding order:
+    # BF16 gate/up projections, one BF16 round after SiLU(gate)*up, FP32 down
+    # accumulator, per-route BF16 round, FP32 route sum, final BF16, then the
+    # BF16 shared-expert gated add. The alternative constant exercises the
+    # wrong order (SiLU rounded to BF16 before the gating multiply) so the
+    # Rust differential can prove the fixture is discriminating, not vacuous.
+    def linear_fp32_output(x, weight):  # upstream lines 466-479, CPU branch.
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            return F.linear(x.float(), weight.float())
+
+    def moe_experts_forward(x, gate_up_proj, down_proj, ids, weights, double_round=False):
+        # CloverExperts.forward, upstream lines 515-531.
+        out = torch.zeros_like(x, dtype=torch.float32)
+        for expert in ids.unique().tolist():
+            token, slot = torch.where(ids == expert)
+            gate, up = F.linear(x[token], gate_up_proj[expert]).chunk(2, -1)
+            if double_round:
+                hidden = (F.silu(gate.float()).to(x.dtype).float() * up.float()).to(x.dtype)
+            else:
+                hidden = (F.silu(gate.float()) * up.float()).to(x.dtype)
+            y = linear_fp32_output(hidden, down_proj[expert])
+            routed = (y * weights[token, slot, None].float()).to(x.dtype)
+            out.index_add_(0, token, routed.float())
+        return out.to(x.dtype)
+
+    def mlp_forward(x, gate_weight, up_weight, down_weight, double_round=False):
+        # CloverMLP.forward, upstream lines 509-511.
+        gate, up = F.linear(x, gate_weight), F.linear(x, up_weight)
+        if double_round:
+            hidden = (F.silu(gate.float()).to(x.dtype).float() * up.float()).to(x.dtype)
+        else:
+            hidden = (F.silu(gate.float()) * up.float()).to(x.dtype)
+        return F.linear(hidden, down_weight)
+
+    torch.manual_seed(SEED)
+    moe_hidden, moe_intermediate, moe_experts = 4, 3, 3
+    moe_x = (torch.randn(2, moe_hidden) * 0.5).to(torch.bfloat16)
+    moe_gate_up = [
+        (torch.randn(2 * moe_intermediate, moe_hidden) * 0.5).to(torch.bfloat16)
+        for _ in range(moe_experts)
+    ]
+    moe_down = [
+        (torch.randn(moe_hidden, moe_intermediate) * 0.5).to(torch.bfloat16)
+        for _ in range(moe_experts)
+    ]
+    moe_route_ids = torch.tensor([[0, 1], [2, 1]])
+    moe_route_weights = torch.tensor([[0.75, 0.25], [0.5, 0.0]])
+    moe_routed = moe_experts_forward(moe_x, moe_gate_up, moe_down, moe_route_ids, moe_route_weights)
+    moe_routed_alt = moe_experts_forward(
+        moe_x, moe_gate_up, moe_down, moe_route_ids, moe_route_weights, double_round=True
+    )
+    shared_gate_w = (torch.randn(moe_intermediate, moe_hidden) * 0.5).to(torch.bfloat16)
+    shared_up_w = (torch.randn(moe_intermediate, moe_hidden) * 0.5).to(torch.bfloat16)
+    shared_down_w = (torch.randn(moe_hidden, moe_intermediate) * 0.5).to(torch.bfloat16)
+    shared_logit_w = (torch.randn(1, moe_hidden) * 0.5).to(torch.bfloat16)
+    # Shared expert branch, upstream line 567: `y + shared_expert(x) *
+    # shared_expert_gate(x).sigmoid()`, all in BF16.
+    moe_shared_gate = F.linear(moe_x, shared_logit_w).sigmoid()
+    for double_round, output_name in ((False, "MOE_OUTPUT"), (True, "MOE_OUTPUT_ALT")):
+        routed = moe_routed if not double_round else moe_routed_alt
+        gated_shared = mlp_forward(
+            moe_x, shared_gate_w, shared_up_w, shared_down_w, double_round=double_round
+        ) * moe_shared_gate
+        add(output_name, routed + gated_shared)
+
+    for name, value in {
+        "MOE_INPUT": moe_x,
+        "MOE_GATE_UP": torch.stack(moe_gate_up),
+        "MOE_DOWN": torch.stack(moe_down),
+        "MOE_ROUTE_IDS": moe_route_ids,
+        "MOE_ROUTE_WEIGHTS": moe_route_weights,
+        "MOE_SHARED_GATE_W": shared_gate_w,
+        "MOE_SHARED_UP_W": shared_up_w,
+        "MOE_SHARED_DOWN_W": shared_down_w,
+        "MOE_SHARED_LOGIT_W": shared_logit_w,
+        "MOE_SHARED_SIGMOID": moe_shared_gate,
+    }.items():
+        add(name, value)
+
     source = {
         "repository": "https://huggingface.co/Diffuspace/Clover-35B-A3B-Preview",
         "revision": SOURCE_REVISION,
@@ -399,6 +535,11 @@ def main() -> int:
             "GDN decay gate (-exp(A_log)*softplus(a+dt_bias))": "modeling_clover_moe.py:349-350",
             "GDN beta gate (beta = sigmoid(b))": "modeling_clover_moe.py:374",
             "attention output sigmoid gate": "modeling_clover_moe.py:447",
+            "F.softplus CPU branch (issue #57 gate domain)": "modeling_clover_moe.py:349-350",
+            "MoE natural routing (softmax/argsort-stable/gather/clamp-div, preview off)": "gen_m114_reference.py routing_from_logits",
+            "MoE expert chain (gate/up BF16, SiLU*up single round, FP32 down, route round, FP32 sum)": "modeling_clover_moe.py:515-531",
+            "MoE linear_fp32_output CPU branch": "modeling_clover_moe.py:466-479",
+            "MoE shared expert + sigmoid gate add": "modeling_clover_moe.py:509-511,567",
         },
     }
     rust_lines = [
@@ -413,6 +554,11 @@ def main() -> int:
         "NORM_ZERO_OUT", "NORM_GATE_OUT", "ROPE_OUTPUT", "ATTN_OUTPUT",
         "ATTN_GATED_OUTPUT", "MASK_COMMIT_ALLOW",
         "ROPE_BIG_COS", "ROPE_BIG_SIN", "ROPE_BIG_OUTPUT",
+        "SOFTPLUS_DOMAIN", "SOFTPLUS_TORCH",
+        "MOE_LOGITS", "MOE_PROBS", "MOE_IDS", "MOE_WEIGHTS",
+        "MOE_INPUT", "MOE_GATE_UP", "MOE_DOWN", "MOE_ROUTE_IDS", "MOE_ROUTE_WEIGHTS",
+        "MOE_SHARED_GATE_W", "MOE_SHARED_UP_W", "MOE_SHARED_DOWN_W",
+        "MOE_SHARED_LOGIT_W", "MOE_SHARED_SIGMOID", "MOE_OUTPUT", "MOE_OUTPUT_ALT",
     }
     for name, tensor in fixtures.items():
         if name in golden_names:

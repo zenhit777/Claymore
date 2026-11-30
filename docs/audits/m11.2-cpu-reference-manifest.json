@@ -1,62 +1,8 @@
 {
-  "reference_kind": "transcription",
-  "reference_kind_note": "Fixtures are produced by PyTorch transcriptions of the pinned upstream equations (see source.transcribed_functions), not by executing the upstream module. The upstream SHA-256 proves file identity, not transcription fidelity.",
-  "manual_edits": "This curated manifest was edited by hand after generation and verification: the generation_environment block records the original fixture generation (PyTorch 2.10.0+cpu); the regeneration_and_verification_environment block records the separate 2026-11-27 CPU-only environment used for the regeneration diff, the new fixtures and the --upstream-file check; transcribed_functions line ranges were re-derived against the pinned file; tolerance wording follows the agreed relative-bound terminology. The attention fixture was corrected to build its preview allow-mask through attention_allow(valid=[true,false], prefix_valid=[true], preview=true), so the second invalid query row is fully masked in accordance with upstream valid[:, None, :, None]; ATTN_OUTPUT and ATTN_GATED_OUTPUT were updated accordingly (the invalid query output is all zeros).",
-  "fixture_source_sha256": "849c99f8a1805528cf1652fa3397e205ff056e28a876c5db1de5384a24186e36",
-  "fixture_count": 17,
-  "fixture_values": 1356,
-  "source": {
-    "file": "modeling_clover_moe.py",
-    "repository": "https://huggingface.co/Diffuspace/Clover-35B-A3B-Preview",
-    "revision": "4b0402b65e523d0183a14c431955438714cb16ff",
-    "sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
-    "transcribed_functions": {
-      "CloverAttention eager attention": "modeling_clover_moe.py:443-447",
-      "CloverAttention.rotary": "modeling_clover_moe.py:395-406",
-      "CloverRMSNorm": "modeling_clover_moe.py:231-247",
-      "GDN beta gate (beta = sigmoid(b))": "modeling_clover_moe.py:374",
-      "GDN decay gate (-exp(A_log)*softplus(a+dt_bias))": "modeling_clover_moe.py:349-350",
-      "attention output sigmoid gate": "modeling_clover_moe.py:447",
-      "bd_gdn_conv1d": "modeling_clover_moe.py:51-116",
-      "bd_gdn_local_memory": "modeling_clover_moe.py:118-221",
-      "causal_conv_silu": "modeling_clover_moe.py:482-495",
-      "full_attention_mask": "modeling_clover_moe.py:428-437 (allow construction)",
-      "recurrent_commit_torch": "modeling_clover_moe.py:250-267"
-    }
-  },
-  "generator": "tools/m11/gen_cpu_reference.py",
-  "seed": 20261126,
   "device": "cpu",
-  "generation_environment": {
-    "note": "environment of the original fixture generation recorded in the initially committed fixture file (TORCH_VERSION 2.10.0+cpu)",
-    "torch_version": "2.10.0+cpu",
-    "python_version": "3.13.5 (main, Jul 15 2026, 20:25:40) [GCC 14.2.0]",
-    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
-    "machine": "x86_64",
-    "processor": "",
-    "torch_num_threads": 1,
-    "cuda_used": false,
-    "cuda_used_note": "declared by the generator at the time; the generator now reports torch.cuda.is_initialized() as an observation"
-  },
-  "regeneration_and_verification_environment": {
-    "note": "2026-11-27 CPU-only regeneration: full fixture file regenerated with the extended generator; 11 of the 13 original golden tensors (112 values) remain bit-identical to the 2.10.0+cpu originals, proven by per-constant comparison; ATTN_OUTPUT and ATTN_GATED_OUTPUT retain their valid first-query rows and now zero the fully masked invalid second-query rows per upstream; four additional golden tensors are present (MASK_COMMIT_ALLOW, ROPE_BIG_COS, ROPE_BIG_SIN, ROPE_BIG_OUTPUT); preview attention fixture corrected to include an invalid query row masked by the pinned upstream query-valid mask, with corresponding zero outputs; generator and fixture constants updated together",
-    "torch_version": "2.12.0+cu130",
-    "python_version": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
-    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
-    "machine": "x86_64",
-    "processor": "x86_64",
-    "torch_num_threads": 1,
-    "cuda_used": false,
-    "cuda_used_observation": "torch.cuda.is_initialized(), observed in-process; non-intrusive, this generator never initializes a CUDA context"
-  },
-  "upstream_verification": {
-    "expected_sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
-    "file": "modeling_clover_moe.py",
-    "observed_sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
-    "verification_environment_torch_version": "2.12.0+cu130",
-    "verified": true,
-    "note": "verified 2026-11-27 via `--upstream-file` against the local copy /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/modeling_clover_moe.py (sha256 equals the pinned SOURCE_SHA256); the same environment regenerated the fixtures, see regeneration_and_verification_environment"
-  },
+  "fixture_count": 35,
+  "fixture_source_sha256": "114e871b753cf81ae49addd5f6bd99317ee2273577f5ede93b0a1343afaa3ee6",
+  "fixture_values": 8044,
   "fixtures": {
     "ATTN_GATED_OUTPUT": {
       "dtype": "float32-widened-from-upstream-dtype",
@@ -128,6 +74,136 @@
         7
       ],
       "values": 28
+    },
+    "MOE_DOWN": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        3,
+        4,
+        3
+      ],
+      "values": 36
+    },
+    "MOE_GATE_UP": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        3,
+        6,
+        4
+      ],
+      "values": 72
+    },
+    "MOE_IDS": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        4,
+        2
+      ],
+      "values": 8
+    },
+    "MOE_INPUT": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        2,
+        4
+      ],
+      "values": 8
+    },
+    "MOE_LOGITS": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        4,
+        8
+      ],
+      "values": 32
+    },
+    "MOE_OUTPUT": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        2,
+        4
+      ],
+      "values": 8
+    },
+    "MOE_OUTPUT_ALT": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        2,
+        4
+      ],
+      "values": 8
+    },
+    "MOE_PROBS": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        4,
+        8
+      ],
+      "values": 32
+    },
+    "MOE_ROUTE_IDS": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        2,
+        2
+      ],
+      "values": 4
+    },
+    "MOE_ROUTE_WEIGHTS": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        2,
+        2
+      ],
+      "values": 4
+    },
+    "MOE_SHARED_DOWN_W": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        4,
+        3
+      ],
+      "values": 12
+    },
+    "MOE_SHARED_GATE_W": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        3,
+        4
+      ],
+      "values": 12
+    },
+    "MOE_SHARED_LOGIT_W": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        1,
+        4
+      ],
+      "values": 4
+    },
+    "MOE_SHARED_SIGMOID": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        2,
+        1
+      ],
+      "values": 2
+    },
+    "MOE_SHARED_UP_W": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        3,
+        4
+      ],
+      "values": 12
+    },
+    "MOE_WEIGHTS": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        4,
+        2
+      ],
+      "values": 8
     },
     "NORM_GATE_OUT": {
       "dtype": "float32-widened-from-upstream-dtype",
@@ -208,11 +284,70 @@
         8
       ],
       "values": 32
+    },
+    "SOFTPLUS_DOMAIN": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        3213
+      ],
+      "values": 3213
+    },
+    "SOFTPLUS_TORCH": {
+      "dtype": "float32-widened-from-upstream-dtype",
+      "shape": [
+        3213
+      ],
+      "values": 3213
+    }
+  },
+  "generation_environment": {
+    "cuda_used": false,
+    "cuda_used_observation": "torch.cuda.is_initialized(), observed in-process; non-intrusive, this generator never initializes a CUDA context",
+    "machine": "x86_64",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "python_version": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "torch_num_threads": 1,
+    "torch_version": "2.12.0+cu130"
+  },
+  "generator": "tools/m11/gen_cpu_reference.py",
+  "reference_kind": "transcription",
+  "reference_kind_note": "Fixtures are produced by PyTorch transcriptions of the pinned upstream equations (see source.transcribed_functions), not by executing the upstream module. The upstream SHA-256 proves file identity, not transcription fidelity.",
+  "seed": 20261126,
+  "source": {
+    "file": "modeling_clover_moe.py",
+    "repository": "https://huggingface.co/Diffuspace/Clover-35B-A3B-Preview",
+    "revision": "4b0402b65e523d0183a14c431955438714cb16ff",
+    "sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
+    "transcribed_functions": {
+      "CloverAttention eager attention": "modeling_clover_moe.py:443-447",
+      "CloverAttention.rotary": "modeling_clover_moe.py:395-406",
+      "CloverRMSNorm": "modeling_clover_moe.py:231-247",
+      "F.softplus CPU branch (issue #57 gate domain)": "modeling_clover_moe.py:349-350",
+      "GDN beta gate (beta = sigmoid(b))": "modeling_clover_moe.py:374",
+      "GDN decay gate (-exp(A_log)*softplus(a+dt_bias))": "modeling_clover_moe.py:349-350",
+      "MoE expert chain (gate/up BF16, SiLU*up single round, FP32 down, route round, FP32 sum)": "modeling_clover_moe.py:515-531",
+      "MoE linear_fp32_output CPU branch": "modeling_clover_moe.py:466-479",
+      "MoE natural routing (softmax/argsort-stable/gather/clamp-div, preview off)": "gen_m114_reference.py routing_from_logits",
+      "MoE shared expert + sigmoid gate add": "modeling_clover_moe.py:509-511,567",
+      "attention output sigmoid gate": "modeling_clover_moe.py:447",
+      "bd_gdn_conv1d": "modeling_clover_moe.py:51-116",
+      "bd_gdn_local_memory": "modeling_clover_moe.py:118-221",
+      "causal_conv_silu": "modeling_clover_moe.py:482-495",
+      "full_attention_mask": "modeling_clover_moe.py:428-437 (allow construction)",
+      "recurrent_commit_torch": "modeling_clover_moe.py:250-267"
     }
   },
   "tolerances": {
     "bf16_output": "relative bound 2^-7 (at most 2 BF16 ULPs of the expected value): max(abs(expected), 2^-126) / 128",
     "f32_gate": "absolute 1e-6",
     "f32_recurrent_state": "absolute 2e-6"
+  },
+  "upstream_verification": {
+    "expected_sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
+    "file": "modeling_clover_moe.py",
+    "observed_sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
+    "verification_environment_torch_version": "2.12.0+cu130",
+    "verified": true
   }
 }

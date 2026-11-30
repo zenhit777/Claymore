@@ -1,0 +1,137 @@
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/claymore-wt-57/crates/claymore-model-clover)
+    Finished `release` profile [optimized] target(s) in 1.07s
+     Running tests/issue_57_g3_noise_floor.rs (target/release/build/claymore-model-clover/b7caafac3aba6255/out/issue_57_g3_noise_floor-b7caafac3aba6255)
+
+running 1 test
+test g3_noise_floor_campaign ... [issue-57][G3] layers=40 hidden=2048 experts=256 block=32 variants=9 fixture=/home/sjteb/projets/claymore-wt-57/crates/claymore-model-clover/../../docs/audits/fixtures/issue57-g3-prompts.json
+[issue-57][G3] prompt=P0 tokens=4
+[issue-57][G3] prompt=P0 variant=baseline reference captured
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_up_s1 first expert-set flip layer=L08 token=1 got=[7, 38, 43, 123, 172, 179, 184, 225] want=[7, 38, 43, 82, 123, 172, 179, 225]
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_up_s1 first_flip_layer=Some(8) first_flip_token=1 order_only_flips=0 mean_jaccard=0.772643 min_jaccard=0.512987 top1_agreement=0.500000 top10_overlap=6.0000 max_state_rel_l2=3.961e-1
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_down_s1 first expert-set flip layer=L08 token=2 got=[0, 23, 60, 101, 146, 206, 221, 224] want=[0, 23, 101, 146, 189, 206, 221, 224]
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_down_s1 first_flip_layer=Some(8) first_flip_token=2 order_only_flips=0 mean_jaccard=0.789202 min_jaccard=0.566667 top1_agreement=0.750000 top10_overlap=6.7500 max_state_rel_l2=4.508e-1
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.653387 min_jaccard=0.401099 top1_agreement=0.500000 top10_overlap=6.2500 max_state_rel_l2=7.033e-1
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_down_s2 first expert-set flip layer=L09 token=3 got=[2, 35, 83, 95, 142, 165, 169, 180] want=[2, 83, 95, 142, 165, 169, 170, 180]
+[issue-57][G3] prompt=P0 variant=router_logits_ulp_down_s2 first_flip_layer=Some(9) first_flip_token=3 order_only_flips=0 mean_jaccard=0.889074 min_jaccard=0.649351 top1_agreement=0.750000 top10_overlap=8.0000 max_state_rel_l2=2.808e-1
+[issue-57][G3] prompt=P0 variant=router_order_blocked_64 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P0 variant=router_order_blocked_256 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P0 variant=router_order_pairwise first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P0 variant=router_order_reverse first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P1 tokens=8
+[issue-57][G3] prompt=P1 variant=baseline reference captured
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_up_s1 first expert-set flip layer=L04 token=5 got=[107, 110, 121, 124, 166, 204, 206, 226] want=[86, 110, 121, 124, 166, 204, 206, 226]
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_up_s1 first_flip_layer=Some(4) first_flip_token=5 order_only_flips=0 mean_jaccard=0.784157 min_jaccard=0.554040 top1_agreement=0.625000 top10_overlap=6.1250 max_state_rel_l2=3.626e-1
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_down_s1 first expert-set flip layer=L00 token=5 got=[26, 47, 55, 77, 79, 164, 191, 211] want=[26, 47, 55, 77, 79, 164, 211, 243]
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=5 order_only_flips=0 mean_jaccard=0.773602 min_jaccard=0.514380 top1_agreement=0.750000 top10_overlap=5.6250 max_state_rel_l2=3.971e-1
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.663259 min_jaccard=0.443673 top1_agreement=0.625000 top10_overlap=5.8750 max_state_rel_l2=5.575e-1
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_down_s2 first expert-set flip layer=L04 token=5 got=[107, 110, 121, 124, 166, 204, 206, 226] want=[86, 110, 121, 124, 166, 204, 206, 226]
+[issue-57][G3] prompt=P1 variant=router_logits_ulp_down_s2 first_flip_layer=Some(4) first_flip_token=5 order_only_flips=0 mean_jaccard=0.830143 min_jaccard=0.628716 top1_agreement=0.625000 top10_overlap=7.0000 max_state_rel_l2=3.030e-1
+[issue-57][G3] prompt=P1 variant=router_order_blocked_64 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P1 variant=router_order_blocked_256 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P1 variant=router_order_pairwise first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P1 variant=router_order_reverse first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P2 tokens=16
+[issue-57][G3] prompt=P2 variant=baseline reference captured
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_up_s1 first expert-set flip layer=L00 token=12 got=[3, 42, 133, 201, 203, 213, 217, 254] want=[3, 20, 42, 133, 201, 213, 217, 254]
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=12 order_only_flips=0 mean_jaccard=0.807171 min_jaccard=0.592544 top1_agreement=0.687500 top10_overlap=6.6250 max_state_rel_l2=3.225e-1
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_down_s1 first expert-set flip layer=L01 token=8 got=[17, 29, 60, 78, 105, 123, 167, 241] want=[0, 17, 29, 60, 78, 123, 167, 241]
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_down_s1 first_flip_layer=Some(1) first_flip_token=8 order_only_flips=0 mean_jaccard=0.786582 min_jaccard=0.552428 top1_agreement=0.562500 top10_overlap=7.2500 max_state_rel_l2=3.466e-1
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.717474 min_jaccard=0.502800 top1_agreement=0.562500 top10_overlap=6.3750 max_state_rel_l2=4.789e-1
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_down_s2 first expert-set flip layer=L03 token=8 got=[61, 62, 108, 126, 136, 163, 182, 231] want=[61, 62, 108, 126, 163, 182, 196, 231]
+[issue-57][G3] prompt=P2 variant=router_logits_ulp_down_s2 first_flip_layer=Some(3) first_flip_token=8 order_only_flips=0 mean_jaccard=0.829308 min_jaccard=0.627489 top1_agreement=0.625000 top10_overlap=7.3125 max_state_rel_l2=2.698e-1
+[issue-57][G3] prompt=P2 variant=router_order_blocked_64 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P2 variant=router_order_blocked_256 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P2 variant=router_order_pairwise first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P2 variant=router_order_reverse first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P3 tokens=31
+[issue-57][G3] prompt=P3 variant=baseline reference captured
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_up_s1 first expert-set flip layer=L00 token=6 got=[59, 75, 99, 103, 105, 120, 163, 224] want=[59, 99, 103, 105, 120, 125, 163, 224]
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=6 order_only_flips=0 mean_jaccard=0.786816 min_jaccard=0.578606 top1_agreement=0.483871 top10_overlap=6.7419 max_state_rel_l2=3.056e-1
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_down_s1 first expert-set flip layer=L00 token=10 got=[26, 31, 77, 152, 164, 199, 241, 243] want=[26, 31, 59, 77, 152, 164, 199, 243]
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=10 order_only_flips=0 mean_jaccard=0.795199 min_jaccard=0.566063 top1_agreement=0.548387 top10_overlap=6.9032 max_state_rel_l2=3.149e-1
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.727290 min_jaccard=0.482883 top1_agreement=0.516129 top10_overlap=6.3871 max_state_rel_l2=4.235e-1
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_down_s2 first expert-set flip layer=L00 token=5 got=[37, 51, 67, 73, 77, 100, 105, 137] want=[37, 51, 67, 73, 77, 105, 137, 142]
+[issue-57][G3] prompt=P3 variant=router_logits_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=5 order_only_flips=0 mean_jaccard=0.827195 min_jaccard=0.660718 top1_agreement=0.580645 top10_overlap=7.8065 max_state_rel_l2=2.449e-1
+[issue-57][G3] prompt=P3 variant=router_order_blocked_64 first expert-set flip layer=L24 token=26 got=[20, 55, 75, 103, 134, 208, 228, 248] want=[20, 55, 103, 107, 134, 208, 228, 248]
+[issue-57][G3] prompt=P3 variant=router_order_blocked_64 first_flip_layer=Some(24) first_flip_token=26 order_only_flips=0 mean_jaccard=0.994337 min_jaccard=0.965591 top1_agreement=0.967742 top10_overlap=9.8387 max_state_rel_l2=3.297e-2
+[issue-57][G3] prompt=P3 variant=router_order_blocked_256 first expert-set flip layer=L24 token=26 got=[20, 55, 75, 103, 134, 208, 228, 248] want=[20, 55, 103, 107, 134, 208, 228, 248]
+[issue-57][G3] prompt=P3 variant=router_order_blocked_256 first_flip_layer=Some(24) first_flip_token=26 order_only_flips=0 mean_jaccard=0.994337 min_jaccard=0.965591 top1_agreement=0.967742 top10_overlap=9.8387 max_state_rel_l2=3.297e-2
+[issue-57][G3] prompt=P3 variant=router_order_pairwise first expert-set flip layer=L24 token=26 got=[20, 55, 75, 103, 134, 208, 228, 248] want=[20, 55, 103, 107, 134, 208, 228, 248]
+[issue-57][G3] prompt=P3 variant=router_order_pairwise first_flip_layer=Some(24) first_flip_token=26 order_only_flips=0 mean_jaccard=0.994337 min_jaccard=0.965591 top1_agreement=0.967742 top10_overlap=9.8387 max_state_rel_l2=3.297e-2
+[issue-57][G3] prompt=P3 variant=router_order_reverse first expert-set flip layer=L24 token=26 got=[20, 55, 75, 103, 134, 208, 228, 248] want=[20, 55, 103, 107, 134, 208, 228, 248]
+[issue-57][G3] prompt=P3 variant=router_order_reverse first_flip_layer=Some(24) first_flip_token=26 order_only_flips=0 mean_jaccard=0.994337 min_jaccard=0.965591 top1_agreement=0.967742 top10_overlap=9.8387 max_state_rel_l2=3.297e-2
+[issue-57][G3] prompt=P4 tokens=32
+[issue-57][G3] prompt=P4 variant=baseline reference captured
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_up_s1 first expert-set flip layer=L00 token=14 got=[13, 59, 99, 120, 160, 163, 195, 254] want=[13, 59, 99, 120, 160, 195, 230, 254]
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=14 order_only_flips=0 mean_jaccard=0.809020 min_jaccard=0.642298 top1_agreement=0.656250 top10_overlap=7.0625 max_state_rel_l2=2.832e-1
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_down_s1 first expert-set flip layer=L00 token=18 got=[0, 99, 103, 105, 120, 137, 163, 191] want=[0, 83, 99, 103, 105, 120, 137, 163]
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=18 order_only_flips=0 mean_jaccard=0.806546 min_jaccard=0.623310 top1_agreement=0.718750 top10_overlap=7.4375 max_state_rel_l2=2.968e-1
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.754862 min_jaccard=0.567688 top1_agreement=0.656250 top10_overlap=6.7812 max_state_rel_l2=3.749e-1
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_down_s2 first expert-set flip layer=L00 token=14 got=[13, 59, 99, 120, 160, 163, 195, 254] want=[13, 59, 99, 120, 160, 195, 230, 254]
+[issue-57][G3] prompt=P4 variant=router_logits_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=14 order_only_flips=0 mean_jaccard=0.838296 min_jaccard=0.675487 top1_agreement=0.656250 top10_overlap=7.6875 max_state_rel_l2=2.493e-1
+[issue-57][G3] prompt=P4 variant=router_order_blocked_64 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P4 variant=router_order_blocked_256 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P4 variant=router_order_pairwise first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P4 variant=router_order_reverse first expert-set flip layer=L11 token=9 got=[7, 88, 94, 110, 122, 123, 136, 208] want=[7, 88, 94, 110, 123, 136, 208, 246]
+[issue-57][G3] prompt=P4 variant=router_order_reverse first_flip_layer=Some(11) first_flip_token=9 order_only_flips=0 mean_jaccard=0.939943 min_jaccard=0.809722 top1_agreement=0.906250 top10_overlap=8.9688 max_state_rel_l2=1.044e-1
+[issue-57][G3] prompt=P5 tokens=33
+[issue-57][G3] prompt=P5 variant=baseline reference captured
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_up_s1 first expert-set flip layer=L00 token=7 got=[26, 29, 41, 62, 163, 203, 232, 233] want=[26, 29, 41, 62, 166, 203, 232, 233]
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=7 order_only_flips=0 mean_jaccard=0.801257 min_jaccard=0.613449 top1_agreement=0.575758 top10_overlap=6.7576 max_state_rel_l2=3.017e-1
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_down_s1 first expert-set flip layer=L02 token=12 got=[12, 29, 42, 63, 85, 118, 184, 219] want=[12, 29, 42, 63, 85, 118, 184, 244]
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_down_s1 first_flip_layer=Some(2) first_flip_token=12 order_only_flips=0 mean_jaccard=0.815549 min_jaccard=0.634066 top1_agreement=0.727273 top10_overlap=6.7273 max_state_rel_l2=2.835e-1
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.754116 min_jaccard=0.564289 top1_agreement=0.696970 top10_overlap=6.5758 max_state_rel_l2=3.733e-1
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_down_s2 first expert-set flip layer=L00 token=7 got=[26, 29, 41, 62, 163, 203, 232, 233] want=[26, 29, 41, 62, 166, 203, 232, 233]
+[issue-57][G3] prompt=P5 variant=router_logits_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=7 order_only_flips=0 mean_jaccard=0.824057 min_jaccard=0.640112 top1_agreement=0.727273 top10_overlap=6.9697 max_state_rel_l2=2.654e-1
+[issue-57][G3] prompt=P5 variant=router_order_blocked_64 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P5 variant=router_order_blocked_256 first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P5 variant=router_order_pairwise first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P5 variant=router_order_reverse first_flip_layer=None first_flip_token=0 order_only_flips=0 mean_jaccard=1.000000 min_jaccard=1.000000 top1_agreement=1.000000 top10_overlap=10.0000 max_state_rel_l2=0.000e0
+[issue-57][G3] prompt=P6 tokens=64
+[issue-57][G3] prompt=P6 variant=baseline reference captured
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_up_s1 first expert-set flip layer=L00 token=20 got=[20, 27, 74, 201, 203, 213, 224, 243] want=[20, 27, 74, 201, 203, 213, 224, 245]
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=20 order_only_flips=0 mean_jaccard=0.833285 min_jaccard=0.639015 top1_agreement=0.578125 top10_overlap=6.8906 max_state_rel_l2=2.639e-1
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_down_s1 first expert-set flip layer=L00 token=8 got=[13, 99, 144, 152, 155, 160, 163, 234] want=[99, 144, 152, 155, 160, 163, 211, 234]
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=8 order_only_flips=0 mean_jaccard=0.817120 min_jaccard=0.636908 top1_agreement=0.593750 top10_overlap=6.5469 max_state_rel_l2=2.571e-1
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.789371 min_jaccard=0.603992 top1_agreement=0.609375 top10_overlap=6.3281 max_state_rel_l2=3.347e-1
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_down_s2 first expert-set flip layer=L00 token=17 got=[33, 48, 99, 138, 149, 160, 163, 195] want=[48, 99, 138, 149, 160, 163, 195, 222]
+[issue-57][G3] prompt=P6 variant=router_logits_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=17 order_only_flips=0 mean_jaccard=0.855799 min_jaccard=0.695295 top1_agreement=0.718750 top10_overlap=6.9062 max_state_rel_l2=2.024e-1
+[issue-57][G3] prompt=P6 variant=router_order_blocked_64 first expert-set flip layer=L19 token=57 got=[22, 23, 37, 57, 69, 99, 154, 229] want=[11, 22, 37, 57, 69, 99, 154, 229]
+[issue-57][G3] prompt=P6 variant=router_order_blocked_64 first_flip_layer=Some(19) first_flip_token=57 order_only_flips=0 mean_jaccard=0.974460 min_jaccard=0.879167 top1_agreement=0.906250 top10_overlap=8.9531 max_state_rel_l2=6.753e-2
+[issue-57][G3] prompt=P6 variant=router_order_blocked_256 first expert-set flip layer=L19 token=57 got=[22, 23, 37, 57, 69, 99, 154, 229] want=[11, 22, 37, 57, 69, 99, 154, 229]
+[issue-57][G3] prompt=P6 variant=router_order_blocked_256 first_flip_layer=Some(19) first_flip_token=57 order_only_flips=0 mean_jaccard=0.974460 min_jaccard=0.879167 top1_agreement=0.906250 top10_overlap=8.9531 max_state_rel_l2=6.753e-2
+[issue-57][G3] prompt=P6 variant=router_order_pairwise first expert-set flip layer=L12 token=43 got=[20, 42, 55, 60, 106, 116, 134, 208] want=[20, 42, 55, 60, 106, 108, 134, 208]
+[issue-57][G3] prompt=P6 variant=router_order_pairwise first_flip_layer=Some(12) first_flip_token=43 order_only_flips=0 mean_jaccard=0.963196 min_jaccard=0.874811 top1_agreement=0.859375 top10_overlap=8.8125 max_state_rel_l2=8.046e-2
+[issue-57][G3] prompt=P6 variant=router_order_reverse first expert-set flip layer=L14 token=24 got=[29, 30, 49, 105, 118, 144, 228, 236] want=[29, 30, 105, 118, 144, 228, 236, 242]
+[issue-57][G3] prompt=P6 variant=router_order_reverse first_flip_layer=Some(14) first_flip_token=24 order_only_flips=0 mean_jaccard=0.966779 min_jaccard=0.881944 top1_agreement=0.859375 top10_overlap=9.0000 max_state_rel_l2=5.985e-2
+[issue-57][G3] prompt=P7 tokens=128
+[issue-57][G3] prompt=P7 variant=baseline reference captured
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_up_s1 first expert-set flip layer=L00 token=31 got=[51, 62, 81, 139, 187, 201, 213, 217] want=[62, 81, 139, 187, 201, 213, 217, 224]
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=31 order_only_flips=0 mean_jaccard=0.847993 min_jaccard=0.682066 top1_agreement=0.695312 top10_overlap=6.9766 max_state_rel_l2=2.513e-1
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_down_s1 first expert-set flip layer=L00 token=18 got=[48, 59, 60, 125, 163, 195, 201, 245] want=[48, 59, 60, 99, 125, 163, 195, 245]
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=18 order_only_flips=0 mean_jaccard=0.843751 min_jaccard=0.670651 top1_agreement=0.617188 top10_overlap=6.9141 max_state_rel_l2=2.758e-1
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_up_s2 first expert-set flip layer=L00 token=1 got=[49, 52, 59, 87, 128, 145, 160, 198] want=[49, 52, 59, 87, 128, 145, 160, 247]
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=1 order_only_flips=0 mean_jaccard=0.811109 min_jaccard=0.606840 top1_agreement=0.609375 top10_overlap=6.4531 max_state_rel_l2=2.870e-1
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_down_s2 first expert-set flip layer=L00 token=15 got=[33, 48, 59, 79, 99, 104, 108, 197] want=[30, 33, 48, 59, 99, 104, 108, 197]
+[issue-57][G3] prompt=P7 variant=router_logits_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=15 order_only_flips=0 mean_jaccard=0.850146 min_jaccard=0.694819 top1_agreement=0.679688 top10_overlap=7.1797 max_state_rel_l2=2.250e-1
+[issue-57][G3] prompt=P7 variant=router_order_blocked_64 first expert-set flip layer=L05 token=87 got=[0, 50, 64, 70, 103, 146, 191, 242] want=[0, 50, 64, 70, 103, 146, 191, 222]
+[issue-57][G3] prompt=P7 variant=router_order_blocked_64 first_flip_layer=Some(5) first_flip_token=87 order_only_flips=0 mean_jaccard=0.935098 min_jaccard=0.839110 top1_agreement=0.820312 top10_overlap=8.7500 max_state_rel_l2=1.251e-1
+[issue-57][G3] prompt=P7 variant=router_order_blocked_256 first expert-set flip layer=L05 token=87 got=[0, 50, 64, 70, 103, 146, 191, 242] want=[0, 50, 64, 70, 103, 146, 191, 222]
+[issue-57][G3] prompt=P7 variant=router_order_blocked_256 first_flip_layer=Some(5) first_flip_token=87 order_only_flips=0 mean_jaccard=0.937632 min_jaccard=0.845044 top1_agreement=0.851562 top10_overlap=8.6250 max_state_rel_l2=1.002e-1
+[issue-57][G3] prompt=P7 variant=router_order_pairwise first expert-set flip layer=L05 token=87 got=[0, 50, 64, 70, 103, 146, 191, 242] want=[0, 50, 64, 70, 103, 146, 191, 222]
+[issue-57][G3] prompt=P7 variant=router_order_pairwise first_flip_layer=Some(5) first_flip_token=87 order_only_flips=0 mean_jaccard=0.935098 min_jaccard=0.839110 top1_agreement=0.820312 top10_overlap=8.7500 max_state_rel_l2=1.251e-1
+[issue-57][G3] prompt=P7 variant=router_order_reverse first expert-set flip layer=L05 token=87 got=[0, 50, 64, 70, 103, 146, 191, 242] want=[0, 50, 64, 70, 103, 146, 191, 222]
+[issue-57][G3] prompt=P7 variant=router_order_reverse first_flip_layer=Some(5) first_flip_token=87 order_only_flips=0 mean_jaccard=0.932603 min_jaccard=0.838699 top1_agreement=0.828125 top10_overlap=8.5625 max_state_rel_l2=1.126e-1
+[issue-57][G3] wrote /tmp/issue57-g3-noise-floor-full.json (8 prompt groups)
+[issue-57][G3] envelope: {"note":"G3 measured envelope: G5 turns these worst-case deviations into candidate bounds and the architect approves or rejects them. Nothing here relaxes an existing tolerance.","status":"proposed_unapproved","worst_deviation":{"expert_set_divergence":0.3466128316128314,"max_state_rel_l2":0.7033198623450125,"terminal_top10_disagreement":0.4375,"terminal_top1_disagreement":0.5161290322580645}}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 12561.89s
+
