@@ -464,3 +464,59 @@ sont pas réécrits a posteriori.
 - Ce dossier et ses artefacts ne modifient ni les kernels Gemma/M10, ni les fixtures
   primitives, ni les contrats de dtype, et ne touchent à aucun fichier de
   `claymore-cuda`.
+
+## 11. Addendum G7.3 — où la divergence des états est localisée (30 novembre 2026)
+
+**Ce qui est ajouté.** Une localisation par sous-étages sur L01 et L02, avec les
+opérandes authentiques de l'amont (fixture
+`docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json`, sha256
+`cf3b5944dbe31bf4f1246a85ed16498710eabca04fa1520f3732201daf65b6e8`, `cuda_used=False`),
+obtenu par l'option additive `--per-token-layers 1,2` du générateur épinglé
+(`gen_issue57_stage_reference.py`), rejeu de 1 min 37 s à **16,86 GiB de RAM**, zéro VRAM.
+Mesure : `crates/claymore-model-clover/tests/issue_57_gdn_causal_stage_isolation.rs::g73_substage_localization_on_authentic_l01_and_l02_operands`.
+Tableau complet et conditions au §Q.6 du rapport d'audit.
+
+**Ce que cela change au dossier.** Les quatre sous-étages du bloc GDN
+(`causal_conv_silu`, portes → `exp(g)·état`, `recurrent_commit` état, lecture `y`)
+reproduisent l'amont dans les bornes déjà épinglées sur L01 comme sur L02, la
+convolution à l'identique bit près. La divergence portée par `gdn_ssm_state` à L01 et
+L02 n'est donc **pas produite** par les primitives GDN : elle entre dans le bloc par
+l'entrée de couche. Aucune borne d'état nouvelle n'est proposée ici pour ce chemin, et
+les primitives `2⁻⁷`, `1e-6`, `2e-6`, `relL2 ≤ 1,0` restent inchangées.
+
+**Ce que cela ne résout pas.** Les deux escalades issues de l'enveloppe union
+(`tools/m11/g7_union_envelope.py`,
+`docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json`, PR #66 en
+attente de fusion : `gdn_ssm_state` 2,670733664618272 à la couche 33,
+`kv_value` 1,370993018368108 à la couche 35) restent ouvertes et **portées par la
+branche FP32 amont elle-même** : l'arbitrage attendu de l'architecte n'est pas
+affecté par G7.3. La localisation déplace seulement la question de « quelle primitive
+GDN dérive » à « pourquoi l'entrée de couche diverge dès L00, à dtype identique ».
+
+**Complément — les cinq sous-étages de la condition §4.3.** La condition nomme « norme
+d'entrée, projections, convolution, portes, récurrence » ; la version ci-dessus de la
+localisation n'en couvrait que trois. Le générateur a donc aussi déroulé `layer_input` et
+`attention_norm_in` (motifs BF16 complets sur L01/L02) et le rejeu a été relancé : le
+fixture **actuellement commité** est `sha256 aaa11a7d0326953ea90e5ab3d07e955b116981590a89751ada36205bb31fa232`,
+5 112 976 o (le sha `cf3b5944…` ci-dessus est celui du premier rejeu, remplacé au même
+chemin), 1 min 05 s 54, **16,83 GiB de RAM**, zéro VRAM, `cuda_used=False`. Norme
+d'entrée et projections étant alimentées par des poids trop larges pour un JSON
+committable (2048 et 8192 × 2048), elles sont mesurées par les appels de production
+`rms_norm_zero_centered` et `linear` sur le dépôt épinglé, dans un test `#[ignore]` du
+même fichier (`g73_input_side_substages_on_authentic_l01_and_l02_operands`), au critère
+`relL2 ≤ 1,0` **déjà épinglé** par G2 — aucun nombre nouveau. Résultat : norme d'entrée
+`relL2` 4,105e-5 / 1,021e-4 (1 et 4 éléments divergents sur 8 192, `max_rel` 5,917e-3 et
+6,098e-3, donc sous `2⁻⁷` par élément) ; projections `in_proj_qkv` 3,384e-5 / 8,487e-6,
+`in_proj_z` 5,023e-6 / 5,338e-6. Tableau complet, diagnostics de dénominateurs et
+discussion au §Q.6 du rapport d'audit.
+
+**Statut.** G7.3 livré sur les cinq sous-étages nommés par §4.3, G7.2 et G7.4 livrés
+(PR #66, enveloppe union + escalade en code de sortie 6). **G7.5 déposée le 2026-11-30,
+commentaire `7283587090` de #57** : deux bornes candidates à approuver telles quelles
+(`gdn_conv_state` 0,5839099185610239 à la couche 28 ; `kv_key` 0,7240191247557651 à la
+couche 35), deux escalades à trancher (`gdn_ssm_state` 2,6707336646182718 à la couche 33 ;
+`kv_value` 1,3709930183681083 à la couche 35 — aucune tolérance ne se dérive d'une enveloppe
+≥ 1,0), et une contradiction à solder sur `routing_layer_disagreement` (approuvé 0,695482,
+enveloppe mesurée 0,6954822954822955 : le pire cas mesuré franchit le contrat approuvé).
+Aucune borne n'est auto-approuvée ; les quatre métriques restent `proposed_unapproved` ou
+`escalated_no_bound` dans le code et dans les fixtures.
