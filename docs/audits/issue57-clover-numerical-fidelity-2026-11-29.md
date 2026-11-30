@@ -1,9 +1,10 @@
 # Issue #57 — Fidélité numérique Clover vs l'amont épinglé : audit, isolation, correctif, harness (2026-11-29)
 
 Branche : `fix/issue-57-clover-numerical-fidelity` (base `main` `a8c8d82`).
-Périmètre : critères 1–6 et 8 de l'issue #57, sans GPU, sans checkpoint réel
-(seuls les harnais A3.x exigent le checkpoint ; commandes §H). Critère 7 :
-décision explicite §I.
+Périmètre : critères 1–6 et 8 de l'issue #57, CPU uniquement, sans GPU/VRAM.
+Le checkpoint épinglé a été utilisé pour les campagnes G2–G5 (rejeu upstream et
+comparaisons aux dimensions réelles) ; les harnais A3.1/A3.2 restent des exécutions
+distinctes décrites en §H. Critère 7 : report explicite vers #52 / WP0 (§I).
 
 ## A. Question posée
 
