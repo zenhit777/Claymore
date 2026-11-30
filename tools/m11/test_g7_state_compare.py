@@ -99,6 +99,12 @@ class G7StateCompareTests(unittest.TestCase):
             for case in result["diagnostic_cases"]
         ))
 
+    def test_both_natural_passes_are_required(self):
+        natural = {"states": {"prefill": NATURAL["states"]["prefill"]}}
+
+        with self.assertRaisesRegex(ValueError, "missing natural pass continuation"):
+            tool.build(UNION, APPROVAL, natural, UNION_SHA, "b" * 64)
+
     def test_missing_architect_decision_fails_closed(self):
         approval = dict(APPROVAL)
         approval["decisions"] = dict(APPROVAL["decisions"])
