@@ -106,6 +106,25 @@ fixture records the generator constants and the digests of its sources, and
 every prompt carries its own SHA-256; the Rust harness recomputes them, so a
 silently edited fixture fails the CI test `g3_prompt_fixture_is_fixed_and_in_vocabulary`.
 
+### `g4_compare.py` — G4, natural divergence confronted with the measured floor
+
+Reads the G3 report (the noise floor) and the natural differential log produced
+by `m11_4_upstream_differential`, then compares them on the architect's
+directional metrics: depth of the first expert-set flip (natural ≥ control
+minimum), terminal top-1 agreement and top-10 overlap (natural ≥ control
+minimum), and the per-layer relative-L2 curves of the KV cache, the GDN
+convolution state and the GDN recurrent state (natural ≤ control maximum at the
+same layer). A metric outside the envelope is a **finding**, not a bound: the
+tool lists it in `outside_envelope` and exits non-zero. No tolerance is derived
+here; G5 consumes the G3 report only.
+
+```console
+python3 tools/m11/g4_compare.py \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json \
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
+  --out docs/audits/fixtures/issue57-g4-natural-comparison-2026-11-30.json
+```
+
 ### `g5_bounds.py` — G5, candidate bounds *derived*, never decided
 
 Reads a G3 report (`CLAYMORE_M11_G3_OUT` of `issue_57_g3_noise_floor`) and turns
