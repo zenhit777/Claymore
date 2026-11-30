@@ -340,10 +340,10 @@ acceptance.
 After the architect has decided all four metrics, run:
 
 ```console
-python3 tools/m11/g7_state_compare.py \\
-  --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \\
-  --approval /path/to/architect-g7.5-decision.json \\
-  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \\
+python3 tools/m11/g7_state_compare.py \
+  --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
+  --approval /path/to/architect-g7.5-decision.json \
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
   --out /tmp/issue57-g7-natural-comparison.json
 ```
 
