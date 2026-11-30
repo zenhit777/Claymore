@@ -472,6 +472,23 @@ branche FP32 amont elle-même** : l'arbitrage attendu de l'architecte n'est pas
 affecté par G7.3. La localisation déplace seulement la question de « quelle primitive
 GDN dérive » à « pourquoi l'entrée de couche diverge dès L00, à dtype identique ».
 
-**Statut.** G7.3 livré, G7.2 et G7.4 livrés (PR #66, enveloppe union + escalade en
-code de sortie 6). Reste G7.5 : la demande d'approbation écrite. Aucune borne n'est
-auto-approuvée.
+**Complément — les cinq sous-étages de la condition §4.3.** La condition nomme « norme
+d'entrée, projections, convolution, portes, récurrence » ; la version ci-dessus de la
+localisation n'en couvrait que trois. Le générateur a donc aussi déroulé `layer_input` et
+`attention_norm_in` (motifs BF16 complets sur L01/L02) et le rejeu a été relancé : le
+fixture **actuellement commité** est `sha256 aaa11a7d0326953ea90e5ab3d07e955b116981590a89751ada36205bb31fa232`,
+5 112 976 o (le sha `cf3b5944…` ci-dessus est celui du premier rejeu, remplacé au même
+chemin), 1 min 05 s 54, **16,83 GiB de RAM**, zéro VRAM, `cuda_used=False`. Norme
+d'entrée et projections étant alimentées par des poids trop larges pour un JSON
+committable (2048 et 8192 × 2048), elles sont mesurées par les appels de production
+`rms_norm_zero_centered` et `linear` sur le dépôt épinglé, dans un test `#[ignore]` du
+même fichier (`g73_input_side_substages_on_authentic_l01_and_l02_operands`), au critère
+`relL2 ≤ 1,0` **déjà épinglé** par G2 — aucun nombre nouveau. Résultat : norme d'entrée
+`relL2` 4,105e-5 / 1,021e-4 (1 et 4 éléments divergents sur 8 192, `max_rel` 5,917e-3 et
+6,098e-3, donc sous `2⁻⁷` par élément) ; projections `in_proj_qkv` 3,384e-5 / 8,487e-6,
+`in_proj_z` 5,023e-6 / 5,338e-6. Tableau complet, diagnostics de dénominateurs et
+discussion au §Q.6 du rapport d'audit.
+
+**Statut.** G7.3 livré sur les cinq sous-étages nommés par §4.3, G7.2 et G7.4 livrés
+(PR #66, enveloppe union + escalade en code de sortie 6). Reste G7.5 : la demande
+d'approbation écrite. Aucune borne n'est auto-approuvée.

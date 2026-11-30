@@ -506,6 +506,16 @@ def record_layers(
                     entry[stage] = sampled_rows(capture[key][0], stride)
         if index in full_layers and capture["conv_mixed"]:
             entry["conv_mixed"] = bit_rows(capture["conv_mixed"][0])
+        for key, stage in (
+            ("layer_input", "layer_input"),
+            ("attn_norm_in", "attention_norm_in"),
+        ):
+            if index in full_layers and capture[key]:
+                # Input-side operands of the block, so the input norm and the
+                # projections can be confronted to what upstream actually
+                # consumed: the residual handed to the decoder layer, and the
+                # post-`input_layernorm` activation the projections read.
+                entry[stage] = bit_rows(capture[key][0])
         if capture["expert_ids"]:
             entry["routing"] = {
                 "expert_ids": [

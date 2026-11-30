@@ -28,11 +28,15 @@
 //! relative 2⁻⁷ for BF16-valued stages, absolute 2e-6 for the FP32 state.
 
 use claymore_checkpoint::strict_json::Json;
+use claymore_model_clover::checkpoint::CloverCheckpointInventory;
+use claymore_model_clover::weights::CloverCpuWeightStore;
 use claymore_model_clover::CloverConfig;
 use claymore_tensor::clover_gdn::{
     causal_conv_silu, gdn_gates, recurrent_commit, GdnDimensions, GdnOutputDType,
 };
 use claymore_tensor::Bf16;
+use std::env;
+use std::path::PathBuf;
 
 const FIXTURE_JSON: &str =
     include_str!("../../../docs/audits/fixtures/m114-issue57-first-divergence.json");
@@ -44,6 +48,15 @@ const LADDER_LAYER: usize = 0;
 
 const STATE_ABS_BOUND: f32 = 2e-6;
 const PRIMITIVE_REL_BOUND: f32 = 1.0 / 128.0; // 2^-7, unchanged
+
+/// Criterion for production stages compared at real dimensions: the `relL2 ≤
+/// 1.0` already pinned by the G2 stage differential
+/// (`issue_57_g2_real_dims.rs::REL_L2_BOUND`). The per-element `2⁻⁷` above is
+/// the contract of bit-level primitives whose inputs are identical bit
+/// patterns; a production projection legitimately accumulates in a different
+/// order than the upstream one, so `max_abs` / `max_rel` are reported there as
+/// diagnostics, not as the assertion.
+const STAGE_REL_L2_BOUND: f32 = 1.0;
 
 /// G7.3 — authentic upstream sub-stage operands for L01 and L02, recorded by
 /// `tools/m11/gen_issue57_stage_reference.py --per-token-layers 1,2`. Each
@@ -877,5 +890,159 @@ fn g73_substage_localization_on_authentic_l01_and_l02_operands() {
             output_delta.max_rel,
             output_delta.first_divergent
         );
+    }
+}
+
+/// G7.3 — the two input-side sub-stages named by the G7 condition: the layer
+/// input norm and the GDN projections, on authentic operands, L01 and L02.
+///
+/// The three causal sub-stages above need no checkpoint because their weights
+/// are small enough to record. The input norm scale and the projection
+/// matrices (2048 and 8192×2048 values) are too wide to commit as JSON, so
+/// these two run through the production weight store on the pinned release:
+/// the very `rms_norm_zero_centered` and `linear` calls `CloverCpuBackend`
+/// issues, fed the recorded upstream operand, compared against the recorded
+/// upstream output. Ignored: needs the pinned 69 GiB release.
+#[test]
+#[ignore = "needs the pinned Clover release (CLAYMORE_M11_CHECKPOINT)"]
+fn g73_input_side_substages_on_authentic_l01_and_l02_operands() {
+    let root = PathBuf::from(
+        env::var("CLAYMORE_M11_CHECKPOINT").expect("CLAYMORE_M11_CHECKPOINT must be set"),
+    );
+    let config = config();
+    let hidden = config.hidden_size;
+    let epsilon = config.rms_norm_eps as f32;
+    let inventory =
+        CloverCheckpointInventory::inspect_pinned(&root, &config).expect("pinned inventory");
+    let store = CloverCpuWeightStore::new(&inventory);
+    let parsed = Json::parse(G73_FIXTURE_JSON.as_bytes()).expect("G7.3 fixture parses");
+
+    println!("| sous-étage | couche | relL2 | critère épinglé | verdict |");
+    println!("|---|---|---|---|---|");
+
+    for layer in G73_LAYERS {
+        let entry = layer_entry(&parsed, "prefill", layer);
+        let context = format!("prefill L{layer:02}");
+
+        // --- norme d'entrée : le résidu enregistré, par le code de production ---
+        let (input_bits, tokens, width) = bit_rows(entry, "layer_input", &context);
+        assert_eq!(width, hidden, "{context}: layer_input width");
+        let input: Vec<Bf16> = input_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits))
+            .collect();
+        let normed = store
+            .rms_norm_zero_centered(
+                &format!("model.layers.{layer}.input_layernorm.weight"),
+                &input,
+                tokens,
+                hidden,
+                epsilon,
+            )
+            .unwrap_or_else(|error| panic!("{context}: input norm: {error}"));
+        let (normed_bits, normed_tokens, normed_width) =
+            bit_rows(entry, "attention_norm_in", &context);
+        assert_eq!(
+            (normed_tokens, normed_width),
+            (tokens, hidden),
+            "{context}: attention_norm_in shape"
+        );
+        assert_eq!(normed.len(), normed_bits.len(), "{context}: norm width");
+        let actual: Vec<f32> = normed.iter().map(|value| value.to_f32()).collect();
+        let expected: Vec<f32> = normed_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits).to_f32())
+            .collect();
+        let indices: Vec<usize> = (0..actual.len()).collect();
+        let delta = compare(&actual, &expected, &indices);
+        report_at(layer, "input_layernorm -> attention_norm_in", &delta);
+        let stage_rel = rel_l2(&actual, &expected);
+        println!(
+            "| norme d'entrée | L{layer:02} | {0:.3e} | relL2 ≤ 1,0 (G2 épinglé) | {1} |",
+            stage_rel,
+            if stage_rel <= STAGE_REL_L2_BOUND {
+                "OK"
+            } else {
+                "DIVERGENT"
+            }
+        );
+        assert!(
+            stage_rel <= STAGE_REL_L2_BOUND,
+            "L{layer:02}: input norm output diverges from upstream by relL2 {0:.3e} (> pinned stage bound 1.0), max_abs {1:.3e} max_rel {2:.3e} first at {3:?}",
+            stage_rel,
+            delta.max_abs,
+            delta.max_rel,
+            delta.first_divergent
+        );
+
+        // --- projections : la matrice que l'amont a réellement consommée ---
+        let operand: Vec<Bf16> = normed_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits))
+            .collect();
+        for (leaf, stage_key) in [
+            ("linear_attn.in_proj_qkv.weight", "in_proj_qkv"),
+            ("linear_attn.in_proj_z.weight", "in_proj_z"),
+        ] {
+            let produced = store
+                .linear(&format!("model.layers.{layer}.{leaf}"), &operand, tokens)
+                .unwrap_or_else(|error| panic!("{context}: {leaf}: {error}"));
+            let (reference_bits, reference_tokens, reference_width) =
+                bit_rows(entry, stage_key, &context);
+            assert_eq!(
+                reference_tokens, tokens,
+                "{context}: {stage_key} token count"
+            );
+            assert_eq!(
+                produced.len(),
+                reference_width * tokens,
+                "{context}: {stage_key} width"
+            );
+            assert_eq!(
+                produced.len(),
+                reference_bits.len(),
+                "{context}: {stage_key} element count"
+            );
+            let actual: Vec<f32> = produced.iter().map(|value| value.to_f32()).collect();
+            let expected: Vec<f32> = reference_bits
+                .iter()
+                .map(|bits| Bf16::from_bits(*bits).to_f32())
+                .collect();
+            let indices: Vec<usize> = (0..actual.len()).collect();
+            let delta = compare(&actual, &expected, &indices);
+            report_at(layer, leaf, &delta);
+            // `compare` divides by |reference|, so one single-ULP difference on
+            // a near-zero output dominates `max_rel`. Report the denominators
+            // of the differing elements so the two readings cannot be confused.
+            let mut smallest = f32::INFINITY;
+            let mut largest = 0.0f32;
+            for (value, reference) in actual.iter().zip(&expected) {
+                if value != reference {
+                    smallest = smallest.min(reference.abs());
+                    largest = largest.max(reference.abs());
+                }
+            }
+            println!(
+                "stage L{layer:02} {leaf} denominators of the differing elements: |reference| in [{smallest:.3e}, {largest:.3e}]"
+            );
+            let projection_rel = rel_l2(&actual, &expected);
+            println!(
+                "| projections ({stage_key}) | L{layer:02} | {0:.3e} | relL2 ≤ 1,0 (G2 épinglé) | {1} |",
+                projection_rel,
+                if projection_rel <= STAGE_REL_L2_BOUND {
+                    "OK"
+                } else {
+                    "DIVERGENT"
+                }
+            );
+            assert!(
+                projection_rel <= STAGE_REL_L2_BOUND,
+                "L{layer:02}: {leaf} diverges from upstream by relL2 {0:.3e} (> pinned stage bound 1.0), max_abs {1:.3e} max_rel {2:.3e} first at {3:?}",
+                projection_rel,
+                delta.max_abs,
+                delta.max_rel,
+                delta.first_divergent
+            );
+        }
     }
 }

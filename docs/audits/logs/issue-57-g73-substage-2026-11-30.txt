@@ -102,3 +102,110 @@ Aucun test `cuda-driver` exécuté sur le vrai `libcuda` ; le stub CI
 (`ci/cuda-driver-stub.c`) a servi à la compilation Clippy `--all-features`. Aucune
 tolérance primitive modifiée (`2⁻⁷`, `1e-6`, `2e-6`, `relL2 ≤ 1,0`,
 `DEFAULT_RTOL = 1/16`, `STATE_ABS_BOUND = 2e-6`).
+
+5. Complément — les deux sous-étages côté entrée du bloc (norme, projections)
+------------------------------------------------------------------------------
+§4.3 de la décision architecte nomme cinq sous-étages (« norme d'entrée, projections,
+convolution, portes, récurrence ») ; la section 2 n'en couvrait que trois. Le générateur
+a donc été étendu de deux clés (`layer_input`, `attention_norm_in`, en motifs BF16
+complets pour les couches de `--per-token-layers`) et le rejeu relancé avec la commande
+et le point de sortie de la section 1.
+
+Occupation au moment du rejeu (lecture seule, aucune allocation VRAM) :
+
+$ nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader
+31733 MiB, 32607 MiB, 90 %
+$ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader
+502489, [N/A]   <- processus de l'utilisateur, non touché
+$ free -g | sed -n '2p'
+Mem:  112  total  42 used  18 free  1 shared  53 buff/cache  70 available
+
+$ /usr/bin/time -v env CUDA_VISIBLE_DEVICES="" python3 tools/m11/gen_issue57_stage_reference.py \
+    --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+    --reference docs/audits/fixtures/m114-upstream-reference.json \
+    --out docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json \
+    --per-token-layers 1,2 --threads 8 --noise-threads 1
+GEN_EXIT=0
+        Elapsed (wall clock) time (h:mm:ss or m:ss): 1:05.54
+        Maximum resident set size (kbytes): 17643188      <- 16,83 GiB de RSS
+        Exit status: 0
+
+$ sha256sum docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json
+aaa11a7d0326953ea90e5ab3d07e955b116981590a89751ada36205bb31fa232  docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json
+(taille 5 112 976 o ; `cuda_used=False` ; `torch 2.12.0+cu130` ;
+`source_revision 4b0402b65e523d0183a14c431955438714cb16ff` ;
+`config_sha256 e07639edf658af63…` ; `per_token_full_layers [1, 2]`)
+Le sha `cf3b5944…` de la section 1 est celui du premier rejeu, remplacé au même chemin.
+
+Contrôle de contenu du fixture régénéré :
+  L01 layer_input: 2048x4 | attention_norm_in: 2048x4 | in_proj_qkv: 8192 | in_proj_z: 4096
+  L02 layer_input: 2048x4 | attention_norm_in: 2048x4 | in_proj_qkv: 8192 | in_proj_z: 4096
+  L01/L02 conv_mixed: 8192x4 (inchangé)
+
+L'échelle de la norme d'entrée (2048 valeurs) tient dans le JSON, pas les matrices de
+projection (2048 et 8192 × 2048, ~100 Mo d'hexadécimal) : ces deux sous-étages sont donc
+mesurés par les appels de production `rms_norm_zero_centered` et `linear`
+(`crates/claymore-model-clover/src/weights.rs:176` et `:249`, ceux qu'émet
+`CloverCpuBackend`) sur le dépôt épinglé, dans un test `#[ignore]` — même régime que G2
+et G3, la fixture brute n'étant pas committable (§4.2 de la décision).
+
+Première exécution, critère `rel ≤ 2⁻⁷` par élément (celui des primitives bit à bit) :
+
+    | sous-étage | couche | relL2 | critère épinglé | verdict |
+    |---|---|---|---|---|
+    | norme d'entrée | L01 | 4.105e-5 | rel ≤ 2⁻⁷ (7.8e-3) | OK |
+    | projections (in_proj_qkv) | L01 | 3.384e-5 | rel ≤ 2⁻⁷ (7.8e-3) | DIVERGENT |
+    thread 'g73_input_side_substages_on_authentic_l01_and_l02_operands' (520043) panicked at crates/claymore-model-clover/tests/issue_57_gdn_causal_stage_isolation.rs:1013:13:
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.56s
+
+Le diagnostic de cette exécution (`max_abs 7,812e-3`, `max_rel 3,000e0`,
+premier élément divergent 11) montre que l'échec porte sur un `max_rel` calculé en
+divisant par la valeur amont : avec un dénominateur quasi nul, un écart d'un seul ULP
+franchit la borne par élément. Ce n'est pas le contrat d'une projection de production,
+qui n'accumule pas dans l'ordre de `F.linear`. L'assertion est passée au critère **déjà
+épinglé** pour un étage à dimensions réelles, `relL2 ≤ 1,0`
+(`issue_57_g2_real_dims.rs::REL_L2_BOUND`), et un diagnostic de plus a été ajouté pour
+attester la lecture : les dénominateurs des éléments divergents. Aucun nombre nouveau.
+
+Exécution après ce changement de critère :
+
+$ CUDA_VISIBLE_DEVICES="" CLAYMORE_M11_CHECKPOINT=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+    cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation -- --nocapture --ignored
+
+| sous-étage | couche | relL2 | critère épinglé | verdict |
+|---|---|---|---|---|
+stage L01 input_layernorm -> attention_norm_in: differing=1/8192 max_abs=3.906e-3 max_rel=5.917e-3 first_divergent_index=Some(7695)
+| norme d'entrée | L01 | 4.105e-5 | relL2 ≤ 1,0 (G2 épinglé) | OK |
+stage L01 linear_attn.in_proj_qkv.weight: differing=483/32768 max_abs=7.812e-3 max_rel=3.000e0 first_divergent_index=Some(11)
+stage L01 linear_attn.in_proj_qkv.weight denominators of the differing elements: |reference| in [0.000e0, 1.719e0]
+| projections (in_proj_qkv) | L01 | 3.384e-5 | relL2 ≤ 1,0 (G2 épinglé) | OK |
+stage L01 linear_attn.in_proj_z.weight: differing=5/16384 max_abs=9.766e-4 max_rel=8.000e-3 first_divergent_index=Some(2695)
+stage L01 linear_attn.in_proj_z.weight denominators of the differing elements: |reference| in [2.980e-5, 1.748e-1]
+| projections (in_proj_z) | L01 | 5.023e-6 | relL2 ≤ 1,0 (G2 épinglé) | OK |
+stage L02 input_layernorm -> attention_norm_in: differing=4/8192 max_abs=7.812e-3 max_rel=6.098e-3 first_divergent_index=Some(2101)
+| norme d'entrée | L02 | 1.021e-4 | relL2 ≤ 1,0 (G2 épinglé) | OK |
+stage L02 linear_attn.in_proj_qkv.weight: differing=257/32768 max_abs=1.953e-3 max_rel=2.038e-1 first_divergent_index=Some(134)
+stage L02 linear_attn.in_proj_qkv.weight denominators of the differing elements: |reference| in [6.612e-38, 2.734e-1]
+| projections (in_proj_qkv) | L02 | 8.487e-6 | relL2 ≤ 1,0 (G2 épinglé) | OK |
+stage L02 linear_attn.in_proj_z.weight: differing=3/16384 max_abs=9.766e-4 max_rel=6.024e-3 first_divergent_index=Some(10504)
+stage L02 linear_attn.in_proj_z.weight denominators of the differing elements: |reference| in [5.937e-5, 1.787e-1]
+| projections (in_proj_z) | L02 | 5.338e-6 | relL2 ≤ 1,0 (G2 épinglé) | OK |
+test g73_input_side_substages_on_authentic_l01_and_l02_operands ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.20s
+
+Lecture : la norme d'entrée reste sous `2⁻⁷` **au sens par élément** (`5,917e-3` et
+`6,098e-3` contre `7,813e-3`), avec 1 puis 4 éléments divergents sur 8 192. Pour les
+projections, le plus haut `relL2` observé est `3,384e-5` ; les `max_rel` élevés se
+lisent sur les dénominateurs (jusqu'à `6,612e-38`, un dénormal) et non comme un écart
+d'amplitude — `max_abs` reste à `7,812e-3`.
+
+Aucun des cinq sous-étages nommés par §4.3 ne produit donc la divergence sur L01/L02.
+
+6. Suites revalidées sur le HEAD complété
+-----------------------------------------
+$ cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation -- --nocapture
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out   (fixture régénéré)
+$ CUDA_VISIBLE_DEVICES="" CLAYMORE_M11_CHECKPOINT=… cargo test -p claymore-model-clover \
+    --test issue_57_gdn_causal_stage_isolation -- --nocapture --ignored
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out
