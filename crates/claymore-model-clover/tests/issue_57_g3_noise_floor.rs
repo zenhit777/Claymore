@@ -174,6 +174,27 @@ fn bits(value: f32) -> u16 {
     Bf16::from_f32(value).to_bits()
 }
 
+/// Apply the deterministic BF16 perturbation to one router-logit row.
+///
+/// The architect's G3 contract scopes the perturbation to the layer-0 router
+/// logits (or the layer-0 input). Returning whether a value changed keeps the
+/// scope explicit and testable instead of letting a later layer silently widen
+/// the experiment.
+fn apply_router_ulp_perturbation(logits: &mut [f32], layer: usize, seed: u64, up: bool) -> bool {
+    if layer != 0 {
+        return false;
+    }
+    let mut changed = false;
+    logits.iter_mut().enumerate().for_each(|(index, value)| {
+        if mix(index, seed) % PERTURB_EVERY == 0 {
+            let perturbed = bf16_ulp(*value, up);
+            changed |= perturbed != *value;
+            *value = perturbed;
+        }
+    });
+    changed
+}
+
 /// Production accumulation order, mirrored exactly from `moe::dot_bf16_f32`:
 /// `sum + lhs * rhs`, left to right, FP32, rounded to BF16 once at the end.
 /// Bit-identity with the production kernel is asserted by
@@ -400,11 +421,7 @@ impl<B: CloverGraphBackend> CloverGraphBackend for Probe<'_, '_, B> {
             Variant::Baseline => self.inner.router_logits(layer, input)?,
             Variant::RouterLogitsUlp { seed, up } => {
                 let mut logits = self.inner.router_logits(layer, input)?;
-                logits.iter_mut().enumerate().for_each(|(index, value)| {
-                    if mix(index, seed) % PERTURB_EVERY == 0 {
-                        *value = bf16_ulp(*value, up);
-                    }
-                });
+                apply_router_ulp_perturbation(&mut logits, layer, seed, up);
                 logits
             }
             Variant::RouterOrder(order) => {
@@ -836,6 +853,22 @@ fn g3_sequential_order_reproduces_the_production_router_projection() {
     );
 }
 
+/// The architect's G3 contract scopes the deterministic BF16 perturbation to
+/// the layer-0 router logits (or the layer-0 input). Applying it again at every
+/// layer is a different, much wider experiment and must not pass as G3.
+#[test]
+fn g3_ulp_perturbation_is_scoped_to_layer_zero() {
+    let mut layer_zero = vec![1.0f32; 16];
+    let layer_zero_changed = apply_router_ulp_perturbation(&mut layer_zero, 0, 1, true);
+    assert!(layer_zero_changed);
+    assert!(layer_zero.iter().any(|value| *value != 1.0));
+
+    let mut later_layer = vec![1.0f32; 16];
+    let later_layer_changed = apply_router_ulp_perturbation(&mut later_layer, 1, 1, true);
+    assert!(!later_layer_changed);
+    assert!(later_layer.iter().all(|value| *value == 1.0));
+}
+
 /// A one-ULP router-logit perturbation must be exactly one bit, and must be able
 /// to change a routing decision — otherwise the ULP variants measure nothing.
 #[test]
@@ -1142,6 +1175,7 @@ fn g3_noise_floor_campaign() {
             for (key, value) in [
                 ("expert_set_divergence", 1.0 - mean_jaccard),
                 ("terminal_top1_disagreement", 1.0 - top1_agreement),
+                ("terminal_top10_disagreement", 1.0 - mean_overlap / 10.0),
                 ("max_state_rel_l2", max_state_rel),
             ] {
                 let entry = envelope.entry(key.to_string()).or_insert(0.0);

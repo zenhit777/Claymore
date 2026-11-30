@@ -65,6 +65,7 @@ PINNED_UNCHANGED = {
 RELATIVE_METRICS = (
     "expert_set_divergence",
     "terminal_top1_disagreement",
+    "terminal_top10_disagreement",
     "max_state_rel_l2",
 )
 
