@@ -4,6 +4,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -223,6 +227,78 @@ class G5BoundsTests(unittest.TestCase):
         self.assertNotIn("terminal_top10_disagreement", candidates)
         self.assertIn("terminal_top10_disagreement", escalations)
         self.assertTrue(escalations["terminal_top10_disagreement"]["escalate"])
+
+    # --- a bound may never fall below the envelope it derives from ---
+    # Architect erratum on issue #57 (2026-11-30, rule 3): a bound < envelope is a
+    # derivation error — the control violates its own bound — and the tool must
+    # refuse it. The comparison runs on the doubles: two values that print
+    # identically at six decimals are still ordered.
+
+    def test_check_refuses_a_truncation_below_the_measured_envelope(self) -> None:
+        # The exact case the erratum names: the decision table wrote the envelope
+        # truncated to six decimals. The two values collide at six decimals yet the
+        # truncation is strictly smaller as a double, so it must be refused.
+        envelope = 0.6954822954822955
+        truncated = 0.695482
+        self.assertEqual(f"{truncated:.6f}", f"{envelope:.6f}",
+                         "the reproduction case: identical at six-decimal display")
+        self.assertLess(truncated, envelope)
+
+        bounds = {
+            "proposed_bounds": {
+                "routing_layer_disagreement": {
+                    "measured_envelope": envelope,
+                    "candidate_bound": truncated,
+                }
+            },
+            "escalations": {},
+        }
+        violations = G5.bounds_below_envelope(bounds)
+        self.assertEqual(len(violations), 1)
+        self.assertIn("routing_layer_disagreement", violations[0])
+
+        # Caught through the approved_bound field too, not just candidate_bound.
+        entry = bounds["proposed_bounds"]["routing_layer_disagreement"]
+        del entry["candidate_bound"]
+        entry["approved_bound"] = truncated
+        self.assertEqual(len(G5.bounds_below_envelope(bounds)), 1)
+
+        # The envelope itself is never a violation: the bound only has to be >= it.
+        entry["approved_bound"] = envelope
+        self.assertEqual(G5.bounds_below_envelope(bounds), [])
+
+    def test_cli_check_accepts_the_fixture_and_refuses_a_truncated_bound(self) -> None:
+        # End to end on the committed pair: the tool accepts the committed bounds
+        # file, and refuses it once routing_layer_disagreement is hand-lowered to
+        # its six-decimal display truncation — the collision the erratum forbids.
+        root = Path(__file__).resolve().parents[2]
+        report = root / "docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json"
+        fixture = root / "docs/audits/fixtures/issue57-g5-bounds-combined-2026-11-30.json"
+        accepted = subprocess.run(
+            [sys.executable, str(MODULE_PATH), "--report", str(report),
+             "--out", str(fixture), "--check"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+
+        doc = json.loads(fixture.read_text(encoding="utf-8"))
+        entry = doc["proposed_bounds"]["routing_layer_disagreement"]
+        self.assertEqual(entry["measured_envelope"], 0.6954822954822955)
+        entry["candidate_bound"] = 0.695482
+        entry["approved_bound"] = 0.695482
+        with tempfile.TemporaryDirectory() as tmp:
+            tampered = Path(tmp) / "tampered-bounds.json"
+            tampered.write_text(
+                json.dumps(doc, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+            )
+            refused = subprocess.run(
+                [sys.executable, str(MODULE_PATH), "--report", str(report),
+                 "--out", str(tampered), "--check"],
+                capture_output=True, text=True,
+            )
+        self.assertEqual(refused.returncode, 6, refused.stderr)
+        self.assertIn("routing_layer_disagreement", refused.stderr)
+        self.assertIn("strictly below the measured envelope", refused.stderr)
 
 
 if __name__ == "__main__":

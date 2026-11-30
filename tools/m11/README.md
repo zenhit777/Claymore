@@ -215,7 +215,13 @@ the next power of two **only while that stays strictly below 1.0**; above that, 
 measured envelope is the bound, without margin (architect decision on #57,
 2026-11-30, which abrogated the earlier unconditional rule: on proportions capped
 by 1, rounding up collapses every envelope above 0.5 onto a vacuous `1.0`). A bound
-can therefore never fall below what was measured. It records the pinned bounds
+can therefore never fall below what was measured, and **both the write and the
+`--check` paths enforce it** (non-zero exit, code 6): a bound strictly below the
+envelope it derives from is a derivation error — the control would violate its own
+bound — and a display rounding can never lower one, because `0.695482` prints
+identically to `0.6954822954822955` at six decimals yet is strictly smaller as a
+double (architect erratum on #57, 2026-11-30: the machine value in the committed
+report is normative, comparisons run on the doubles with `<=`). It records the pinned bounds
 unchanged in `pinned_unchanged`, seals provenance (report digest, variant set,
 prompt digests), and stamps each metric with the architect's written status
 (`approved_architect_2026-11-30` / `proposed_unapproved`) — transcribing the

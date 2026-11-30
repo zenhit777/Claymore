@@ -1160,17 +1160,29 @@ La dérivée régénérée sous cette règle (déterministe, `--check` à 0) don
 
 Le fichier porte désormais `status: partially_approved_architect_2026-11-30`, un
 bloc `architect_decision` (date, référence, portée) et un `status` par métrique.
-**Empreinte nouvelle : `f6943a3a5be1d0e533314183ebef75adf3d213f1d94ea8e5b80e7ab1fca9ddf6`**
-(remplace `dbbbd5f7…`, qui était l'empreinte de la dérivation sous la règle abrogée).
+**Empreinte du fichier courant : `e7af92801f72ba1edb1d55fdc86db483722b72aba56c27f021df61fdac9e228a`**
+(lignée : `dbbbd5f7…`, dérivation sous la règle abrogée ; `f6943a3a…`, enregistrement
+sous la règle corrigée avant l'erratum ; `e7af9280…`, après l'erratum ci-dessous).
 
-**Point signalé, non tranché par le développeur** : le tableau de la décision écrit
-`routing_layer_disagreement = 0.695482`, qui est l'enveloppe mesurée tronquée à six
-décimales (vraie valeur 0,6954822954822955). Encoder le littéral rendrait la borne
-**inatteignable par la mesure dont elle dérive** (écart 2,95 × 10⁻⁷ en sa défaveur).
-La règle énoncée par la décision (« l'enveloppe elle-même, sans marge ») désigne
-l'enveloppe : c'est elle qui est encodée, et le littéral est conservé dans le champ
-`approved_bound_as_written` du JSON. **À confirmer par l'architecte** ; si le littéral
-doit primer, la valeur est une seule ligne à changer.
+**Point signalé, tranché par l'architecte (erratum du 2026-11-30,
+[`#57` commentaire `7284920880`](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7284920880))** :
+le tableau de la décision écrivait `routing_layer_disagreement` comme l'enveloppe
+mesurée tronquée à six décimales (valeur machine complète
+`0.6954822954822955`). La troncature était une **troncature d'affichage**, sans
+valeur normative ; la valeur normative est **la valeur machine exacte de
+l'enveloppe dans le rapport G3 fusionné commité, comparée en double précision
+avec `≤`**. Le champ `approved_bound_as_written`, qui conservait le littéral en
+attente, a donc été retiré de l'outil et du JSON régénéré ; l'`approval_note` du
+fichier porte la référence de l'erratum. Les affichages décimaux des tableaux de
+ce dossier et du dossier G6 restent indicatifs.
+
+Règle de précédence désormais permanente, rappelée ici car c'est elle qui régit
+ce fichier : la valeur machine du rapport commité l'emporte sur tout nombre écrit
+dans un commentaire ou un dossier ; un arrondi d'affichage ne peut jamais abaisser
+une borne ; **une borne `< enveloppe` est une erreur de dérivation** —
+`g5_bounds.py` (écriture comme `--check`) la refuse désormais (code de sortie 6),
+et `test_g5_bounds.py` le reproduit sur le cas exact
+`0.695482 < 0.6954822954822955`, identiques à six décimales d'affichage près.
 
 Les primitives `2⁻⁷`, `1e-6`, `2e-6` et `relL2 ≤ 1.0` restent inchangées, et
 **aucun test ne consomme une borne** : vérifié, aucun code Rust ne lit le fichier de

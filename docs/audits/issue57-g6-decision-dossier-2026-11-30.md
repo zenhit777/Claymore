@@ -357,7 +357,7 @@ la divergence naturelle viole.
 | `docs/audits/fixtures/issue57-g3-prompts.json` | `12f2865c4def8920d048bc58897ca200dca1e8066a2bfb8c2ae6b506012accd8` |
 | `docs/audits/fixtures/issue57-g4-natural-comparison-2026-11-30.json` | `59fbc51074f9e56be98dbe9425d79056a6144444003fb246f5052033bf3357ee` |
 | `docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json` | `663a8c405823358f0682c739f1a4fc592ee9e4e1780889f8e62afb41f017be59` |
-| `docs/audits/fixtures/issue57-g5-bounds-combined-2026-11-30.json` (**bornes soumises**) | `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445` — **empreinte de la dérivation sous la règle abrogée le 2026-11-30** ; après décision, le fichier régénéré porte `f6943a3a5be1d0e533314183ebef75adf3d213f1d94ea8e5b80e7ab1fca9ddf6` (voir l'addendum ci-dessous et §Q.5 bis de l'audit) |
+| `docs/audits/fixtures/issue57-g5-bounds-combined-2026-11-30.json` (**bornes soumises**) | `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445` — **empreinte de la dérivation sous la règle abrogée le 2026-11-30** ; après décision, régénéré en `f6943a3a5be1d0e533314183ebef75adf3d213f1d94ea8e5b80e7ab1fca9ddf6` puis, après l'erratum architecte sur `routing_layer_disagreement`, en `e7af92801f72ba1edb1d55fdc86db483722b72aba56c27f021df61fdac9e228a` — c'est l'empreinte du fichier courant (voir l'addendum ci-dessous et §Q.5 bis de l'audit) |
 | `docs/audits/fixtures/issue57-g5-bounds-2026-11-30.json` (traçabilité, non soumises) | `166ced43f0d5a15b459e76427079c0da0e5a6b3e508ff46eea7bc0bb14c7d389` |
 | `docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt` | `0e157570933af5b71f4531668973ce776aca04d1cf137d0d4c6d8e0db2089c3a` |
 | `docs/audits/fixtures/m114-upstream-reference.json` (amont SDPA/BF16) | `a74609abb65199f099ab15b3c33afbdb9d62675e7c21616a45499febf32d2144` |
@@ -431,9 +431,17 @@ tolérance primitive n'a bougé ; aucun travail GPU engagé. Ce qui change : le 
 de bornes porte maintenant un statut **par métrique** (quatre
 `approved_architect_2026-11-30`, deux `proposed_unapproved`), sa règle d'arrondi est
 celle de la décision — plus celle, abrogée, qui produisait cinq bornes à 1,0 — et son
-empreinte est `f6943a3a…` au lieu de `dbbbd5f7…`. Le détail est en §Q.5 bis de
-l'audit ; le tableau de §5 du présent dossier et son tableau d'empreintes décrivent
-la demande **telle qu'elle a été soumise**, et ne sont pas réécrits a posteriori.
+empreinte est `e7af9280…` au lieu de `dbbbd5f7…` (via `f6943a3a…`, l'état
+pré-erratum). Un erratum de l'architecte du même jour
+([`#57` commentaire `7284920880`](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7284920880))
+a ensuite fixé la valeur normative de `routing_layer_disagreement` à la valeur
+machine exacte de l'enveloppe (`0.6954822954822955`, comparaison en double
+précision avec `≤`) : la troncature à six décimales que le tableau de la décision
+avait recopiée depuis ce dossier n'a aucune valeur normative, et `g5_bounds.py`
+refuse désormais toute borne strictement inférieure à son enveloppe mesurée. Le
+détail est en §Q.5 bis de l'audit ; le tableau de §5 du présent dossier et son
+tableau d'empreintes décrivent la demande **telle qu'elle a été soumise**, et ne
+sont pas réécrits a posteriori.
 
 ## 10. Provenance de la campagne et des outils
 

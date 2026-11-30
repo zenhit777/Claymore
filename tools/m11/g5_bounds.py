@@ -25,6 +25,13 @@ What this tool guarantees:
 * **Provenance is sealed.** The report digest, the variant set and the prompt
   digests are written into the output. ``--check`` re-verifies them, so a bounds
   file can never silently drift away from the run that produced it.
+* **A bound is never below the envelope it derives from.** The envelope is the
+  maximum of the controls, so a bound under it is violated by the control
+  itself. Display rounding can never lower a bound: ``0.695482`` prints
+  identically to ``0.6954822954822955`` at six decimals yet is strictly smaller
+  as a double. Both the write and the ``--check`` paths refuse such a derivation
+  (non-zero exit); comparisons run on the doubles, never on formatted strings
+  (architect erratum on issue #57, 2026-11-30, permanent precedence rule).
 * **Anything at or above 1.0 is escalated, not bounded.** A relative deviation
   of that size means the quantity stopped resembling its reference: a bound
   would hide it. The tool says so and marks the metric ``escalate``.
@@ -36,10 +43,15 @@ What this tool guarantees:
 
 The output file is labelled with the architect's decision of 2026-11-30: bounds
 he approved in writing on issue #57 carry ``approved_architect_2026-11-30`` per
-metric, the rest stay ``proposed_unapproved``. **No test may consume a bound that
-is not approved**, and recording the decision here (rather than by hand-editing
-the JSON) is what keeps ``--check`` able to re-derive the file: an approval lost
-by regeneration would silently reopen the gate.
+metric, the rest stay ``proposed_unapproved``. The decision table wrote
+``routing_layer_disagreement`` as a six-decimal display truncation of its
+envelope; the architect's erratum of the same day (comment 7284920880) settles
+the normative value as the exact machine value ``0.6954822954822955``, compared
+in double precision with ``<=``, and gives the truncated figure no normative
+value. **No test may consume a bound that is not approved**, and recording the
+decision here (rather than by hand-editing the JSON) is what keeps ``--check``
+able to re-derive the file: an approval lost by regeneration would silently
+reopen the gate.
 
 CPU only; reads JSON, writes JSON, touches nothing else.
 """
@@ -50,6 +62,7 @@ import argparse
 import hashlib
 import json
 import math
+import sys
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -62,6 +75,14 @@ REQUIRES = (
 
 ARCHITECT_DECISION_REFERENCE = (
     "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224"
+)
+
+# Architect erratum of 2026-11-30: corrects the display truncation written in
+# the decision table for routing_layer_disagreement and states the permanent
+# precedence rules (machine value wins; a display rounding never lowers a
+# bound; a bound below its envelope is a derivation error).
+ARCHITECT_ERRATUM_REFERENCE = (
+    "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7284920880"
 )
 
 # The architect's written decision on issue #57 (2026-11-30). This is a record of
@@ -98,14 +119,23 @@ APPROVALS: dict = {
     },
     "routing_layer_disagreement": {
         "status": APPROVED_STATUS,
-        # The decision table writes `0.695482`: that is the measured envelope
-        # 0.6954822954822955 truncated to six decimals, and the decision's own rule
-        # ("l'enveloppe elle-même, sans marge") names the envelope. The envelope is
-        # therefore the operative bound; the written figure is kept verbatim below so
-        # the difference is visible rather than silently resolved.
+        # The decision table wrote this bound as a six-decimal display truncation
+        # of the measured envelope. The architect's erratum of
+        # 2026-11-30 (comment 7284920880) rules that the normative value is the
+        # exact machine value of the envelope in the committed G3 report, compared
+        # in double precision with `<=`, and that the truncated figure has no
+        # normative value. It is therefore recorded nowhere as a bound; the note
+        # below keeps the provenance of the correction.
         "approved_bound": 0.6954822954822955,
-        "approved_bound_as_written": 0.695482,
         "approved_notation": "envelope (no margin)",
+        "approval_note": (
+            "the decision table wrote this bound as a six-decimal display truncation "
+            "of the measured envelope; the architect's erratum of 2026-11-30 "
+            f"({ARCHITECT_ERRATUM_REFERENCE}) fixes the normative value to the exact "
+            "machine value of the envelope in the committed G3 report, compared in "
+            "double precision with <=, and gives the truncated figure no normative "
+            "value"
+        ),
         "scope": "same scope as expert_set_divergence",
     },
     "max_state_rel_l2": {
@@ -349,6 +379,35 @@ def collect(report: dict) -> tuple[dict, dict]:
     return candidates, escalations
 
 
+def bounds_below_envelope(bounds: dict) -> list[str]:
+    """Derivation errors: any bound strictly below the envelope it derives from.
+
+    The envelope is the maximum of the controls, so a bound under it is crossed by
+    the control itself — the bound is unmeasurable, not tighter. A display rounding
+    can never lower a bound: ``0.695482`` prints identically to
+    ``0.6954822954822955`` at six decimals and is still strictly smaller as a
+    double. The comparison therefore runs on the doubles, never on formatted
+    strings (architect erratum on issue #57, 2026-11-30, rule 3: a bound below the
+    envelope is a derivation error and the tool must refuse it).
+    """
+    violations: list[str] = []
+    for section in ("proposed_bounds", "escalations"):
+        for metric, entry in bounds.get(section, {}).items():
+            measured = entry.get("measured_envelope")
+            if not isinstance(measured, (int, float)):
+                continue
+            for key in ("candidate_bound", "approved_bound"):
+                bound = entry.get(key)
+                if isinstance(bound, (int, float)) and bound < measured:
+                    violations.append(
+                        f"{section}[{metric}].{key} = {bound!r} is strictly below the "
+                        f"measured envelope {measured!r}: the control violates its own "
+                        "bound (a display truncation cannot lower a bound — see the "
+                        f"architect erratum, {ARCHITECT_ERRATUM_REFERENCE})"
+                    )
+    return violations
+
+
 def stamp_approval(entries: dict) -> None:
     """Transcribe the architect's written decision onto derived entries, in place.
 
@@ -383,16 +442,8 @@ def stamp_approval(entries: dict) -> None:
         entry["approved_notation"] = decision["approved_notation"]
         entry["approved_reference"] = ARCHITECT_DECISION_REFERENCE
         entry["scope"] = decision["scope"]
-        if "approved_bound_as_written" in decision:
-            entry["approved_bound_as_written"] = decision["approved_bound_as_written"]
-            entry["approval_note"] = (
-                "the decision table writes "
-                f"{decision['approved_bound_as_written']!r}, which is the approved envelope "
-                f"{expected!r} truncated to six decimals; the decision's rule names the "
-                "envelope itself without margin, so the envelope is the operative bound and "
-                "the written figure is preserved for traceability. Flagged for the "
-                "architect's confirmation."
-            )
+        if "approval_note" in decision:
+            entry["approval_note"] = decision["approval_note"]
 
 
 def main() -> int:
@@ -458,6 +509,14 @@ def main() -> int:
     bounds["proposed_bounds"] = candidates
     bounds["escalations"] = escalations
 
+    violations = bounds_below_envelope(bounds)
+    if violations:
+        print("derivation error: bound strictly below the measured envelope "
+              "(architect erratum on issue #57, 2026-11-30):", file=sys.stderr)
+        for violation in violations:
+            print(f"  {violation}", file=sys.stderr)
+        return 6
+
     print(f"G5 candidate bounds from {args.report} (report sha256 {digest[:16]}):")
     for metric, entry in sorted(candidates.items()):
         print(
@@ -475,21 +534,29 @@ def main() -> int:
 
     if args.check:
         if not args.out.is_file():
-            print(f"{args.out}: no bounds file to check", file=__import__("sys").stderr)
+            print(f"{args.out}: no bounds file to check", file=sys.stderr)
             return 2
         existing = json.loads(args.out.read_text())
         if existing.get("source_report", {}).get("sha256") != digest:
             print(
                 f"{args.out}: bound to report sha256 "
                 f"{existing.get('source_report', {}).get('sha256')}, not {digest}",
-                file=__import__("sys").stderr,
+                file=sys.stderr,
             )
             return 3
+        existing_violations = bounds_below_envelope(existing)
+        if existing_violations:
+            print("derivation error in the checked file: bound strictly below the "
+                  "measured envelope (architect erratum on issue #57, 2026-11-30):",
+                  file=sys.stderr)
+            for violation in existing_violations:
+                print(f"  {violation}", file=sys.stderr)
+            return 6
         if existing.get("proposed_bounds") != candidates:
             print(
                 f"{args.out}: proposed bounds differ from this derivation; the report "
                 "or the tool changed since the file was written",
-                file=__import__("sys").stderr,
+                file=sys.stderr,
             )
             return 4
         print(f"check ok: {args.out} matches this report")
@@ -498,7 +565,7 @@ def main() -> int:
             # on: report it as non-final even when it matches the report.
             print(
                 f"{args.out}: {len(escalations)} metric(s) escalated, no bound to consume",
-                file=__import__("sys").stderr,
+                file=sys.stderr,
             )
             return 5
         return 0
