@@ -2,9 +2,10 @@
 
 > **Statut : EN ATTENTE D'APPROBATION ÉCRITE DE L'ARCHITECTE.**
 > Ce dossier est la demande formelle visée par G6. Il ne vaut pas approbation :
-> #57 reste ouverte, le gate de #52 reste fermé, et aucune borne `proposed_unapproved`
-> ne peut être consommée par un test avant une réponse explicite de l'architecte
-> sur l'issue #57.
+> #57 reste ouverte et **le gate de #52 n'est pas levé** — le tracker #52 est ouvert
+> depuis sa création (il n'a jamais été fermé), mais aucune ligne de kernel M11.5
+> n'a été écrite et aucune borne `proposed_unapproved` ne peut être consommée par un
+> test avant une réponse explicite de l'architecte sur l'issue #57.
 
 Mission : CPU uniquement. Aucun accès GPU/VRAM, aucun kernel CUDA touché,
 aucune tolérance modifiée, aucun checkpoint autre que le release épinglé
@@ -410,7 +411,8 @@ la divergence naturelle viole.
    et désaccorde jusqu'à 75 % du top-1 terminal, et les quatre ordres de réduction
    produisent aussi des flips dès **L05**.
 4. **Écrire** l'approbation sur l'issue #57 elle-même. Sans réponse explicite sur
-   #57, G6 n'est pas acquis, #57 reste ouverte et #52 reste fermé.
+   #57, G6 n'est pas acquis, #57 reste ouverte et **le gate de #52 n'est pas levé**
+   (aucune ligne de kernel M11.5 ne sera écrite avant cette réponse).
 
 Tant que cette approbation n'existe pas :
 
