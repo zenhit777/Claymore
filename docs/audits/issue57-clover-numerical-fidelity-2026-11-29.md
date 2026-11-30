@@ -170,14 +170,17 @@ primitive 2⁻⁷ pour faire passer le différentiel »). État attendu : A3.4 v
 depuis B1 ; A3.3 vert jusqu'au frontier L01/L03, puis divergence par couches
 documentée (l'objet même de #57, localisable par ce harness).
 
-## I. Critère 7 (enregistrement dispatch primitive) — décision explicite
+## I. Critère 7 (enregistrement dispatch primitive) — report décidé et livré séparément
 
-`OpKind` (`claymore-tensor/src/contracts.rs`) ne contient pas d'op GDN/MoE :
-le chemin Clover consomme les primitives directement, sans passer par le
-registre de dispatch (seul `RouterTopK` existe, utilisé Gemma/M10). Créer des
-variantes GDN/MoE sans appelant de production serait du remplissage ;
-décision : **hors périmètre de cette PR**, à trancher avec l'architecte avant
-M11.5 (consigné ici et dans le corps de PR, comme l'issue l'exige).
+L'arbitrage architecte consigné sur #52 distingue explicitement deux travaux :
+le registre WP0 est obligatoire **avant le premier kernel M11.5**, tandis que la
+migration du forward Clover vers le dispatch est reportée à M11.6. Le registre
+n'est donc pas abandonné ni laissé à une décision future : il est livré dans la
+PR #62, avec huit `OpKind` Clover distincts, contrats CPU explicites, refus sans
+fallback, exécution CPU de référence via `TensorDispatcher` et tests de parité
+bit-à-bit dispatch ↔ appels directs. Cette PR #60 reste limitée à G1 pour la
+fusion ; elle ne prétend pas satisfaire à elle seule le critère 7 ni lever le
+gate #52.
 
 ## J. Preuves d'exécution
 
