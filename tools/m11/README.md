@@ -209,17 +209,24 @@ python3 tools/m11/g4_dtype_attribution.py \
 ### `g5_bounds.py` — G5, candidate bounds *derived*, never decided
 
 Reads a G3 report (`CLAYMORE_M11_G3_OUT` of `issue_57_g3_noise_floor`) and turns
-the measured worst-case **relative** deviations into power-of-two candidates in
-the same notation as the pinned bounds (`2^-7`, `1e-6`, `2e-6`, `1.0`). It rounds
-**up** only (a bound can never fall below what was measured), records the pinned
-bounds unchanged in `pinned_unchanged`, seals provenance (report digest, variant
-set, prompt digests), and writes `status: proposed_unapproved`: **no test may
-consume the file before the architect approves it in writing on #57** (gate G6).
-Any metric whose envelope reaches 1.0 is `escalate`d instead of bounded and the
-tool exits non-zero, because a bound there would mask a divergence that is no
-longer numerical noise. A metric whose envelope is exactly `0.0` is escalated for
-the opposite reason: nothing observed is not a tolerance, and rounding zero up
-would hand out `2^-126` — bit-exactness dressed as a bound — from a sample that
-never measured a deviation (a two-prompt smoke run is the case that surfaced
-this). `--check` re-verifies an existing bounds file against a report, so the
-pair cannot drift apart, and also exits non-zero when the file only escalates.
+the measured worst-case **relative** deviations into candidate bounds in the same
+notation as the pinned bounds (`2^-7`, `1e-6`, `2e-6`, `1.0`). It rounds **up** to
+the next power of two **only while that stays strictly below 1.0**; above that, the
+measured envelope is the bound, without margin (architect decision on #57,
+2026-11-30, which abrogated the earlier unconditional rule: on proportions capped
+by 1, rounding up collapses every envelope above 0.5 onto a vacuous `1.0`). A bound
+can therefore never fall below what was measured. It records the pinned bounds
+unchanged in `pinned_unchanged`, seals provenance (report digest, variant set,
+prompt digests), and stamps each metric with the architect's written status
+(`approved_architect_2026-11-30` / `proposed_unapproved`) — transcribing the
+decision only when this very derivation reproduces the approved value, so a new
+fixture cannot inherit an approval written for another one. **No test may consume a
+bound that is not approved** (gate G6). Any metric whose envelope reaches 1.0 is
+`escalate`d instead of bounded and the tool exits non-zero, because a bound there
+would mask a divergence that is no longer numerical noise. A metric whose envelope
+is exactly `0.0` is escalated for the opposite reason: nothing observed is not a
+tolerance, and rounding zero up would hand out `2^-126` — bit-exactness dressed as
+a bound — from a sample that never measured a deviation (a two-prompt smoke run is
+the case that surfaced this). `--check` re-verifies an existing bounds file against
+a report, so the pair cannot drift apart, and also exits non-zero when the file only
+escalates.

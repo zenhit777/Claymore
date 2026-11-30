@@ -497,7 +497,7 @@ n'est modifié, aucune tolérance n'est déplacée.
 | `docs/audits/fixtures/issue57-g3-prompts.json` | jeu de prompts **commité**, régénérable, avec SHA-256 par prompt et empreintes des sources |
 | `crates/claymore-model-clover/tests/issue_57_g2_real_dims.rs` | différentiel d'étages à dimensions réelles (ignoré, `CLAYMORE_M11_G2_DIR` + `CLAYMORE_M11_CHECKPOINT`) |
 | `crates/claymore-model-clover/tests/issue_57_g3_noise_floor.rs` | campagne du plancher de bruit (ignorée, `CLAYMORE_M11_CHECKPOINT`) + les gardes CI de la machinerie |
-| `tools/m11/g5_bounds.py` | **dérivation** des bornes candidates depuis le rapport G3 (puissance de deux supérieure, relative seulement, `proposed_unapproved`) |
+| `tools/m11/g5_bounds.py` | **dérivation** des bornes candidates depuis le rapport G3 (relative seulement ; puissance de deux supérieure **seulement tant qu'elle reste strictement inférieure à 1,0**, sinon l'enveloppe mesurée elle-même, sans marge ; statut par métrique, cf. §Q.5 bis) |
 
 Le dump G2 reste **hors git** (quelques MiB d'activations ; les poids ne sont pas
 dumps, le harnais les relit dans les shards épinglés). Le manifeste lie le dump à
@@ -1132,6 +1132,51 @@ traçabilité mais **n'est pas la demande d'approbation** : sa version fusionné
 l'encadre partout, et c'est `issue57-g5-bounds-combined-2026-11-30.json`
 (sha256 `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445`) qui
 fonde le dossier G6.
+
+### Q.5 bis — décision G6 du 2026-11-30 : règle d'arrondi corrigée et statuts
+
+L'architecte a statué ([`#57` commentaire `7278141224`](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224)) :
+la règle « arrondir à la puissance de deux supérieure » est **défectueuse** sur des
+métriques qui sont des proportions bornées par 1 — elle transforme 0,75, 0,65 et
+0,70 en 1,0, et une borne à 1,0 est vide. Les cinq bornes à **2⁻⁰** du tableau
+ci-dessus venaient de là, pas de la mesure. Le tableau de §Q.5 reste le témoignage
+de la dérivation telle qu'elle a été soumise à l'époque ; il n'est plus la règle.
+
+Nouvelle règle, implémentée dans `tools/m11/g5_bounds.py` avec son test
+(`test_g5_bounds.py`, cas du plafond à 1,0) : **arrondir à la puissance de deux
+supérieure uniquement si le résultat reste strictement inférieur à 1,0, sinon
+conserver l'enveloppe mesurée, sans marge.**
+
+La dérivée régénérée sous cette règle (déterministe, `--check` à 0) donne :
+
+| métrique | enveloppe (fusion) | borne | statut |
+|---|---|---|---|
+| `expert_set_divergence` | 0,346613 | **0,5** (2⁻¹) | `approved_architect_2026-11-30` |
+| `terminal_top1_disagreement` | 0,750000 | **0,75** (enveloppe) | `approved_architect_2026-11-30` |
+| `terminal_top10_disagreement` | 0,650000 | **0,65** (enveloppe) | `approved_architect_2026-11-30` |
+| `routing_layer_disagreement` | 0,695482 | **0,6954822954822955** (enveloppe) | `approved_architect_2026-11-30` |
+| `max_state_rel_l2` | 0,703320 | 0,703320 (enveloppe) | `proposed_unapproved` |
+| `per_layer_state_rel_l2` | 0,703320 | 0,703320 (enveloppe) | `proposed_unapproved` |
+
+Le fichier porte désormais `status: partially_approved_architect_2026-11-30`, un
+bloc `architect_decision` (date, référence, portée) et un `status` par métrique.
+**Empreinte nouvelle : `f6943a3a5be1d0e533314183ebef75adf3d213f1d94ea8e5b80e7ab1fca9ddf6`**
+(remplace `dbbbd5f7…`, qui était l'empreinte de la dérivation sous la règle abrogée).
+
+**Point signalé, non tranché par le développeur** : le tableau de la décision écrit
+`routing_layer_disagreement = 0.695482`, qui est l'enveloppe mesurée tronquée à six
+décimales (vraie valeur 0,6954822954822955). Encoder le littéral rendrait la borne
+**inatteignable par la mesure dont elle dérive** (écart 2,95 × 10⁻⁷ en sa défaveur).
+La règle énoncée par la décision (« l'enveloppe elle-même, sans marge ») désigne
+l'enveloppe : c'est elle qui est encodée, et le littéral est conservé dans le champ
+`approved_bound_as_written` du JSON. **À confirmer par l'architecte** ; si le littéral
+doit primer, la valeur est une seule ligne à changer.
+
+Les primitives `2⁻⁷`, `1e-6`, `2e-6` et `relL2 ≤ 1.0` restent inchangées, et
+**aucun test ne consomme une borne** : vérifié, aucun code Rust ne lit le fichier de
+bornes (seuls des commentaires de tests le mentionnent en prose). La ligne L3
+« zéro flip en couche 0 » est retirée du contrat par la décision, elle n'est donc
+pas réintroduite ici.
 
 La réserve à ne pas perdre dans l'approbation : `max_state_rel_l2` et
 `per_layer_state_rel_l2` dérivent du plancher de bruit, et Q.2 montre que la

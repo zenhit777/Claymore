@@ -357,7 +357,7 @@ la divergence naturelle viole.
 | `docs/audits/fixtures/issue57-g3-prompts.json` | `12f2865c4def8920d048bc58897ca200dca1e8066a2bfb8c2ae6b506012accd8` |
 | `docs/audits/fixtures/issue57-g4-natural-comparison-2026-11-30.json` | `59fbc51074f9e56be98dbe9425d79056a6144444003fb246f5052033bf3357ee` |
 | `docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json` | `663a8c405823358f0682c739f1a4fc592ee9e4e1780889f8e62afb41f017be59` |
-| `docs/audits/fixtures/issue57-g5-bounds-combined-2026-11-30.json` (**bornes soumises**) | `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445` |
+| `docs/audits/fixtures/issue57-g5-bounds-combined-2026-11-30.json` (**bornes soumises**) | `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445` — **empreinte de la dérivation sous la règle abrogée le 2026-11-30** ; après décision, le fichier régénéré porte `f6943a3a5be1d0e533314183ebef75adf3d213f1d94ea8e5b80e7ab1fca9ddf6` (voir l'addendum ci-dessous et §Q.5 bis de l'audit) |
 | `docs/audits/fixtures/issue57-g5-bounds-2026-11-30.json` (traçabilité, non soumises) | `166ced43f0d5a15b459e76427079c0da0e5a6b3e508ff46eea7bc0bb14c7d389` |
 | `docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt` | `0e157570933af5b71f4531668973ce776aca04d1cf137d0d4c6d8e0db2089c3a` |
 | `docs/audits/fixtures/m114-upstream-reference.json` (amont SDPA/BF16) | `a74609abb65199f099ab15b3c33afbdb9d62675e7c21616a45499febf32d2144` |
@@ -421,6 +421,19 @@ Tant que cette approbation n'existe pas :
 - aucune tolérance primitive n'est modifiée (`2^-7`, `1e-6`, `2e-6`, `relL2 ≤ 1.0`
   restent inchangées) ;
 - aucun kernel CUDA, aucun travail GPU/VRAM, aucune campagne RTX 5090.
+
+**État depuis la décision (addendum 2026-11-30)** : l'approbation demandée ici a été
+rendue, **partiellement** — voir
+[`#57` commentaire `7278141224`](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224).
+Les trois lignes ci-dessus restent vraies dans leur esprit : les deux bornes d'état
+sont toujours `proposed_unapproved` et **aucun test ne consomme une borne** ; aucune
+tolérance primitive n'a bougé ; aucun travail GPU engagé. Ce qui change : le fichier
+de bornes porte maintenant un statut **par métrique** (quatre
+`approved_architect_2026-11-30`, deux `proposed_unapproved`), sa règle d'arrondi est
+celle de la décision — plus celle, abrogée, qui produisait cinq bornes à 1,0 — et son
+empreinte est `f6943a3a…` au lieu de `dbbbd5f7…`. Le détail est en §Q.5 bis de
+l'audit ; le tableau de §5 du présent dossier et son tableau d'empreintes décrivent
+la demande **telle qu'elle a été soumise**, et ne sont pas réécrits a posteriori.
 
 ## 10. Provenance de la campagne et des outils
 
