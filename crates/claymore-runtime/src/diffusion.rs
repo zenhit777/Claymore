@@ -443,6 +443,24 @@ pub struct DiffusionReclaimReport {
     pub deferred_terminal_notification: Vec<DiffusionSessionId>,
 }
 
+/// Outcome of [`DiffusionOrchestrator::reclaim_session`] (issue #36): the
+/// selective, host-facing form of reclamation that never touches sessions the
+/// host has not consumed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffusionSessionReclaim {
+    /// The session was terminal with its terminal notification delivered:
+    /// its record, plan, task-index entries, terminal task records and
+    /// executor key were removed together.
+    Reclaimed,
+    /// The session is terminal but its terminal notification has not been
+    /// delivered to the owning adapter yet: nothing was removed. The host
+    /// must flush the notification (owner-driven `run_one`, or
+    /// `cancel_with_executor` for the cancellation path) and retry.
+    DeferredTerminalNotification,
+    /// The session is not terminal: retention continues.
+    NotTerminal,
+}
+
 struct SessionRecord {
     snapshot: DiffusionSessionSnapshot,
     cancellation: CancellationToken,
@@ -1130,18 +1148,55 @@ impl DiffusionOrchestrator {
                 report.deferred_terminal_notification.push(id);
                 continue;
             }
-            self.scheduler.forget_terminal_tasks(&tasks);
-            for task_id in &tasks {
-                self.task_index.remove(task_id);
-            }
-            self.sessions.remove(&id);
-            self.plans.remove(&id);
-            // The key served its only session: retire it so neither it nor the
-            // adapter instance behind it can be mistaken for a live pairing.
-            self.executors.remove(&executor);
+            self.purge_session(id, executor, &tasks);
             report.reclaimed.push(id);
         }
         report
+    }
+
+    /// Reclaim exactly one closed session (issue #36): the selective form of
+    /// [`Self::reclaim_closed_sessions`], so a host retiring a consumed result
+    /// never purges other closed sessions whose results it has not retrieved
+    /// yet. Same ordering contract: a terminal session with an undelivered
+    /// terminal notification defers instead of being purged; a non-terminal
+    /// session is a defined skip; an unknown session is a typed error.
+    pub fn reclaim_session(
+        &mut self,
+        id: DiffusionSessionId,
+    ) -> Result<DiffusionSessionReclaim, DiffusionError> {
+        let Some(session) = self.sessions.get(&id) else {
+            return Err(DiffusionError::UnknownSession(id));
+        };
+        if !session.snapshot.state.is_terminal() {
+            return Ok(DiffusionSessionReclaim::NotTerminal);
+        }
+        if session.terminal_notification_pending {
+            return Ok(DiffusionSessionReclaim::DeferredTerminalNotification);
+        }
+        let executor = session.executor;
+        let tasks = session.tasks.clone();
+        self.purge_session(id, executor, &tasks);
+        Ok(DiffusionSessionReclaim::Reclaimed)
+    }
+
+    /// Remove every orchestration record of one terminal session atomically:
+    /// the session record, its plan, its task-index entries, the scheduler's
+    /// terminal task records, and the executor key that served it.
+    fn purge_session(
+        &mut self,
+        id: DiffusionSessionId,
+        executor: DiffusionExecutorKey,
+        tasks: &[TaskId],
+    ) {
+        self.scheduler.forget_terminal_tasks(tasks);
+        for task_id in tasks {
+            self.task_index.remove(task_id);
+        }
+        self.sessions.remove(&id);
+        self.plans.remove(&id);
+        // The key served its only session: retire it so neither it nor the
+        // adapter instance behind it can be mistaken for a live pairing.
+        self.executors.remove(&executor);
     }
 
     /// Retained closed-or-live sessions (P8, issue #36): bounded by the host

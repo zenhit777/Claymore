@@ -1,0 +1,666 @@
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:148:10
+    |
+147 |     let retired = runtime
+148 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+148 -         .retire_diffusion_session(session)
+148 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:184:10
+    |
+183 |     let skipped = runtime
+184 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+184 -         .retire_diffusion_session(session)
+184 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:193:24
+    |
+193 |     assert_eq!(runtime.retained_diffusion_sessions(), 1);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:194:24
+    |
+194 |     assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:210:17
+    |
+210 |         runtime.retire_diffusion_session(foreign),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+210 -         runtime.retire_diffusion_session(foreign),
+210 +         runtime.diffusion_session(foreign),
+    |
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:219:10
+    |
+218 |     let retired = runtime
+219 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+219 -         .retire_diffusion_session(session)
+219 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:238:10
+    |
+237 |     assert!(runtime
+238 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+238 -         .retire_diffusion_session(session)
+238 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:246:25
+    |
+246 |                 runtime.retire_diffusion_session(session),
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+246 -                 runtime.retire_diffusion_session(session),
+246 +                 runtime.diffusion_session(session),
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:262:28
+    |
+262 |         assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:263:28
+    |
+263 |         assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:274:10
+    |
+273 |     assert!(runtime
+274 |         .retire_diffusion_session(session2)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+274 -         .retire_diffusion_session(session2)
+274 +         .diffusion_session(session2)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:278:24
+    |
+278 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:279:24
+    |
+279 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:307:10
+    |
+306 |     let deferred = runtime
+307 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+307 -         .retire_diffusion_session(session)
+307 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:312:24
+    |
+312 |     assert_eq!(runtime.retained_diffusion_sessions(), 1);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:313:24
+    |
+313 |     assert_eq!(runtime.retained_diffusion_tasks(), PLAN_STEPS);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:329:10
+    |
+328 |     let retired = runtime
+329 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+329 -         .retire_diffusion_session(session)
+329 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:333:24
+    |
+333 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:334:24
+    |
+334 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:366:10
+    |
+365 |     assert!(!runtime
+366 |         .retire_diffusion_session(session_a)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+366 -         .retire_diffusion_session(session_a)
+366 +         .diffusion_session(session_a)
+    |
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:376:10
+    |
+375 |     assert!(runtime
+376 |         .retire_diffusion_session(session_a)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+376 -         .retire_diffusion_session(session_a)
+376 +         .diffusion_session(session_a)
+    |
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:383:10
+    |
+382 |     assert!(runtime
+383 |         .retire_diffusion_session(session_b)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+383 -         .retire_diffusion_session(session_b)
+383 +         .diffusion_session(session_b)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:387:24
+    |
+387 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:388:24
+    |
+388 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:416:14
+    |
+415 |         let retired = runtime
+416 |             .retire_diffusion_session(session)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+416 -             .retire_diffusion_session(session)
+416 +             .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:420:51
+    |
+420 |         peak_sessions = peak_sessions.max(runtime.retained_diffusion_sessions());
+    |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:421:45
+    |
+421 |         peak_tasks = peak_tasks.max(runtime.retained_diffusion_tasks());
+    |                                             ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:436:14
+    |
+435 |         let retired = runtime
+436 |             .retire_diffusion_session(session)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+436 -             .retire_diffusion_session(session)
+436 +             .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:440:51
+    |
+440 |         peak_sessions = peak_sessions.max(runtime.retained_diffusion_sessions());
+    |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:441:45
+    |
+441 |         peak_tasks = peak_tasks.max(runtime.retained_diffusion_tasks());
+    |                                             ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:454:24
+    |
+454 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:455:24
+    |
+455 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:479:10
+    |
+478 |     let deferred = runtime
+479 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+479 -         .retire_diffusion_session(session)
+479 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:485:24
+    |
+485 |     assert_eq!(runtime.retained_diffusion_sessions(), 1);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:494:10
+    |
+493 |     assert!(runtime
+494 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+494 -         .retire_diffusion_session(session)
+494 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:498:24
+    |
+498 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:499:24
+    |
+499 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `cancel_diffusion_with_executor` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:515:10
+    |
+514 |     runtime
+515 |         .cancel_diffusion_with_executor(session, key, &mut adapter)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `cancel_diffusion` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:202:5
+    |
+202 | /     pub fn cancel_diffusion(
+203 | |         &mut self,
+204 | |         id: DiffusionSessionId,
+205 | |     ) -> Result<(), ScheduledRuntimeError> {
+    | |__________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:523:10
+    |
+522 |     assert!(runtime
+523 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+523 -         .retire_diffusion_session(session)
+523 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:527:24
+    |
+527 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:528:24
+    |
+528 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:558:14
+    |
+557 |         let deferred = runtime
+558 |             .retire_diffusion_session(session)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+558 -             .retire_diffusion_session(session)
+558 +             .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:566:21
+    |
+566 |             runtime.retained_diffusion_sessions(),
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retire_diffusion_session` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:582:10
+    |
+581 |     let retired = runtime
+582 |         .retire_diffusion_session(session)
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name
+    |
+582 -         .retire_diffusion_session(session)
+582 +         .diffusion_session(session)
+    |
+
+error[E0599]: no method named `retained_diffusion_sessions` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:587:24
+    |
+587 |     assert_eq!(runtime.retained_diffusion_sessions(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `diffusion_session` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:190:5
+    |
+190 | /     pub fn diffusion_session(
+191 | |         &self,
+192 | |         id: DiffusionSessionId,
+193 | |     ) -> Result<DiffusionSessionSnapshot, ScheduledRuntimeError> {
+    | |________________________________________________________________^
+
+error[E0599]: no method named `retained_diffusion_tasks` found for struct `ScheduledRuntime<S>` in the current scope
+   --> crates/claymore-runtime/tests/issue_36_diffusion_retention.rs:588:24
+    |
+588 |     assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+help: there is a method `run_diffusion_one` with a similar name, but with different arguments
+   --> crates/claymore-runtime/src/scheduled.rs:182:5
+    |
+182 | /     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
+183 | |         &mut self,
+184 | |         executor: DiffusionExecutorKey,
+185 | |         adapter: &mut E,
+186 | |     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
+    | |___________________________________________________________^
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `claymore-runtime` (test "issue_36_diffusion_retention") due to 46 previous errors
