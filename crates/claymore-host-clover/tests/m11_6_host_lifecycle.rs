@@ -34,6 +34,7 @@ use std::rc::Rc;
 use claymore_device::CpuDevice;
 use claymore_host_clover::{
     CloverAdmissionSummary, CloverGenerationHost, CloverHostError, HostSessionId, QueueFailure,
+    MAX_NOTIFICATION_DELIVERY_ATTEMPTS,
 };
 use claymore_memory::{EvictionPolicy, MemoryBudgets};
 use claymore_model_clover::synth_checkpoint::{tiny_clover_config, SynthCloverCheckpoint};
@@ -1098,4 +1099,78 @@ fn consume_before_terminal_and_retire_before_consume_are_typed() {
     assert_eq!(outcome.result_state, DiffusionSessionState::Completed);
     assert_eq!(host.host_metrics().sessions_completed, 1);
     assert_eq!(host.host_metrics().sessions_submitted, 1);
+}
+
+/// C2 metric accounting under **permanent** cleanup failure.
+///
+/// `deliver_terminal_notification` spends its whole owner-drive budget retrying
+/// the owner's cleanup. When the budget is exhausted and the notification is
+/// *still* owed, the call reports `false` — so `notifications_delivered` must
+/// stay untouched, otherwise the counter would claim a contract-C2 delivery that
+/// never happened while the very same call says the opposite. The drives really
+/// performed stay accounted in `notification_drives`: they are the evidence of
+/// the retries.
+#[test]
+fn exhausted_notification_delivery_budget_is_not_counted_as_delivered() {
+    let fixture = Fixture::new("notification-budget-exhaustion");
+    let mut host = fixture.host();
+    // Every terminal release fails, so the owner cleanup can never flush the
+    // notification and the budget is guaranteed to be exhausted.
+    let id = host
+        .submit(
+            fixture.backend(usize::MAX),
+            prompt_for(2),
+            options(2),
+            CancellationToken::new(),
+            TaskPriority::Normal,
+        )
+        .unwrap();
+    let mut steps = 0_usize;
+    while !is_terminal(host.adapter().live_state(host.runtime(), id).expect("live")) {
+        assert!(
+            steps < 512,
+            "the session must reach a terminal state well within the drive budget"
+        );
+        match host.advance_session(id).unwrap() {
+            DiffusionRunOutcome::SessionCompleted { .. } => break,
+            DiffusionRunOutcome::StepCompleted { .. }
+            | DiffusionRunOutcome::Idle
+            | DiffusionRunOutcome::SessionCancelled { .. }
+            | DiffusionRunOutcome::StepFailed { .. } => {}
+        }
+        steps += 1;
+    }
+    let before = host.host_metrics();
+
+    // A single call already consumes the whole budget: MAX attempts, no delivery.
+    assert!(
+        !host.deliver_terminal_notification(id).unwrap(),
+        "an owner cleanup that never succeeds cannot deliver the notification"
+    );
+
+    // Contract C2 order untouched: the notification is still owed, the result is
+    // still retained and consumption is still refused.
+    assert!(
+        matches!(
+            host.consume(id).unwrap_err(),
+            CloverHostError::TerminalNotificationPending { session } if session == id
+        ),
+        "the notification must still be pending after exhaustion"
+    );
+    assert_eq!(host.retained_diffusion_sessions(), 1);
+
+    // The defect this test pins: a delivery that failed must not be counted.
+    let after = host.host_metrics();
+    assert_eq!(
+        after.notifications_delivered, before.notifications_delivered,
+        "notifications_delivered must not move when the budget is exhausted without \
+         delivering: {} -> {}",
+        before.notifications_delivered, after.notifications_delivered
+    );
+    // The exhausted budget stays visible as real work performed.
+    assert_eq!(
+        after.notification_drives,
+        before.notification_drives + MAX_NOTIFICATION_DELIVERY_ATTEMPTS as u64,
+        "notification_drives must account every drive actually attempted"
+    );
 }

@@ -34,8 +34,10 @@ use crate::CloverHostError;
 
 /// Maximum number of owner drives used to deliver one terminal notification
 /// (the owner's cleanup may fail and leave the notification owed; each drive
-/// retries it, exactly like the C4 retirement loop).
-const MAX_NOTIFICATION_DELIVERY_ATTEMPTS: usize = 64;
+/// retries it, exactly like the C4 retirement loop). Exposed so the
+/// failure-injection test can assert the budget is actually consumed rather
+/// than bypassed — raising it is **not** a fix for an undeliverable notification.
+pub const MAX_NOTIFICATION_DELIVERY_ATTEMPTS: usize = 64;
 
 /// Cumulative host counters. `sessions_completed` / `sessions_cancelled` /
 /// `sessions_failed` are accounted at retirement from the terminal result,

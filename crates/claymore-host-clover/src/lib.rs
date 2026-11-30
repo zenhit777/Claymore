@@ -52,7 +52,7 @@ pub mod host;
 pub mod strategy;
 
 pub use adapter::{CloverSessionAdapter, HostSessionId, QueueFailure, RetireOutcome};
-pub use host::{CloverGenerationHost, CloverHostMetrics};
+pub use host::{CloverGenerationHost, CloverHostMetrics, MAX_NOTIFICATION_DELIVERY_ATTEMPTS};
 pub use strategy::{CloverAdmissionSummary, CloverRequestStrategy};
 
 use claymore_memory::DeviceMemoryError;
