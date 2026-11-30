@@ -490,5 +490,12 @@ même fichier (`g73_input_side_substages_on_authentic_l01_and_l02_operands`), au
 discussion au §Q.6 du rapport d'audit.
 
 **Statut.** G7.3 livré sur les cinq sous-étages nommés par §4.3, G7.2 et G7.4 livrés
-(PR #66, enveloppe union + escalade en code de sortie 6). Reste G7.5 : la demande
-d'approbation écrite. Aucune borne n'est auto-approuvée.
+(PR #66, enveloppe union + escalade en code de sortie 6). **G7.5 déposée le 2026-11-30,
+commentaire `7283587090` de #57** : deux bornes candidates à approuver telles quelles
+(`gdn_conv_state` 0,5839099185610239 à la couche 28 ; `kv_key` 0,7240191247557651 à la
+couche 35), deux escalades à trancher (`gdn_ssm_state` 2,6707336646182718 à la couche 33 ;
+`kv_value` 1,3709930183681083 à la couche 35 — aucune tolérance ne se dérive d'une enveloppe
+≥ 1,0), et une contradiction à solder sur `routing_layer_disagreement` (approuvé 0,695482,
+enveloppe mesurée 0,6954822954822955 : le pire cas mesuré franchit le contrat approuvé).
+Aucune borne n'est auto-approuvée ; les quatre métriques restent `proposed_unapproved` ou
+`escalated_no_bound` dans le code et dans les fixtures.
