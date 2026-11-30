@@ -516,7 +516,6 @@ commentaire `7283587090` de #57** : deux bornes candidates à approuver telles q
 (`gdn_conv_state` 0,5839099185610239 à la couche 28 ; `kv_key` 0,7240191247557651 à la
 couche 35), deux escalades à trancher (`gdn_ssm_state` 2,6707336646182718 à la couche 33 ;
 `kv_value` 1,3709930183681083 à la couche 35 — aucune tolérance ne se dérive d'une enveloppe
-≥ 1,0), et une contradiction à solder sur `routing_layer_disagreement` (approuvé 0,695482,
-enveloppe mesurée 0,6954822954822955 : le pire cas mesuré franchit le contrat approuvé).
+≥ 1,0), ; le point `routing_layer_disagreement` est désormais arbitré par l'erratum architecte du 2026-11-30 (commentaire `7284920880` de #57) : la valeur machine exacte `0.6954822954822955` du rapport G3 est normative, comparée en double précision avec `<=`, et la troncature `0.695482` n'a aucune valeur normative. Le fixture régénéré correspondant porte le SHA-256 `e7af92801f72ba1edb1d55fdc86db483722b72aba56c27f021df61fdac9e228a`.
 Aucune borne n'est auto-approuvée ; les quatre métriques restent `proposed_unapproved` ou
 `escalated_no_bound` dans le code et dans les fixtures.
