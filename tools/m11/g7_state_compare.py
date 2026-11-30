@@ -25,7 +25,7 @@ from g4_compare import F32_MIN_NORMAL, STATE_STAGES, parse_natural_log
 
 SCHEMA_VERSION = 1
 DECISION_DISPOSITIONS = {"approved_bound", "diagnostic_only"}
-DECISION_DATE = re.compile(r"^\\d{4}-\\d{2}-\\d{2}$")
+DECISION_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 METRICS = tuple(STATE_STAGES)
 
 
@@ -262,7 +262,7 @@ def main() -> int:
         hashlib.sha256(union_bytes).hexdigest(),
         hashlib.sha256(natural_bytes).hexdigest(),
     )
-    payload = json.dumps(result, sort_keys=True, indent=2) + "\\n"
+    payload = json.dumps(result, sort_keys=True, indent=2) + "\n"
 
     if args.check:
         if not args.out.is_file():
