@@ -1200,3 +1200,122 @@ l'axe dtype, absence de borne au-delà de la concordance d'entrée, couches ≥ 
 borne opposable en naturel, et la décision `AttentionDType` qui seule permettrait de
 mesurer le résiduel sans hypothèse) sont détaillés au §6 du dossier G6, qui est la
 demande d'approbation écrite visée par G6.
+
+## Q.6 G7.3 : localisation par sous-étages sur L01 et L02, opérandes authentiques (2026-11-30, CPU, zéro VRAM)
+
+Q.2 et §Q.5 posaient la question sans la trancher : la divergence portée par
+`gdn_ssm_state` à L01 (`5,098647e-3`) et L02 (`1,152942e-2`) est-elle **produite**
+par les primitives GDN de Clover, ou **reçue** par elles ? Le fixture M11.4 ne
+répondait pas : sa sérialisation ne déroulait `conv_mixed` et `per_token_stages`
+que pour la couche 0 (`PER_TOKEN_FULL_LAYERS = (0,)`), donc L01/L02 n'avaient
+aucune référence de sortie intermédiaire.
+
+Le générateur épinglé a reçu une option additive `--per-token-layers` (aucune
+valeur par défaut modifiée) pour dérouler ces deux références sur les couches
+demandées, et le rejeu a été rejoué sur le prompt épinglé :
+
+```console
+/usr/bin/time -v env CUDA_VISIBLE_DEVICES="" python3 tools/m11/gen_issue57_stage_reference.py \
+  --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  --reference docs/audits/fixtures/m114-upstream-reference.json \
+  --out docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json \
+  --per-token-layers 1,2 --threads 8 --noise-threads 1                             # exit 0
+```
+
+1 min 37 s, `Maximum resident set size 17 638 940 KiB` = **16,86 GiB de RAM**,
+`cuda_used=False` : la VRAM n'est jamais allouée, contrairement aux quatre tentatives
+précédentes, toutes tuées par `SIGKILL` sous pression RAM (18 Go disponibles pour
+16,8 Go de pic) et non par une limite de harnais.
+
+`docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json`
+(4 866 760 o, sha256 `cf3b5944dbe31bf4f1246a85ed16498710eabca04fa1520f3732201daf65b6e8`)
+porte pour L01 et L02 `in_proj_qkv`, `conv_mixed` (8192×4, motifs BF16), `in_proj_a`,
+`in_proj_b`, quatre `per_token_stages` et les poids `conv1d.weight` / `A_log` /
+`dt_bias` : chaque primitive reçoit exactement les opérandes que l'amont a consommées
+et est comparée à la sortie que l'amont a produite.
+
+`cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation g73_substage_localization -- --nocapture` :
+
+| sous-étage | couche | relL2 | écart maximal | critère épinglé | verdict |
+|---|---|---|---|---|---|
+| `causal_conv_silu` | L01 | 0,000e0 | 0 élément divergent / 32 768 | identique bit à bit | OK |
+| portes → `exp(g)·état` | L01 | 8,415e-9 | `abs 2,328e-10`, `rel 5,189e-7` | `rel ≤ 2⁻⁷` | OK |
+| `recurrent_commit` état | L01 | 8,712e-8 | `abs 3,725e-9` | `abs ≤ 2e-6` | OK |
+| `recurrent_commit` lecture `y` | L01 | 2,649e-7 | `rel 1,063e-4` | `rel ≤ 2⁻⁷` | OK |
+| `causal_conv_silu` | L02 | 0,000e0 | 0 élément divergent / 32 768 | identique bit à bit | OK |
+| portes → `exp(g)·état` | L02 | 2,621e-8 | `abs 2,328e-10`, `rel 3,097e-7` | `rel ≤ 2⁻⁷` | OK |
+| `recurrent_commit` état | L02 | 9,942e-8 | `abs 9,313e-10` | `abs ≤ 2e-6` | OK |
+| `recurrent_commit` lecture `y` | L02 | 1,323e-7 | `rel 3,271e-5` | `rel ≤ 2⁻⁷` | OK |
+
+**Conclusion.** Aucun sous-étage du bloc GDN de L01 ou L02 ne produit la divergence :
+tous reproduisent l'amont dans les bornes épinglées, la convolution à l'identique bit
+près. La divergence observée sur `gdn_ssm_state` est donc **reçue par le bloc GDN depuis
+l'entrée de couche**, ce qui recoupe `dtype_only_rel_l2 = 0,0` exact sur L00–L02 (Q.2) et
+le fait que la première couche divergente soit L00 : le GDN est mis en cause comme
+amplificateur, pas comme source.
+
+**Résultat négatif consigné.** Une première version de la mesure comparait la sortie de
+`causal_conv_silu` à sa propre entrée `conv_mixed` et affichait `relL2 ≈ 9,04e-1` : ce
+nombre ne comparait rien d'amont à du Clover et ne mesurait aucune divergence. Il a été
+supprimé avant tout commit, et le test réécrit pour envoyer `in_proj_qkv` en entrée et
+`conv_mixed` en référence. Aucun `relL2` de 0,9 ne doit donc être lu comme un écart.
+
+**Complément — les cinq sous-étages de §4.3 (30 novembre 2026).** La condition de
+l'architecte nomme cinq sous-étages : « norme d'entrée, projections, convolution, portes,
+récurrence ». Le tableau ci-dessus ne couvrait que les trois derniers ; la norme d'entrée
+et les projections sont le côté *entrée de bloc*, précisément là où la conclusion ci-dessus
+place la divergence. Elles ont donc été mesurées à leur tour.
+
+Le générateur a été étendu de deux clés (`layer_input`, `attention_norm_in`, en motifs
+BF16 complets pour les couches de `--per-token-layers`), et le rejeu relancé avec la même
+commande et le même point de sortie :
+
+```console
+1 min 05 s 54, Maximum resident set size 17 643 188 KiB = 16,83 GiB, exit 0, cuda_used=False
+docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json
+  → 5 112 976 o, sha256 aaa11a7d0326953ea90e5ab3d07e955b116981590a89751ada36205bb31fa232
+```
+
+L'échelle de la norme (2048 valeurs) tient dans le JSON, mais pas les matrices de
+projection (2048 et 8192 × 2048 : ~100 Mo d'hexadécimal, hors sujet dans un dépôt). Ces
+deux sous-étages sont donc mesurés par le **code de production sur le dépôt épinglé** —
+les appels `rms_norm_zero_centered` et `linear` exacts que `CloverCpuBackend` émet
+(`crates/claymore-model-clover/src/weights.rs:176` et `:249`), alimentés par
+l'opérande enregistré, comparés à la sortie enregistrée — dans un test `#[ignore]`, comme
+G2 et G3 :
+
+```console
+CLAYMORE_M11_CHECKPOINT=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation \
+  g73_input_side_substages -- --nocapture --ignored                             # exit 0, 4,20 s
+```
+
+| sous-étage | couche | relL2 | divergents / éléments | écart maximal | critère épinglé | verdict |
+|---|---|---|---|---|---|---|
+| norme d'entrée | L01 | 4,105e-5 | 1 / 8 192 | `abs 3,906e-3`, `rel 5,917e-3` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_qkv` | L01 | 3,384e-5 | 483 / 32 768 | `abs 7,812e-3`, `rel 3,000e0` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_z` | L01 | 5,023e-6 | 5 / 16 384 | `abs 9,766e-4`, `rel 8,000e-3` | `relL2 ≤ 1,0` | OK |
+| norme d'entrée | L02 | 1,021e-4 | 4 / 8 192 | `abs 7,812e-3`, `rel 6,098e-3` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_qkv` | L02 | 8,487e-6 | 257 / 32 768 | `abs 1,953e-3`, `rel 2,038e-1` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_z` | L02 | 5,338e-6 | 3 / 16 384 | `abs 9,766e-4`, `rel 6,024e-3` | `relL2 ≤ 1,0` | OK |
+
+Le critère de ces deux lignes est `relL2 ≤ 1,0`, la borne **déjà épinglée** par le
+différentiel d'étages à dimensions réelles de G2 (`issue_57_g2_real_dims.rs::REL_L2_BOUND`) :
+aucun nombre nouveau. Le `rel ≤ 2⁻⁷` par élément des trois premiers sous-étages est le
+contrat de primitives bit à bit dont les entrées sont les mêmes motifs de bits ; une
+projection de production légitime n'accumule pas dans le même ordre que `F.linear` de
+l'amont. C'est ce que disent les diagnostics : les dénominateurs des éléments divergents
+de `in_proj_qkv` s'étendent sur `[0,0 ; 1,719]` à L01 et `[6,612e-38 ; 2,734e-1]` à L02 —
+un `max_rel` de 3,0 sur un dénominateur dénormal, avec `relL2` à `3,4e-5` et un
+`max_abs` de 7,8e-3, est un effet d'annulation sur sortie quasi nulle, pas un écart
+d'amplitude. La norme d'entrée, elle, reste sous `2⁻⁷` **au sens par élément**
+(`5,917e-3` et `6,098e-3` contre `7,813e-3`).
+
+**Conclusion, cinq sous-étages.** Sur L01 et L02, à opérandes authentiques, **aucun** des
+cinq sous-étages nommés par §4.3 — norme d'entrée, projections, convolution, portes,
+récurrence — ne produit la divergence : la convolution est identique bit près, la norme
+d'entrée ne diffère que d'un à quatre éléments par couche, et reste sous `2⁻⁷` par élément ;
+les projections sont sous `relL2 = 3,4e-5` (leur plus haut observé), portes et récurrence
+sous leurs bornes propres. La divergence portée par `gdn_ssm_state` est donc intégralement
+**reçue en amont du bloc GDN** — résidu d'entrée, pas calcul du bloc. Le bloc GDN est
+amplificateur, jamais source.
