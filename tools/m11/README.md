@@ -223,3 +223,35 @@ would hand out `2^-126` — bit-exactness dressed as a bound — from a sample t
 never measured a deviation (a two-prompt smoke run is the case that surfaced
 this). `--check` re-verifies an existing bounds file against a report, so the
 pair cannot drift apart, and also exits non-zero when the file only escalates.
+
+### `gen_g71_attention_stage_reference.py` — G7.1, the upstream attention stage executed
+
+Produces `docs/audits/fixtures/issue57-g71-attention-stage-reference-2026-11-30.json`,
+the reference for the additive `AttentionDType::SdpaBf16` arm. It is **not** a
+transcription of the upstream equations (that is `gen_cpu_reference.py`): it imports
+`CloverAttention` from the pinned release, loads it with the **real** `L03`/`L39`
+projection weights read straight out of the shards, runs it on deterministic inputs at
+the real geometry (16 query heads, 2 KV heads, `head_dim` 256, GQA 8, prefill `t=4` and
+decode `t=1` over a 4-token prefix), and captures with hooks what upstream hands to
+`o_proj` — which is exactly what `attention_stage` returns as `gated`.
+
+Only the attention module is built, so the 65 GiB checkpoint is never loaded; digests of
+the pinned modeling and sampling sources are verified before any execution, and
+`CUDA_VISIBLE_DEVICES` is cleared *before* `torch` is imported (the host has a GPU and
+torch reports it — a CPU reference must not be able to reach it by accident). The
+fixture records `cuda_used: torch.cuda.is_initialized()` and the generator exits non-zero
+if a CUDA context was ever created. Tensors are stored in full as little-endian BF16 bit
+patterns in hex — no stride sampling — because the ruled criterion is `relL2` over the
+whole stage output. Layouts are recorded in `tensor_layouts`: the upstream cache is
+`[b, kv_heads, prefix, head_dim]` while the Rust stage consumes
+`[prefix][kv_heads][head_dim]`, and getting that wrong is silent and only shows on the
+prefill-with-prefix shape.
+
+```console
+python3 tools/m11/gen_g71_attention_stage_reference.py \
+  --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  --out docs/audits/fixtures/issue57-g71-attention-stage-reference-2026-11-30.json
+```
+
+Byte-reproducible: the same seed and digests yield identical bytes (sha256 of the
+committed file is recorded in the issue #57 thread).
