@@ -294,6 +294,13 @@ Measured on the committed artefacts (sha256 of the emitted fixture
 driven by the upstream FP32 branch, i.e. by the reference itself moving when only the
 attention branch changes. All four stay unapproved: the architect decides (G7.5).
 
+The `per_layer` table spans every layer of every metric, including the
+`(metric, layer)` pairs whose state the layer type does not own; those rows carry
+the `0.0` the G3 fixture records when there is no tensor to compare. They cannot
+set an envelope — the maximum over a set of zeros is zero — which is why the
+bounds above are unaffected, but they do inflate the coverage the G7.5 comparator
+demands from the natural log (see `g7_state_compare.py`).
+
 ```console
 python3 tools/m11/g7_union_envelope.py \
   --g3-report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
@@ -311,6 +318,22 @@ separate architect decision tied to the exact SHA-256 of the committed union.
 Every state metric must be explicitly classified as either `approved_bound`
 or `diagnostic_only`; missing decisions, stale union digests, missing layers,
 and incomplete prefill/continuation passes fail closed.
+
+**Open coverage conflict (G7.5 blocker, 2026-11-30).** The union and the natural
+log do not cover the same `(metric, layer)` pairs, and the gap is architectural
+rather than missing data: a state metric only exists on the layer type that owns
+it — `gdn_conv_state` and `gdn_ssm_state` on the 30 `linear_attention` layers,
+`kv_key` and `kv_value` on the 10 `full_attention` layers — and the upstream
+reference and the natural log measure exactly those pairs (30, 30, 10, 10 per
+pass). The union carries 40 rows per metric because the G3 fixture records
+`0.0` for the pairs whose tensor the layer does not own. `build` therefore
+refuses the committed natural log: it asks for measurements of states that do
+not exist at those layers. No envelope, candidate bound or escalation moves —
+every union maximum sits on a measured layer and every absent pair is exactly
+`0.0` — so the correction belongs to the union's coverage (drop the pairs that
+physically do not exist), which regenerates the union and therefore its
+`source_union_sha256`. That is a scope decision on the state contract, not a
+coverage rule to relax silently inside the comparator.
 
 The decision file is separate from the generated union. Its schema is:
 
@@ -336,6 +359,16 @@ bound must be greater than or equal to the maximum union envelope for that
 metric; an escalated metric can only be bounded if the architect explicitly
 approves that bound. Diagnostic-only metrics are reported but never gate
 acceptance.
+
+The decision format published on #57 on 2026-11-30 (`date`, `architect_decision`,
+`natural_log`, `decisions.<metric>.status` ∈ {`bound`, `diagnostic`}, with
+`approved_bound: null` for diagnostics) is **not** the schema `validate_approval`
+reads, and a file written to it is refused. The comparator requires `issue`,
+`gate`, `decision_date`, `decision_reference`, `source_union_sha256` and
+`decisions.<metric>.disposition` ∈ {`approved_bound`, `diagnostic_only`}; a
+`diagnostic_only` entry must carry a non-empty `reason` and must not carry
+`approved_bound` in any form, `null` included; `notes` and `natural_log` are not
+read. Ask the architect in the terms above, not in the terms of that comment.
 
 After the architect has decided all four metrics, run:
 
