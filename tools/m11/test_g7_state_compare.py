@@ -143,7 +143,12 @@ class G7StateCompareTests(unittest.TestCase):
         ))
 
     def test_missing_natural_layer_is_rejected_instead_of_silently_dropped(self):
-        natural = {"states": {"prefill": dict(NATURAL["states"]["prefill"])}}
+        natural = {
+            "states": {
+                name: dict(pass_states)
+                for name, pass_states in NATURAL["states"].items()
+            }
+        }
         natural["states"]["prefill"]["gdn_conv_state"] = {0: 0.30}
 
         with self.assertRaisesRegex(ValueError, "missing natural measurement"):
