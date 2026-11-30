@@ -85,7 +85,7 @@ class G7StateCompareTests(unittest.TestCase):
         self.assertEqual(result["status"], "measured_pending_architect_review")
         self.assertEqual(result["summary"]["approved_cases"], 8)
         self.assertEqual(result["summary"]["outside_approved_bounds"], 1)
-        self.assertEqual(len(result["diagnostic_cases"]), 4)
+        self.assertEqual(len(result["diagnostic_cases"]), 8)
         self.assertEqual(len(result["outside_approved_bounds_cases"]), 1)
 
         failed = result["outside_approved_bounds_cases"][0]
