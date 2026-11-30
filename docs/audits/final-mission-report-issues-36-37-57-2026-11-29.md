@@ -8,8 +8,8 @@ issue sur `main`, aucune fusion, aucune clôture d'issue, pas de M11.5.
 
 | issue | branche (tip) | commits | tests ajoutés | CI GitHub | critères | état |
 |---|---|---|---|---|---|---|
-| #36 réclamation sessions diffusion | `fix/issue-36-diffusion-session-retention` `7c404d6` | `3022a91` (rouge, 46 err. compilation) → `7c404d6` (impl) | `tests/issue_36_diffusion_retention.rs` 9/9 (cas A–G, `ScheduledRuntime`) | PR #58 : **SUCCESS** (test + MSRV), mergeState CLEAN | tous couverts (rapport §H) | PR ouverte, non mergée, issue ouverte |
-| #37 graphe unifié | `fix/issue-37-unified-scheduler-graph` `4686b79` | `27daf49` (rouge, 13 err.) → `4b0fcba` (impl) → `4686b79` (docs) | `tests/issue_37_unified_graph.rs` 9/9 + contrat P7 actualisé (renforcé) | PR #59 : **SUCCESS** (test + MSRV), mergeState CLEAN | tous couverts (rapport §H, non-but §G) | PR ouverte, non mergée, issue ouverte |
+| #36 réclamation sessions diffusion | `fix/issue-36-diffusion-session-retention` `a52d65d` | `3022a91` (rouge, 46 err. compilation) → `7c404d6` (impl) → `1390560` (charge 512 sessions) → `a52d65d` (corrections documentaires) | `tests/issue_36_diffusion_retention.rs` 10/10 (cas A–H, `ScheduledRuntime`) | PR #58 : **SUCCESS** (test + MSRV), mergeState CLEAN | tous couverts (rapport §H) | PR ouverte, non mergée, issue ouverte |
+| #37 graphe unifié | `fix/issue-37-unified-scheduler-graph` `887ba55` | `27daf49` (rouge, 13 err.) → `4b0fcba` (impl) → `02edbb9` (encapsulation) → `887ba55` (aperçu de rebase) | `tests/issue_37_unified_graph.rs` 11/11 + contrat P7 actualisé (renforcé) | PR #59 : **SUCCESS** (test + MSRV), mergeState CLEAN | tous couverts (rapport §H, non-but §G) | PR ouverte, non mergée, issue ouverte |
 | #57 fidélité numérique Clover | `fix/issue-57-clover-numerical-fidelity` `0c1fcca` | `b52cd15` (rouge + fixtures + harness) → `6904665` (fix renorm MoE) → `0c1fcca` (nettoyages clippy) | `tests/issue_57_gdn_stage_harness.rs` 1/1 (8 étages métriques), `tests/issue_57_moe_natural_routing.rs` 4/4, `tests/issue_57_gdn_lifecycle.rs` 6/6, 2 pins unitaires softplus (dont sonde ignorée), 1 pin unitaire renorm (rouge→vert) | PR #60 : (CI en cours de surveillance — voir §6) | critères 1–6 et 8 couverts ; critère 7 hors périmètre avec décision écrite (rapport §I) | PR ouverte, non mergée, issue ouverte |
 
 Fusion recommandée : **#58 avant #59** (conflit textuel confirmé
@@ -19,8 +19,8 @@ disjoints).
 
 ## 2. Fichiers touchés (merge-base → tip de branche)
 
-- **#36** (7 fichiers, 4 code) : `claymore-runtime/{src/{diffusion,scheduled,lib}.rs, tests/issue_36_diffusion_retention.rs}`, `docs/audits/issue36-*`, 2 logs (rouge/vert).
-- **#37** (6 fichiers, 3 code) : `claymore-runtime/{src/{diffusion,scheduled,lib}.rs, tests/issue_37_unified_graph.rs}`, `docs/audits/issue37-*`, 2 logs.
+- **#36** (8 fichiers, 4 code) : `claymore-runtime/{src/{diffusion,scheduled,lib}.rs, tests/issue_36_diffusion_retention.rs}`, `docs/audits/issue36-*`, 2 logs (rouge/vert).
+- **#37** (8 fichiers, 3 code) : `claymore-runtime/{src/{diffusion,scheduled,lib}.rs, tests/issue_37_unified_graph.rs}`, `docs/audits/issue37-*`, 2 logs.
 - **#57** (11 fichiers, 7 code) : `claymore-tensor/{src/clover_gdn.rs, src/clover_gdn_upstream_fixtures.rs (régénéré), tests/issue_57_gdn_stage_harness.rs}` ; `claymore-model-clover/{src/moe.rs, tests/issue_57_{gdn_lifecycle,moe_natural_routing}.rs}` ; `tools/m11/gen_cpu_reference.py` ; `docs/audits/{issue57-*, m11.2-cpu-reference-manifest.json, logs/issue-57-{red-renorm,green}-2026-11-29.txt}`.
 
 ## 3. Récapitulatif des correctifs de production
@@ -106,7 +106,7 @@ fusionnée aucune, PRs toujours « Refs ».
 
 | issue | nouveaux commits | fichiers touchés | tests ajoutés | rouge→vert |
 |---|---|---|---|---|
-| #36 | `1390560` `7239d39` `ac1d2cb` | `tests/issue_36_diffusion_retention.rs`, rapport §I | `h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero` (200 sessions × 4 formes, paire concurrente) — 10/10 | **vert direct** (épingle de non-régression : la charge ne révèle aucune fuite ; le rouge de la frontière reste `3022a91`) |
+| #36 | `1390560` `7239d39` `ac1d2cb` | `tests/issue_36_diffusion_retention.rs`, rapport §I | `h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero` (512 sessions × 4 formes, paire concurrente) — 10/10 | **vert direct** (épingle de non-régression : la charge ne révèle aucune fuite ; le rouge de la frontière reste `3022a91`) |
 | #37 | `6017888` `2a70e19` | `src/diffusion.rs` (+`shared_scheduler`), `src/scheduled.rs` (+`diffusion_shares_graph`), `tests/issue_37_unified_graph.rs`, rapport §G | `a_scheduler_instance_is_shared_by_identity_and_survives_churn`, `h_blocked_tasks_never_trap_the_planes_and_release_on_cancel` — 11/11 | vert direct (invariants d'identité et d'absence de piège ; le rouge initial du graphe reste `27daf49`) |
 | #57 | `c29f63f` `004e10d` `b337c09` `073cab2` `cf3f24e` | `tools/m11/gen_cpu_reference.py`, `clover_gdn_upstream_fixtures.rs` (régénéré additif, 26 constantes préexistantes byte-identiques), `tests/issue_57_moe_gate_differential.rs`, manifeste m11.2, rapport §M, 2 logs checkpoint | 2 tests chaîne MoE (bits amont + discriminant `MOE_OUTPUT_ALT`) — 2/2 ; A3.1-A3.4 **exécutés** (exit 0 ×2, 4 passés) | vert direct (bits amont conformes ; fixture discriminant prouvé) |
 

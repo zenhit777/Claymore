@@ -49,8 +49,8 @@ réclamant, l'accumulation reste possible ».
 
 ## C. Tests rouges (TDD, écrits avant le correctif)
 
-Fichier : `crates/claymore-runtime/tests/issue_36_diffusion_retention.rs` — 9 tests d'intégration
-`ScheduledRuntime` couvrant les cas A-G du mandat.
+Fichier : `crates/claymore-runtime/tests/issue_36_diffusion_retention.rs` — 10 tests d'intégration
+`ScheduledRuntime` couvrant les cas A-H du mandat.
 
 Rouge capturé : `docs/audits/logs/issue-36-red-2026-11-29.txt` — 46 erreurs de compilation
 E0599/E0432 : `retire_diffusion_session`, `cancel_diffusion_with_executor`,
@@ -108,7 +108,7 @@ Commande : `cargo test -p claymore-runtime --locked` — journal
 
 | Suite | Résultats |
 | --- | --- |
-| `tests/issue_36_diffusion_retention.rs` (9 tests, nouveau) | 9 passed, 0 failed, 0 ignored |
+| `tests/issue_36_diffusion_retention.rs` (10 tests, nouveau) | 10 passed, 0 failed, 0 ignored |
 | `tests/m11_4_review_regressions.rs` (P1-P10, inchangés) | 18 passed |
 | `tests/diffusion_orchestration.rs` | 5 passed |
 | `src/scheduled.rs` + `src/diffusion.rs` (unitaires) | 60 passed |
@@ -213,15 +213,15 @@ vérification des cinq conditions inscrites dans l'issue par la revue Tech-Lead.
 ### Test de charge prolongée (vert, pas de défaut trouvé)
 
 `tests/issue_36_diffusion_retention.rs::h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero`
-(commit `1390560`) : 200 sessions consécutives couvrant les quatre formes hôte (terminaison
+(commit `1390560`) : 512 sessions consécutives couvrant les quatre formes hôte (terminaison
 propre, annulation avec flush exécuteur, annulation différée jusqu'au flush owner, terminaison
 dont le cleanup échoue une fois puis réussit), chacune retirée via l'API hôte. À chaque étape :
 rétention == 1 session / `PLAN_STEPS` tâches ; les résultats différés restent lisibles de bout
 en bout du différé puis sont réclamés après reprise ; compteurs de sessions et de tâches
 retombent à **zéro après chaque session** avec `reclaim_diffusion_sessions()` vide (aucun résidu
 de métadonnées) ; paires de sessions entrelacées : la borne vaut sessions **vivantes**
-(2/`2·PLAN_STEPS`), jamais sessions accumulées ; métriques cohérentes (`sessions_completed=100`,
-`sessions_cancelled=100`, `cleanups_failed=50`) ; second retrait après réclamation →
+(2/`2·PLAN_STEPS`), jamais sessions accumulées ; métriques cohérentes (`sessions_completed=256`,
+`sessions_cancelled=256`, `cleanups_failed=128`) ; second retrait après réclamation →
 `UnknownSession` typé. La charge n'a révélé aucune fuite : les invariants #36 tiennent sous
 charge, le test est une épingle de non-régression (vert direct, aucun correctif requis — pas de
 défaut à démontrer en rouge ici, le rouge initial de la frontière reste `3022a91`).

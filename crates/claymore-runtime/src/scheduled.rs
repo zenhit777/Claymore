@@ -256,8 +256,8 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
     }
 
     /// Host-side retirement of one terminal diffusion session (issue #36):
-    /// the retrieval-before-purge ordering is enforced here, in production
-    /// code, not by host discipline.
+    /// the retrieval-before-purge ordering is enforced by this public
+    /// host-ready boundary, not by host discipline.
     ///
     /// Ordering: the terminal snapshot is retrieved first, then the session's
     /// orchestration state (record, plan, task index, terminal task records,

@@ -3,7 +3,7 @@
 //!
 //! RED phase (2026-11-29): every test here first failed because the host
 //! lifecycle boundary was missing: `ScheduledRuntime` exposed
-//! `reclaim_diffusion_sessions()` but no production call site retrieved the
+//! `reclaim_diffusion_sessions()` but no host-facing boundary retrieved the
 //! terminal result before purging, no selective retirement existed (a batch
 //! reclaim would purge *other* unconsumed closed sessions too), there was no
 //! `cancel_diffusion_with_executor` flush path on the host facade, and the
