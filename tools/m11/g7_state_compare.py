@@ -133,6 +133,12 @@ def build(
     states = natural.get("states")
     if not isinstance(states, dict) or not states:
         raise ValueError("natural log contains no state passes")
+    missing_passes = sorted({"prefill", "continuation"} - set(states))
+    if missing_passes:
+        raise ValueError(f"missing natural pass {missing_passes[0]}")
+    unknown_passes = sorted(set(states) - {"prefill", "continuation"})
+    if unknown_passes:
+        raise ValueError(f"unknown natural pass {unknown_passes[0]}")
 
     comparisons: list[dict] = []
     diagnostic_cases: list[dict] = []
