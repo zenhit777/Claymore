@@ -302,16 +302,18 @@ fn dispatched_clover_router_is_bit_identical_to_route_batched() {
 fn dispatched_clover_router_follows_the_upstream_gather_and_clamp_rule() {
     let fixture = fixture();
     let device = &fixture.device;
+    // Shortest round-trip decimal literals: each one denotes exactly the same
+    // FP32 value as the upstream capture, with no excess precision.
     let logits = [
-        -3.1579296588897705f32,
-        -5.388779640197754,
-        0.19672425091266632,
-        -1.7591171264648438,
-        -0.6984243392944336,
-        0.13672584295272827,
-        2.021754264831543,
-        -1.7505733966827393,
-        1.5926135778427124,
+        -3.1579297f32,
+        -5.3887796,
+        0.19672425,
+        -1.7591171,
+        -0.69842434,
+        0.13672584,
+        2.0217543,
+        -1.7505734,
+        1.5926136,
     ];
     let experts = logits.len();
     let top_k = 5;
@@ -340,8 +342,8 @@ fn dispatched_clover_router_follows_the_upstream_gather_and_clamp_rule() {
     }
     let denominator = denominator.max(1e-12);
 
-    let logits_tensor = f32(&device, vec![1, experts], &logits);
-    let valid_tensor = f32(&device, vec![1], &[1.0]);
+    let logits_tensor = f32(device, vec![1, experts], &logits);
+    let valid_tensor = f32(device, vec![1], &[1.0]);
     let output = fixture
         .dispatcher
         .execute(&ExecutionRequest::new(TensorOp::RouterTopKClover {
@@ -355,7 +357,7 @@ fn dispatched_clover_router_follows_the_upstream_gather_and_clamp_rule() {
             preview: false,
         }))
         .expect("dispatched routing");
-    let routed = read_f32(&device, &output);
+    let routed = read_f32(device, &output);
 
     for (slot, &expert) in ids.iter().enumerate() {
         assert_eq!(
