@@ -45,6 +45,15 @@ const LADDER_LAYER: usize = 0;
 const STATE_ABS_BOUND: f32 = 2e-6;
 const PRIMITIVE_REL_BOUND: f32 = 1.0 / 128.0; // 2^-7, unchanged
 
+/// G7.3 — authentic upstream sub-stage operands for L01 and L02, recorded by
+/// `tools/m11/gen_issue57_stage_reference.py --per-token-layers 1,2`. Each
+/// primitive receives the operands upstream consumed and is compared against
+/// the output upstream produced, so the first sub-stage whose output diverges
+/// is where the divergence enters the causal path.
+const G73_FIXTURE_JSON: &str =
+    include_str!("../../../docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json");
+const G73_LAYERS: [usize; 2] = [1, 2];
+
 fn fixture() -> Json {
     Json::parse(FIXTURE_JSON.as_bytes()).expect("first-divergence fixture parses")
 }
@@ -573,4 +582,300 @@ fn recurrent_commit_replays_bit_identically() {
             .collect::<Vec<u32>>(),
         "production commit state is not deterministic"
     );
+}
+
+fn empty_delta() -> StageDelta {
+    StageDelta {
+        differing: 0,
+        total: 0,
+        max_abs: 0.0,
+        max_rel: 0.0,
+        first_divergent: None,
+    }
+}
+
+/// Fold one token's comparison into a worst-case accumulator.
+fn accumulate(worst: &mut StageDelta, delta: &StageDelta) {
+    worst.differing += delta.differing;
+    worst.total += delta.total;
+    worst.max_abs = worst.max_abs.max(delta.max_abs);
+    worst.max_rel = worst.max_rel.max(delta.max_rel);
+    if worst.first_divergent.is_none() {
+        worst.first_divergent = delta.first_divergent;
+    }
+}
+
+/// `report` for a layer other than the ladder layer, so the printed label
+/// matches the layer actually measured.
+fn report_at(layer: usize, stage: &str, delta: &StageDelta) {
+    println!(
+        "stage L{layer:02} {stage}: differing={}/{} max_abs={:.3e} max_rel={:.3e} first_divergent_index={:?}",
+        delta.differing, delta.total, delta.max_abs, delta.max_rel, delta.first_divergent
+    );
+}
+
+/// Relative L2 distance between two equal-length slices, production values
+/// against the recorded upstream values. Reported alongside the pinned bit and
+/// absolute criteria; no new threshold is introduced.
+fn rel_l2(actual: &[f32], reference: &[f32]) -> f32 {
+    let mut sum_sq_diff = 0.0;
+    let mut sum_sq_ref = 0.0;
+    for (a, r) in actual.iter().zip(reference.iter()) {
+        let d = a - r;
+        sum_sq_diff += d * d;
+        sum_sq_ref += r * r;
+    }
+    if sum_sq_ref == 0.0 {
+        return if sum_sq_diff == 0.0 {
+            0.0
+        } else {
+            f32::INFINITY
+        };
+    }
+    (sum_sq_diff / sum_sq_ref).sqrt()
+}
+
+#[test]
+fn g73_substage_localization_on_authentic_l01_and_l02_operands() {
+    let parsed = Json::parse(G73_FIXTURE_JSON.as_bytes()).expect("G7.3 fixture parses");
+    let config = config();
+    let dims = dimensions(&config);
+    let channels = 2 * dims.key_heads * dims.key_dim + dims.value_heads * dims.value_dim;
+    let qk_len = dims.key_heads * dims.key_dim;
+    let value_len = dims.value_heads * dims.value_dim;
+
+    println!("| sous-étage | couche | relL2 | critère épinglé | verdict |");
+    println!("|---|---|---|---|---|");
+
+    for layer in G73_LAYERS {
+        let entry = layer_entry(&parsed, "prefill", layer);
+        let context = format!("prefill L{layer:02}");
+
+        // --- convolution causale : opérandes amont en entrée, sortie amont en référence ---
+        let (raw_bits, tokens, raw_channels) = bit_rows(entry, "in_proj_qkv", &context);
+        let (mixed_bits, mixed_tokens, mixed_channels) = bit_rows(entry, "conv_mixed", &context);
+        assert_eq!((tokens, raw_channels), (mixed_tokens, mixed_channels));
+        assert_eq!(mixed_channels, channels, "{context}: convolution width");
+
+        let weights = stage_parameter(
+            &parsed,
+            &format!("model.layers.{layer}.linear_attn.conv1d.weight"),
+        );
+        assert_eq!(
+            weights.len(),
+            channels * config.linear_conv_kernel_dim,
+            "{context}: convolution weight count"
+        );
+        let raw: Vec<f32> = raw_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits).to_f32())
+            .collect();
+        let mixed: Vec<f32> = mixed_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits).to_f32())
+            .collect();
+        // The pinned prompt is replayed in one pass, so the causal window starts
+        // zero-filled — the same convention the L00 test is bit-exact under.
+        let history = vec![0.0f32; channels * (config.linear_conv_kernel_dim - 1)];
+        let valid = vec![true; tokens];
+        let (produced, _next_history) = causal_conv_silu(
+            &raw,
+            tokens,
+            channels,
+            &history,
+            &weights,
+            config.linear_conv_kernel_dim,
+            &valid,
+            GdnOutputDType::BF16,
+        )
+        .expect("causal conv");
+        let conv: Vec<f32> = produced
+            .iter()
+            .map(|value| Bf16::from_f32(*value).to_f32())
+            .collect();
+        let conv_indices: Vec<usize> = (0..conv.len()).collect();
+        let conv_delta = compare(&conv, &mixed, &conv_indices);
+        report_at(layer, "causal_conv_silu", &conv_delta);
+        println!(
+            "| conv | L{layer:02} | {:.3e} | identique bit à bit | {} |",
+            rel_l2(&conv, &mixed),
+            if conv_delta.differing == 0 {
+                "OK"
+            } else {
+                "DIVERGENT"
+            }
+        );
+        assert_eq!(
+            conv_delta.differing,
+            0,
+            "L{layer:02}: the causal convolution differs from upstream on {} of {} elements, first at {:?}",
+            conv_delta.differing,
+            conv_delta.total,
+            conv_delta.first_divergent
+        );
+
+        // --- portes de décroissance : decayed = state * exp(g) ---
+        let (a_bits, a_tokens, heads) = bit_rows(entry, "in_proj_a", &context);
+        let (b_bits, b_tokens, b_heads) = bit_rows(entry, "in_proj_b", &context);
+        assert_eq!((a_tokens, heads), (b_tokens, b_heads));
+        assert_eq!(heads, config.linear_num_value_heads);
+        let a: Vec<f32> = a_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits).to_f32())
+            .collect();
+        let b: Vec<f32> = b_bits
+            .iter()
+            .map(|bits| Bf16::from_bits(*bits).to_f32())
+            .collect();
+        let a_log = stage_parameter(&parsed, &format!("model.layers.{layer}.linear_attn.A_log"));
+        let dt_bias = stage_parameter(
+            &parsed,
+            &format!("model.layers.{layer}.linear_attn.dt_bias"),
+        );
+        let (decay, beta) = gdn_gates(
+            &a,
+            &b,
+            &a_log,
+            &dt_bias,
+            tokens,
+            heads,
+            GdnOutputDType::BF16,
+        )
+        .expect("gates");
+
+        let per_token = entry
+            .get("per_token_stages")
+            .and_then(Json::as_array)
+            .unwrap_or_else(|| panic!("{context}: per_token_stages"));
+        assert_eq!(per_token.len(), tokens);
+
+        let per_head = dims.value_dim * dims.key_dim;
+        let mut gate_actual: Vec<f32> = Vec::new();
+        let mut gate_expected: Vec<f32> = Vec::new();
+        // Token 0 reads the all-zero clean state, which cannot reveal a gate
+        // error; tokens 1.. read the state committed by the previous token.
+        for token in 1..tokens {
+            let previous = samples(&per_token[token - 1], "state_after", &context);
+            let decayed = samples(&per_token[token], "decayed", &context);
+            assert_eq!(decayed.length, previous.length);
+            assert_eq!(decayed.stride, previous.stride);
+            for position in 0..decayed.values.len() {
+                let head = (position * decayed.stride) / per_head;
+                gate_actual.push(previous.values[position] * decay[token * heads + head].exp());
+                gate_expected.push(decayed.values[position]);
+            }
+        }
+        let gate_indices: Vec<usize> = (0..gate_actual.len()).collect();
+        let gate_delta = compare(&gate_actual, &gate_expected, &gate_indices);
+        report_at(layer, "gates -> exp(g) * state", &gate_delta);
+        println!(
+            "| gates | L{layer:02} | {:.3e} | rel ≤ 2⁻⁷ ({:.1e}) | {} |",
+            rel_l2(&gate_actual, &gate_expected),
+            PRIMITIVE_REL_BOUND,
+            if gate_delta.max_rel <= PRIMITIVE_REL_BOUND {
+                "OK"
+            } else {
+                "DIVERGENT"
+            }
+        );
+        assert!(
+            gate_delta.max_rel <= PRIMITIVE_REL_BOUND,
+            "L{layer:02}: gate decay diverges from upstream by rel {:.3e} (> primitive bound), first at {:?}",
+            gate_delta.max_rel,
+            gate_delta.first_divergent
+        );
+
+        // --- récurrence delta-rule : l'état et la lecture y, depuis l'état initial ---
+        let mut q = vec![0.0f32; tokens * qk_len];
+        let mut k = vec![0.0f32; tokens * qk_len];
+        let mut v = vec![0.0f32; tokens * value_len];
+        for token in 0..tokens {
+            let row = &mixed[token * channels..(token + 1) * channels];
+            q[token * qk_len..(token + 1) * qk_len].copy_from_slice(&row[0..qk_len]);
+            k[token * qk_len..(token + 1) * qk_len].copy_from_slice(&row[qk_len..2 * qk_len]);
+            v[token * value_len..(token + 1) * value_len]
+                .copy_from_slice(&row[2 * qk_len..channels]);
+        }
+        let mut state = vec![0.0f32; dims.value_heads * dims.value_dim * dims.key_dim];
+        let mut state_actual: Vec<f32> = Vec::new();
+        let mut state_expected: Vec<f32> = Vec::new();
+        let mut y_actual: Vec<f32> = Vec::new();
+        let mut y_expected: Vec<f32> = Vec::new();
+        let mut state_delta = empty_delta();
+        let mut output_delta = empty_delta();
+        for token in 0..tokens {
+            let mut single_state = state.clone();
+            let produced = recurrent_commit(
+                dims,
+                &q[token * qk_len..(token + 1) * qk_len],
+                &k[token * qk_len..(token + 1) * qk_len],
+                &v[token * value_len..(token + 1) * value_len],
+                &decay[token * heads..(token + 1) * heads],
+                &beta[token * heads..(token + 1) * heads],
+                &[true],
+                GdnOutputDType::F32,
+                &mut single_state,
+            )
+            .expect("recurrent commit");
+            state.copy_from_slice(&single_state);
+
+            let expected_state = samples(&per_token[token], "state_after", &context);
+            let state_indices: Vec<usize> = (0..expected_state.values.len())
+                .map(|position| position * expected_state.stride)
+                .collect();
+            let actual_state: Vec<f32> = state_indices
+                .iter()
+                .map(|index| single_state[*index])
+                .collect();
+            let delta = compare(&actual_state, &expected_state.values, &state_indices);
+            state_actual.extend(actual_state);
+            state_expected.extend(expected_state.values.iter().copied());
+            accumulate(&mut state_delta, &delta);
+
+            let expected_y = samples(&per_token[token], "y", &context);
+            let y_indices: Vec<usize> = (0..expected_y.values.len())
+                .map(|position| position * expected_y.stride)
+                .collect();
+            let actual_y: Vec<f32> = y_indices.iter().map(|index| produced[*index]).collect();
+            let delta = compare(&actual_y, &expected_y.values, &y_indices);
+            y_actual.extend(actual_y);
+            y_expected.extend(expected_y.values.iter().copied());
+            accumulate(&mut output_delta, &delta);
+        }
+        report_at(layer, "recurrent_commit state", &state_delta);
+        report_at(layer, "recurrent_commit y readout", &output_delta);
+        println!(
+            "| récurrence (état) | L{layer:02} | {:.3e} | abs ≤ {:.1e} | {} |",
+            rel_l2(&state_actual, &state_expected),
+            STATE_ABS_BOUND,
+            if state_delta.max_abs <= STATE_ABS_BOUND {
+                "OK"
+            } else {
+                "DIVERGENT"
+            }
+        );
+        println!(
+            "| récurrence (lecture y) | L{layer:02} | {:.3e} | rel ≤ 2⁻⁷ ({:.1e}) | {} |",
+            rel_l2(&y_actual, &y_expected),
+            PRIMITIVE_REL_BOUND,
+            if output_delta.max_rel <= PRIMITIVE_REL_BOUND {
+                "OK"
+            } else {
+                "DIVERGENT"
+            }
+        );
+        assert!(
+            state_delta.max_abs <= STATE_ABS_BOUND,
+            "L{layer:02}: committed state diverges from upstream by abs {:.3e} (> {} primitive bound), first at {:?}",
+            state_delta.max_abs,
+            STATE_ABS_BOUND,
+            state_delta.first_divergent
+        );
+        assert!(
+            output_delta.max_rel <= PRIMITIVE_REL_BOUND,
+            "L{layer:02}: recurrent readout diverges from upstream by rel {:.3e} (> primitive bound), first at {:?}",
+            output_delta.max_rel,
+            output_delta.first_divergent
+        );
+    }
 }

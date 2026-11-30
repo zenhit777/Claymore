@@ -443,3 +443,35 @@ Tant que cette approbation n'existe pas :
 - Ce dossier et ses artefacts ne modifient ni les kernels Gemma/M10, ni les fixtures
   primitives, ni les contrats de dtype, et ne touchent à aucun fichier de
   `claymore-cuda`.
+
+## 11. Addendum G7.3 — où la divergence des états est localisée (30 novembre 2026)
+
+**Ce qui est ajouté.** Une localisation par sous-étages sur L01 et L02, avec les
+opérandes authentiques de l'amont (fixture
+`docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json`, sha256
+`cf3b5944dbe31bf4f1246a85ed16498710eabca04fa1520f3732201daf65b6e8`, `cuda_used=False`),
+obtenu par l'option additive `--per-token-layers 1,2` du générateur épinglé
+(`gen_issue57_stage_reference.py`), rejeu de 1 min 37 s à **16,86 GiB de RAM**, zéro VRAM.
+Mesure : `crates/claymore-model-clover/tests/issue_57_gdn_causal_stage_isolation.rs::g73_substage_localization_on_authentic_l01_and_l02_operands`.
+Tableau complet et conditions au §Q.6 du rapport d'audit.
+
+**Ce que cela change au dossier.** Les quatre sous-étages du bloc GDN
+(`causal_conv_silu`, portes → `exp(g)·état`, `recurrent_commit` état, lecture `y`)
+reproduisent l'amont dans les bornes déjà épinglées sur L01 comme sur L02, la
+convolution à l'identique bit près. La divergence portée par `gdn_ssm_state` à L01 et
+L02 n'est donc **pas produite** par les primitives GDN : elle entre dans le bloc par
+l'entrée de couche. Aucune borne d'état nouvelle n'est proposée ici pour ce chemin, et
+les primitives `2⁻⁷`, `1e-6`, `2e-6`, `relL2 ≤ 1,0` restent inchangées.
+
+**Ce que cela ne résout pas.** Les deux escalades issues de l'enveloppe union
+(`tools/m11/g7_union_envelope.py`,
+`docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json`, PR #66 en
+attente de fusion : `gdn_ssm_state` 2,670733664618272 à la couche 33,
+`kv_value` 1,370993018368108 à la couche 35) restent ouvertes et **portées par la
+branche FP32 amont elle-même** : l'arbitrage attendu de l'architecte n'est pas
+affecté par G7.3. La localisation déplace seulement la question de « quelle primitive
+GDN dérive » à « pourquoi l'entrée de couche diverge dès L00, à dtype identique ».
+
+**Statut.** G7.3 livré, G7.2 et G7.4 livrés (PR #66, enveloppe union + escalade en
+code de sortie 6). Reste G7.5 : la demande d'approbation écrite. Aucune borne n'est
+auto-approuvée.

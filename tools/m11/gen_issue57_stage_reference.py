@@ -619,6 +619,8 @@ def validate_against_m114(fixture: dict, recorded: dict) -> list[str]:
 
 
 def main() -> int:
+    global PER_TOKEN_STATE_LAYERS, PER_TOKEN_FULL_LAYERS
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path,
                         help="pinned Clover release directory (not needed by --g2-plan-only)")
@@ -645,7 +647,16 @@ def main() -> int:
                              "and exit without loading weights")
     parser.add_argument("--g2-plan-config", type=Path,
                         default=Path("docs/audits/fixtures/clover-config.json"))
+    parser.add_argument("--per-token-layers", type=str, default="",
+                        help="layers recorded with full BF16 stage operands and per-token "
+                             "state samples (comma-separated indices; default: the "
+                             f"module default {PER_TOKEN_FULL_LAYERS})")
     args = parser.parse_args()
+
+    if args.per_token_layers:
+        selected = tuple(sorted({int(part) for part in args.per_token_layers.split(",") if part.strip()}))
+        PER_TOKEN_STATE_LAYERS = selected
+        PER_TOKEN_FULL_LAYERS = selected
 
     if args.g2_plan_only:
         raw_config = json.loads(args.g2_plan_config.read_text(encoding="utf-8"))

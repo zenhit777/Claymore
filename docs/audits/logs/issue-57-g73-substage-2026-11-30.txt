@@ -1,0 +1,104 @@
+Issue #57 — G7.3 : localisation par sous-étages GDN sur L01 et L02, opérandes authentiques
+===========================================================================================
+Date: 2026-11-30. Branche `audit/issue-57-g73-substage-localization`, base `main`
+(94f9937). CPU uniquement, zéro VRAM : `CUDA_VISIBLE_DEVICES=""` posée avant l'import
+de torch, `cuda_used=False` consigné par le générateur dans le fixture. Le processus de
+calcul de l'utilisateur occupait le GPU pendant toute la campagne ; il n'a pas été touché.
+
+Provenance machine
+------------------
+$ nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader
+31692 MiB, 32607 MiB, 98 %
+$ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader
+502489, [N/A]   <- processus de l'utilisateur, non touché
+
+$ free -g | sed -n '2p'
+Mem:  112  total  42 used  19 free  1 shared  53 buff/cache  70 available
+$ rustc -V; cargo -V; uname -r
+rustc 1.100.0 (0ef1bc386 2026-11-09) | cargo 1.100.0 (3acc79c0c 2026-11-05)
+6.18.58.1-microsoft-standard-WSL2
+$ python3 -c "import torch; print(torch.__version__)"
+2.12.0+cu130
+
+Contexte : les tentatives antérieures de ce même rejeu ont été tuées par SIGKILL
+(code 137) avec 18 Go disponibles seulement. Ce n'était pas une limite du harnais mais
+la pression RAM : le pic mesuré ci-dessous est de 16,86 GiB.
+
+1. Rejeu authentique, références de sortie intermédiaire sur L01 et L02
+------------------------------------------------------------------------
+$ /usr/bin/time -v env CUDA_VISIBLE_DEVICES="" python3 tools/m11/gen_issue57_stage_reference.py \
+    --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+    --reference docs/audits/fixtures/m114-upstream-reference.json \
+    --out docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json \
+    --per-token-layers 1,2 --threads 8 --noise-threads 1
+GEN_EXIT=0
+        Elapsed (wall clock) time (h:mm:ss or m:ss): 1:37.04
+        Maximum resident set size (kbytes): 17638940      <- 16,86 GiB de RSS
+        Exit status: 0
+
+$ sha256sum docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json
+cf3b5944dbe31bf4f1246a85ed16498710eabca04fa1520f3732201daf65b6e8  docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json
+(taille 4 866 760 o ; `cuda_used=False` ; `torch 2.12.0+cu130` ;
+`source_revision 4b0402b65e523d0183a14c431955438714cb16ff` ;
+`config_sha256 e07639edf658af63…` ; `per_token_full_layers [1, 2]`)
+
+Contrôle de contenu du fixture :
+  L00 conv_mixed: absent | per_token_stages: absent
+  L01 conv_mixed: 8192x4 | per_token_stages: 4 | decayed length: 524288
+  L02 conv_mixed: 8192x4 | per_token_stages: 4 | decayed length: 524288
+  stage_parameters: conv1d.weight, A_log, dt_bias pour les couches 1 et 2
+
+2. Mesure Clover, primitive par primitive, contre la sortie amont
+-----------------------------------------------------------------
+$ cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation g73_substage_localization -- --nocapture
+
+| sous-étage | couche | relL2 | critère épinglé | verdict |
+|---|---|---|---|---|
+stage L01 causal_conv_silu: differing=0/32768 max_abs=0.000e0 max_rel=0.000e0 first_divergent_index=None
+| conv | L01 | 0.000e0 | identique bit à bit | OK |
+stage L01 gates -> exp(g) * state: differing=12/384 max_abs=2.328e-10 max_rel=5.189e-7 first_divergent_index=Some(200)
+| gates | L01 | 8.415e-9 | rel ≤ 2⁻⁷ (7.8e-3) | OK |
+stage L01 recurrent_commit state: differing=313/512 max_abs=3.725e-9 max_rel=1.304e-5 first_divergent_index=Some(163840)
+stage L01 recurrent_commit y readout: differing=226/256 max_abs=2.910e-10 max_rel=1.063e-4 first_divergent_index=Some(0)
+| récurrence (état) | L01 | 8.712e-8 | abs ≤ 2.0e-6 | OK |
+| récurrence (lecture y) | L01 | 2.649e-7 | rel ≤ 2⁻⁷ (7.8e-3) | OK |
+stage L02 causal_conv_silu: differing=0/32768 max_abs=0.000e0 max_rel=0.000e0 first_divergent_index=None
+| conv | L02 | 0.000e0 | identique bit à bit | OK |
+stage L02 gates -> exp(g) * state: differing=38/384 max_abs=2.328e-10 max_rel=3.097e-7 first_divergent_index=Some(8)
+| gates | L02 | 2.621e-8 | rel ≤ 2⁻⁷ (7.8e-3) | OK |
+stage L02 recurrent_commit state: differing=295/512 max_abs=9.313e-10 max_rel=3.626e-5 first_divergent_index=Some(32768)
+stage L02 recurrent_commit y readout: differing=226/256 max_abs=3.492e-10 max_rel=3.271e-5 first_divergent_index=Some(0)
+| récurrence (état) | L02 | 9.942e-8 | abs ≤ 2.0e-6 | OK |
+| récurrence (lecture y) | L02 | 1.323e-7 | rel ≤ 2⁻⁷ (7.8e-3) | OK |
+test g73_substage_localization_on_authentic_l01_and_l02_operands ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out
+
+Aucun sous-étage ne franchit une borne épinglée. La divergence portée par
+`gdn_ssm_state` à L01 (5,098647e-3) et L02 (1,152942e-2) n'est pas produite par les
+primitives GDN : elle est reçue par le bloc depuis l'entrée de couche.
+
+3. Échec intermédiaire rencontré et corrigé (consigné)
+-----------------------------------------------------
+Première exécution du test, après la seule correction de `{layer:02d}` :
+
+    thread 'g73_substage_localization_on_authentic_l01_and_l02_operands' panicked at
+    crates/claymore-model-clover/tests/issue_57_gdn_causal_stage_isolation.rs:810:
+    recurrent commit: ShapeMismatch
+
+Cause : tampon d'état dimensionné `value_heads * value_len * key_dim` (16 777 216
+éléments) au lieu de `value_heads * value_dim * key_dim` (524 288). Câblage du test,
+pas un comportement de production. Après correction, sortie ci-dessus.
+
+4. Suite validée sur ce HEAD
+----------------------------
+$ cargo fmt --all -- --check                                                     -> exit 0
+$ cargo test -p claymore-model-clover                                            -> 104 passed (lib) + toutes les suites d'intégration, 0 failed
+$ cargo test --workspace --all-targets                                           -> 41 suites, 555 passed, 0 failed, 20 ignored
+$ RUSTFLAGS="-L native=/tmp/claymore-cuda-stub" LD_LIBRARY_PATH=/tmp/claymore-cuda-stub \
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -> exit 0
+
+Aucun test `cuda-driver` exécuté sur le vrai `libcuda` ; le stub CI
+(`ci/cuda-driver-stub.c`) a servi à la compilation Clippy `--all-features`. Aucune
+tolérance primitive modifiée (`2⁻⁷`, `1e-6`, `2e-6`, `relL2 ≤ 1,0`,
+`DEFAULT_RTOL = 1/16`, `STATE_ABS_BOUND = 2e-6`).
