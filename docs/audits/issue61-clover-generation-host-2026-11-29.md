@@ -2,8 +2,9 @@
 
 > **Statut** : livraison de l'intégration hôte réelle différée depuis #36 (§J.5, #36).
 > Contrat appliqué sans le modifier : `docs/audits/issue36-diffusion-session-retention-2026-11-29.md` §J.5 (C1 à C6).
-> Cette branche est basée sur le head de la PR #58 (`a52d65d`) et **devra être rebasée sur `main`
-> dès que #58 fusionne**. Hors scope : GPU/VRAM/CUDA, checkpoint réel 69 GiB, serving,
+> Cette branche est basée sur le head de la PR #58 (`11f790b`) et intègre le graphe unifié
+> de la PR #59 (#37) ; **elle devra être rebasée sur `main` dès que #58 et #59 fusionnent**.
+> Hors scope : GPU/VRAM/CUDA, checkpoint réel 69 GiB, serving,
 > fonctionnement longue durée, rétention validée en production (C6).
 
 ## A. Ce que l'hôte est — et ce qu'il n'est pas
@@ -120,13 +121,16 @@ Tous les chemins ci-dessous sont dans `crates/claymore-host-clover/`.
   (`tests/…:752`) : `dependencies == [load_task]`, état `Blocked`, refus de
   `start_next(Compute)` (`src/host.rs:462`) tant que le prefetch n'est pas `Completed`,
   puis `Ready` et démarrage autorisé.
-- Arête **inter-planes** (un pas de *diffusion* comme dépendance d'une tâche prefetch,
-  `DiffusionTaskId::as_raw()`) : **ce qui reste à faire après rebase sur #59** — cette arête
-  n'est exprimable que lorsque la PR #59 (graphe unifié #37) est sur `main` ;
-  l'API exacte est `DiffusionTaskId::as_raw() -> claymore_scheduler::TaskId` utilisée comme
-  dépendance `TaskSpec::depends_on` d'une tâche Prefetch/Transfer du graphe partagé.
-  Aucun code, aucun shim : sur le head #58, le scheduler de requêtes rejette
-  `UnknownDependency` pour ces identifiants (deux schedulers distincts).
+- Arête **inter-planes** (un pas de *diffusion* comme dépendance d'une tâche prefetch) :
+  **livrée**. Le graphe unifié #37 est integrated dans cette branche
+  (`crates/claymore-runtime/src/scheduled.rs`, `src/diffusion.rs`) ; la dépendance
+  `TaskSpec::depends_on` porte le `TaskId` du graphe partagé, et la preuve est
+  `diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain`
+  (`tests/m11_6_host_lifecycle.rs:786`) : un pas de diffusion, puis transfer,
+  puis prefetch, puis compute s'exécutent **dans cet ordre** sur le graphe unique,
+  la tâche compute restant `Blocked` tant que le prefetch n'est pas `Completed`,
+  puis `Ready` et exécutée. Aucun shim, aucune conversion d'identifiant : un seul
+  `TaskId` pour les deux plans.
 
 ## D. Plan de la stratégie requête (request plane)
 
@@ -141,11 +145,12 @@ d'ordonnanceur.
 
 ## E. Matrice de tests et compteurs observés
 
-`cargo test -p claymore-host-clover --locked` (debug) — **8 tests, 0 échec, exit 0** ; le
-fichier complet s'exécute en **1,76 s** (bien sous 60 s).
+`cargo test -p claymore-host-clover --locked` (debug) — **9 tests, 0 échec, exit 0** ; le
+fichier complet s'exécute en **1,52 s** (bien sous 60 s).
 
 | Test | Coverage | Résultat |
 |---|---|---|
+| `diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain` (`tests/…:786`) | arête inter-planes sur le graphe unifié #37 : diffusion → transfer → prefetch → compute, dépendance `depends_on` satisfaite, `Blocked`→`Ready`, ordre d'exécution vérifié | ok |
 | `mixed_load_200_sessions` (`tests/…:317`) | 200 sessions + 8 re-run : complétions propres, annulations `cancel_diffusion_with_executor` (file + mid-run), annulations `cancel_diffusion` (file → `reclaimed == false` → flush propriétaire → reprise ; mid-run), échecs de cleanup forcés (10 sessions, `fails = 1 + index % 3`) avec retry, une arête prefetch→compute entrelacée, requêtes d'admission ; bornes C3 après **chaque** pas ; batch-reclaim vide à chaque wave ; second retire = `Err(Diffusion(UnknownSession))` typé au bord runtime **et** `UnknownSession` au bord host ; déterminisme octet-à-octet par combinaison, avant et après la charge | ok |
 | `cancel_without_executor_defers_then_owner_flush_reclaims` | C5 différé + C4 (résultat conservé, `deferred`, `attempts ≥ 2`) | ok |
 | `cancel_with_executor_reclaims_on_first_attempt` | C5 préféré : retire immédiat (`attempts == 1`) | ok |
@@ -172,17 +177,25 @@ compteurs finaux : retained_diffusion_sessions = 0, retained_diffusion_tasks = 0
 | Commande | Exit |
 |---|---|
 | `cargo fmt --all -- --check` | 0 |
-| `cargo test -p claymore-host-clover --locked` | 0 (8 tests passés) |
-| `cargo test --workspace --all-targets --locked` | 0 (30 suites, 494 tests passés, 0 échec) |
+| `cargo test -p claymore-host-clover --locked` | 0 (9 tests passés) |
+| `cargo test -p claymore-runtime --locked` | 0 (18 tests + 1 doctest passés) |
+| `cargo test --workspace --all-targets --locked` | 0 (31 suites, 508 tests passés, 0 échec, 17 ignorés — harnais gated sur checkpoint réel) |
 | `mkdir -p /tmp/claymore-cuda-stub && cc -shared -fPIC ci/cuda-driver-stub.c -o /tmp/claymore-cuda-stub/libcuda.so` | 0 |
 | `RUSTFLAGS="-L native=/tmp/claymore-cuda-stub" cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | 0 |
 
 Aucune exécution nécessitant un vrai `libcuda` ; le feature `cuda-driver` n'est jamais activé.
 
-## G. Ce qui reste à faire après rebase sur #59
+## G. Ce qui reste à faire
 
-- Arête inter-planes pas de diffusion ↔ tâche prefetch : dépendance d'une tâche
-  Prefetch/Transfer exprimée avec `DiffusionTaskId::as_raw()` (`-> claymore_scheduler::TaskId`)
-  dans le graphe unifié de la PR #59 ; impossible sur le head #58 (deux schedulers distincts,
-  `UnknownDependency` typé sur l'identifiant brut) ; à livrer avec le rebase #58→`main`,
-  hors du périmètre de ce commit.
+- **L'arête inter-planes est livrée** (§C) : la branche intègre le graphe unifié
+  #37 et la chaîne diffusion → transfer → prefetch → compute est prouvée par
+  `diffusion_to_transfer_to_prefetch_to_compute_is_one_executable_chain`.
+- **Rebase sur `main` après fusion de #58 et #59 par le propriétaire.** Cette
+  branche est actuellement basée sur le head de #58 (`11f790b`) et intègre le
+  graphe unifié #37 ; le rebase sur `main` ne peut être exécuté qu'après la
+  fusion effective de #58 puis #59, conformément à la mission.
+- Le contrat C1–C6 reste **normatif et non validé en production** (C6) :
+  serving, longue durée et rétention validée en production restent hors scope.
+- L'hôte utilise le checkpoint **synthétique** déterministe (`tiny_clover_config`) ;
+  aucune campagne sur le checkpoint réel 69 GiB n'est faite ici (hors mission,
+  CPU uniquement et sans VRAM).
