@@ -8,14 +8,14 @@
       "verdict": "inside_envelope"
     },
     {
-      "control_minimum": 0.4838709677419355,
+      "control_minimum": 0.25,
       "metric": "terminal_top1_agreement",
       "natural": 0.875,
       "reason": "7/8 natural rows agree",
       "verdict": "inside_envelope"
     },
     {
-      "control_minimum": 5.625,
+      "control_minimum": 3.5,
       "metric": "terminal_top10_mean_overlap",
       "natural": 8.125,
       "reason": "65/80 natural overlap",
@@ -24,13 +24,13 @@
     {
       "cases": [
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.002499849497206338,
           "layer": 0,
           "natural_rel_l2": 2.096744e-39,
           "pass": "prefill",
-          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_conv_state",
-          "verdict": "not_comparable"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -132,7 +132,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.23688267181013198,
+          "control_max_rel_l2": 0.24303275980379577,
           "layer": 16,
           "natural_rel_l2": 0.4391685,
           "pass": "prefill",
@@ -159,7 +159,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.2522177452846561,
+          "control_max_rel_l2": 0.25513892057358695,
           "layer": 20,
           "natural_rel_l2": 0.2408999,
           "pass": "prefill",
@@ -294,13 +294,13 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.00436995013673003,
           "layer": 0,
           "natural_rel_l2": 9.158889e-05,
           "pass": "prefill",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_ssm_state",
-          "verdict": "outside_envelope"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.027085831923068574,
@@ -420,7 +420,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.22625533417188165,
+          "control_max_rel_l2": 0.2612109468475541,
           "layer": 18,
           "natural_rel_l2": 0.842833,
           "pass": "prefill",
@@ -429,7 +429,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.26671545118808515,
+          "control_max_rel_l2": 0.28985854571145414,
           "layer": 20,
           "natural_rel_l2": 0.482082,
           "pass": "prefill",
@@ -483,7 +483,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.46093898828158786,
+          "control_max_rel_l2": 0.48672384123348944,
           "layer": 28,
           "natural_rel_l2": 0.7745018,
           "pass": "prefill",
@@ -501,7 +501,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.5644341204612964,
+          "control_max_rel_l2": 0.5703372623307551,
           "layer": 30,
           "natural_rel_l2": 0.7303718,
           "pass": "prefill",
@@ -510,7 +510,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.6109297994647053,
+          "control_max_rel_l2": 0.6608223896649077,
           "layer": 32,
           "natural_rel_l2": 0.4007787,
           "pass": "prefill",
@@ -537,7 +537,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4164672088293909,
+          "control_max_rel_l2": 0.47920092849093243,
           "layer": 36,
           "natural_rel_l2": 0.5508103,
           "pass": "prefill",
@@ -546,7 +546,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4363411416257697,
+          "control_max_rel_l2": 0.5051466617008099,
           "layer": 37,
           "natural_rel_l2": 0.2817359,
           "pass": "prefill",
@@ -555,7 +555,7 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4246525388961713,
+          "control_max_rel_l2": 0.4633656058282111,
           "layer": 38,
           "natural_rel_l2": 0.5895391,
           "pass": "prefill",
@@ -735,7 +735,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.14832557961242976,
+          "control_max_rel_l2": 0.1501824998452025,
           "layer": 39,
           "natural_rel_l2": 0.3459728,
           "pass": "prefill",
@@ -744,13 +744,13 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.002499849497206338,
           "layer": 0,
           "natural_rel_l2": 2.48644e-39,
           "pass": "continuation",
-          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_conv_state",
-          "verdict": "not_comparable"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -852,7 +852,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.23688267181013198,
+          "control_max_rel_l2": 0.24303275980379577,
           "layer": 16,
           "natural_rel_l2": 0.3707176,
           "pass": "continuation",
@@ -879,7 +879,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.2522177452846561,
+          "control_max_rel_l2": 0.25513892057358695,
           "layer": 20,
           "natural_rel_l2": 0.3598691,
           "pass": "continuation",
@@ -1014,13 +1014,13 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.00436995013673003,
           "layer": 0,
           "natural_rel_l2": 9.725426e-05,
           "pass": "continuation",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_ssm_state",
-          "verdict": "outside_envelope"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.027085831923068574,
@@ -1140,7 +1140,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.22625533417188165,
+          "control_max_rel_l2": 0.2612109468475541,
           "layer": 18,
           "natural_rel_l2": 0.6019448,
           "pass": "continuation",
@@ -1149,7 +1149,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.26671545118808515,
+          "control_max_rel_l2": 0.28985854571145414,
           "layer": 20,
           "natural_rel_l2": 0.610063,
           "pass": "continuation",
@@ -1203,7 +1203,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.46093898828158786,
+          "control_max_rel_l2": 0.48672384123348944,
           "layer": 28,
           "natural_rel_l2": 0.8985429,
           "pass": "continuation",
@@ -1221,7 +1221,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.5644341204612964,
+          "control_max_rel_l2": 0.5703372623307551,
           "layer": 30,
           "natural_rel_l2": 1.054664,
           "pass": "continuation",
@@ -1230,7 +1230,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.6109297994647053,
+          "control_max_rel_l2": 0.6608223896649077,
           "layer": 32,
           "natural_rel_l2": 0.2965303,
           "pass": "continuation",
@@ -1257,7 +1257,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4164672088293909,
+          "control_max_rel_l2": 0.47920092849093243,
           "layer": 36,
           "natural_rel_l2": 0.5889749,
           "pass": "continuation",
@@ -1266,7 +1266,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4363411416257697,
+          "control_max_rel_l2": 0.5051466617008099,
           "layer": 37,
           "natural_rel_l2": 0.1906149,
           "pass": "continuation",
@@ -1275,7 +1275,7 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4246525388961713,
+          "control_max_rel_l2": 0.4633656058282111,
           "layer": 38,
           "natural_rel_l2": 0.5321079,
           "pass": "continuation",
@@ -1455,7 +1455,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.14832557961242976,
+          "control_max_rel_l2": 0.1501824998452025,
           "layer": 39,
           "natural_rel_l2": 0.3459728,
           "pass": "continuation",
@@ -1469,11 +1469,11 @@
   ],
   "control": {
     "min_first_expert_flip_layer": 0,
-    "min_terminal_top10_mean_overlap": 5.625,
-    "min_terminal_top1_agreement": 0.4838709677419355,
+    "min_terminal_top10_mean_overlap": 3.5,
+    "min_terminal_top1_agreement": 0.25,
     "state_max_rel_l2": {
       "conv_rel_l2": {
-        "0": 0.0,
+        "0": 0.002499849497206338,
         "1": 0.03313236736208439,
         "2": 0.044704385806301455,
         "3": 0.0,
@@ -1489,11 +1489,11 @@
         "13": 0.18070613417576492,
         "14": 0.20625843353015116,
         "15": 0.0,
-        "16": 0.23688267181013198,
+        "16": 0.24303275980379577,
         "17": 0.22320862233100086,
         "18": 0.2650269781560719,
         "19": 0.0,
-        "20": 0.2522177452846561,
+        "20": 0.25513892057358695,
         "21": 0.2638045300589939,
         "22": 0.26992471440629917,
         "23": 0.0,
@@ -1596,10 +1596,10 @@
         "36": 0.0,
         "37": 0.0,
         "38": 0.0,
-        "39": 0.14832557961242976
+        "39": 0.1501824998452025
       },
       "ssm_rel_l2": {
-        "0": 0.0,
+        "0": 0.00436995013673003,
         "1": 0.027085831923068574,
         "2": 0.042752892998614594,
         "3": 0.0,
@@ -1617,9 +1617,9 @@
         "15": 0.0,
         "16": 0.22841021144191845,
         "17": 0.3103512595660489,
-        "18": 0.22625533417188165,
+        "18": 0.2612109468475541,
         "19": 0.0,
-        "20": 0.26671545118808515,
+        "20": 0.28985854571145414,
         "21": 0.42942507553839204,
         "22": 0.3910507807289184,
         "23": 0.0,
@@ -1627,21 +1627,21 @@
         "25": 0.476093368857859,
         "26": 0.7033198623450125,
         "27": 0.0,
-        "28": 0.46093898828158786,
+        "28": 0.48672384123348944,
         "29": 0.49603043266634056,
-        "30": 0.5644341204612964,
+        "30": 0.5703372623307551,
         "31": 0.0,
-        "32": 0.6109297994647053,
+        "32": 0.6608223896649077,
         "33": 0.4722282536527212,
         "34": 0.5369884324052931,
         "35": 0.0,
-        "36": 0.4164672088293909,
-        "37": 0.4363411416257697,
-        "38": 0.4246525388961713,
+        "36": 0.47920092849093243,
+        "37": 0.5051466617008099,
+        "38": 0.4633656058282111,
         "39": 0.0
       }
     },
-    "variant_count": 64
+    "variant_count": 96
   },
   "gate": "G4",
   "issue": 57,
@@ -1726,13 +1726,13 @@
     {
       "cases": [
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.002499849497206338,
           "layer": 0,
           "natural_rel_l2": 2.096744e-39,
           "pass": "prefill",
-          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_conv_state",
-          "verdict": "not_comparable"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -1834,7 +1834,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.23688267181013198,
+          "control_max_rel_l2": 0.24303275980379577,
           "layer": 16,
           "natural_rel_l2": 0.4391685,
           "pass": "prefill",
@@ -1861,7 +1861,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.2522177452846561,
+          "control_max_rel_l2": 0.25513892057358695,
           "layer": 20,
           "natural_rel_l2": 0.2408999,
           "pass": "prefill",
@@ -1996,13 +1996,13 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.00436995013673003,
           "layer": 0,
           "natural_rel_l2": 9.158889e-05,
           "pass": "prefill",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_ssm_state",
-          "verdict": "outside_envelope"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.027085831923068574,
@@ -2122,7 +2122,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.22625533417188165,
+          "control_max_rel_l2": 0.2612109468475541,
           "layer": 18,
           "natural_rel_l2": 0.842833,
           "pass": "prefill",
@@ -2131,7 +2131,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.26671545118808515,
+          "control_max_rel_l2": 0.28985854571145414,
           "layer": 20,
           "natural_rel_l2": 0.482082,
           "pass": "prefill",
@@ -2185,7 +2185,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.46093898828158786,
+          "control_max_rel_l2": 0.48672384123348944,
           "layer": 28,
           "natural_rel_l2": 0.7745018,
           "pass": "prefill",
@@ -2203,7 +2203,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.5644341204612964,
+          "control_max_rel_l2": 0.5703372623307551,
           "layer": 30,
           "natural_rel_l2": 0.7303718,
           "pass": "prefill",
@@ -2212,7 +2212,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.6109297994647053,
+          "control_max_rel_l2": 0.6608223896649077,
           "layer": 32,
           "natural_rel_l2": 0.4007787,
           "pass": "prefill",
@@ -2239,7 +2239,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4164672088293909,
+          "control_max_rel_l2": 0.47920092849093243,
           "layer": 36,
           "natural_rel_l2": 0.5508103,
           "pass": "prefill",
@@ -2248,7 +2248,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4363411416257697,
+          "control_max_rel_l2": 0.5051466617008099,
           "layer": 37,
           "natural_rel_l2": 0.2817359,
           "pass": "prefill",
@@ -2257,7 +2257,7 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4246525388961713,
+          "control_max_rel_l2": 0.4633656058282111,
           "layer": 38,
           "natural_rel_l2": 0.5895391,
           "pass": "prefill",
@@ -2437,7 +2437,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.14832557961242976,
+          "control_max_rel_l2": 0.1501824998452025,
           "layer": 39,
           "natural_rel_l2": 0.3459728,
           "pass": "prefill",
@@ -2446,13 +2446,13 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.002499849497206338,
           "layer": 0,
           "natural_rel_l2": 2.48644e-39,
           "pass": "continuation",
-          "reason": "both curves are below the smallest positive normal F32 value: the pair is bit identical up to denormal noise in the sampled elements, so the case asserts nothing",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_conv_state",
-          "verdict": "not_comparable"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.03313236736208439,
@@ -2554,7 +2554,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.23688267181013198,
+          "control_max_rel_l2": 0.24303275980379577,
           "layer": 16,
           "natural_rel_l2": 0.3707176,
           "pass": "continuation",
@@ -2581,7 +2581,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.2522177452846561,
+          "control_max_rel_l2": 0.25513892057358695,
           "layer": 20,
           "natural_rel_l2": 0.3598691,
           "pass": "continuation",
@@ -2716,13 +2716,13 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.0,
+          "control_max_rel_l2": 0.00436995013673003,
           "layer": 0,
           "natural_rel_l2": 9.725426e-05,
           "pass": "continuation",
-          "reason": "natural relative L2 exceeds the control maximum",
+          "reason": "natural relative L2 within the control maximum",
           "stage": "gdn_ssm_state",
-          "verdict": "outside_envelope"
+          "verdict": "inside_envelope"
         },
         {
           "control_max_rel_l2": 0.027085831923068574,
@@ -2842,7 +2842,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.22625533417188165,
+          "control_max_rel_l2": 0.2612109468475541,
           "layer": 18,
           "natural_rel_l2": 0.6019448,
           "pass": "continuation",
@@ -2851,7 +2851,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.26671545118808515,
+          "control_max_rel_l2": 0.28985854571145414,
           "layer": 20,
           "natural_rel_l2": 0.610063,
           "pass": "continuation",
@@ -2905,7 +2905,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.46093898828158786,
+          "control_max_rel_l2": 0.48672384123348944,
           "layer": 28,
           "natural_rel_l2": 0.8985429,
           "pass": "continuation",
@@ -2923,7 +2923,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.5644341204612964,
+          "control_max_rel_l2": 0.5703372623307551,
           "layer": 30,
           "natural_rel_l2": 1.054664,
           "pass": "continuation",
@@ -2932,7 +2932,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.6109297994647053,
+          "control_max_rel_l2": 0.6608223896649077,
           "layer": 32,
           "natural_rel_l2": 0.2965303,
           "pass": "continuation",
@@ -2959,7 +2959,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4164672088293909,
+          "control_max_rel_l2": 0.47920092849093243,
           "layer": 36,
           "natural_rel_l2": 0.5889749,
           "pass": "continuation",
@@ -2968,7 +2968,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4363411416257697,
+          "control_max_rel_l2": 0.5051466617008099,
           "layer": 37,
           "natural_rel_l2": 0.1906149,
           "pass": "continuation",
@@ -2977,7 +2977,7 @@
           "verdict": "inside_envelope"
         },
         {
-          "control_max_rel_l2": 0.4246525388961713,
+          "control_max_rel_l2": 0.4633656058282111,
           "layer": 38,
           "natural_rel_l2": 0.5321079,
           "pass": "continuation",
@@ -3157,7 +3157,7 @@
           "verdict": "outside_envelope"
         },
         {
-          "control_max_rel_l2": 0.14832557961242976,
+          "control_max_rel_l2": 0.1501824998452025,
           "layer": 39,
           "natural_rel_l2": 0.3459728,
           "pass": "continuation",
@@ -3175,8 +3175,8 @@
     "sha256": "0e157570933af5b71f4531668973ce776aca04d1cf137d0d4c6d8e0db2089c3a"
   },
   "source_report": {
-    "path": "docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json",
-    "sha256": "f25fad819d2018340ad6ca456fba10a1c7bef06c440e92841f3bf789cb7c53ff"
+    "path": "docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json",
+    "sha256": "998fb468712aaa172de21b3342088365959cc3cba3c5c33257e7b332bc38d7b0"
   },
   "status": "measured_pending_architect_approval"
 }

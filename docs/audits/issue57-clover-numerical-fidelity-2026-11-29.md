@@ -798,3 +798,344 @@ checkpoint, non comité, présenté comme tel) :
 Le rapport d'épreuve (`/tmp/g3-smoke.json`, sha256 `c134eba939e144193454f98800e3a1663490ae161a2c51747f4124f1596581e2`) n'est pas
 comité : il prouve le chemin, il ne fonde aucune borne. La campagne complète
 (8 prompts × 9 variantes) reste le livrable de G3, donc de G4 et G5.
+
+## Q. Exécution G3 complète, G4, attribution de la cause (2026-11-30, CPU, zéro VRAM)
+
+Cette section consigne ce qui manquait à §P.7 : la campagne G3 complète, sa
+confrontation G4, le défaut d'outil que cette confrontation a révélé, et
+l'expérience d'attribution que §P.6 avait demandée « à ordonner, pas à improviser ».
+Le dossier de décision qui en découle est `docs/audits/issue57-g6-decision-dossier-2026-11-30.md`.
+
+### Q.1 G3 : la campagne complète est exécutée, le plancher n'est pas nul
+
+```console
+CLAYMORE_M11_CHECKPOINT=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+CLAYMORE_M11_G3_OUT=docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json \
+  cargo test -p claymore-model-clover --release --locked \
+    --test issue_57_g3_noise_floor -- --ignored --nocapture --test-threads 1
+```
+
+`G3_EXIT=0`, **8 prompts (P0…P7 = 4, 8, 16, 31, 32, 33, 64, 128 jetons) × 9
+variantes**, soit 72 forward complets du chemin CPU de production plus 8 runs de
+référence, chacun vérifiant `config_sha256`, `index_sha256` et
+`prompt_fixture_sha256` épinglés avant de mesurer. Les longueurs couvrent 1 à
+8 blocs de `block_size`, ce qui était le point d'accumulation signalé.
+
+| quantité | enveloppe mesurée |
+|---|---|
+| `expert_set_divergence` | 0,3466128316128314 |
+| `terminal_top1_disagreement` | 0,5161290322580645 |
+| `terminal_top10_disagreement` | 0,4375 |
+| `max_state_rel_l2` | 0,7033198623450125 |
+
+Par famille, ce que la campagne réfute :
+
+| | ±1 ULP sur les logits du routeur (32 var.) | 4 ordres de réduction (32 var.) |
+|---|---|---|
+| couches où le premier flip est observé | **L00**, L01–L04, L08, L09 | **L05**, L11, L12, L14, L19, L24 |
+| Jaccard d'ensemble minimal moyen | 0,6534 | 0,9326 |
+| accord top-1 terminal minimal | 0,4839 | 0,8203 |
+| recouvrement top-10 minimal | 5,625 / 10 | 8,562 / 10 |
+| `max_state_rel_l2` maximal | 0,7033 | 0,1251 |
+
+1. L'hypothèse héritée de §N « zéro flip en couche 0 » ne vaut **que** pour le cas
+   non perturbé : un seul ULP BF16 sur les logits du routeur flippe l'ensemble
+   d'experts dès L00 et désaccorde jusqu'à 51,6 % du top-1 terminal.
+2. L'hypothèse « changer l'ordre de réduction est exacte » est **réfutée** sur le
+   checkpoint réel : flips dès L05 et `max_state_rel_l2` jusqu'à 0,1251. L'effet
+   reste 5 à 6 fois plus faible que celui d'un ULP, donc l'ordre n'est pas la
+   cause de la divergence naturelle, mais il n'est pas neutre.
+3. L'enveloppe à zéro de §P.7 était donc un artefact d'échantillon court (2 prompts
+   × 2 variantes), ce que la règle d'escalade de `g5_bounds.py` refusait déjà de
+   transformer en borne.
+
+Empreintes : rapport `docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json`
+(sha256 `f25fad819d2018340ad6ca456fba10a1c7bef06c440e92841f3bf789cb7c53ff`), journal
+`docs/audits/logs/issue-57-g3-noise-floor-2026-11-30.txt`
+(sha256 `f085511ee02aa11832bdb2013cf461ca9c477f118c5c6769366274dbff099174`), fixture
+de prompts `docs/audits/fixtures/issue57-g3-prompts.json`
+(sha256 `12f2865c4def8920d048bc58897ca200dca1e8066a2bfb8c2ae6b506012accd8`).
+
+### Q.1 bis Le second point d'injection admis par l'arbitrage, mesuré
+
+L'arbitrage autorisait le ±1 ULP « à un point déterministe choisi à l'avance
+(les logits du routeur L00 **/** l'entrée de L00) ». Le second point est
+instrumenté (`Variant::LayerZeroInput`, famille `layer0_input_ulp_{up,down}_{s1,s2}`,
+commit `383b3e9`) et sa campagne est exécutée, mêmes prompts, mêmes vérifications
+de provenance :
+
+```console
+CLAYMORE_M11_CHECKPOINT=… CLAYMORE_M11_G3_VARIANTS=baseline,layer0_input_ulp_up_s1,layer0_input_ulp_down_s1,layer0_input_ulp_up_s2,layer0_input_ulp_down_s2 \
+CLAYMORE_M11_G3_OUT=/tmp/g3-layer0-input.json \
+  cargo test -p claymore-model-clover --release --locked \
+    --test issue_57_g3_noise_floor -- --ignored --nocapture --test-threads 1
+# G3_EXIT=0, 7632,25 s, 8 prompts × 4 variantes = 32 observations
+```
+
+| quantité | famille entrée de L00 (32 var.) |
+|---|---|
+| premier flip d'ensemble d'experts | **L00 pour 22 des 32 observations** (puis L01 ×4, L03 ×4, L04, L06) ; les 32 observent un flip |
+| Jaccard d'ensemble minimal moyen | 0,6659 (min. par couche jusqu'à 0,3045) |
+| accord top-1 terminal minimal | **0,2500** |
+| recouvrement top-10 terminal minimal | **3,500 / 10** |
+| `max_state_rel_l2` maximal | 0,6608 |
+
+La fusion des deux rapports est faite par `tools/m11/g3_combine_reports.py`, qui
+**recalcule** l'enveloppe à partir de toutes les observations et refuse toute
+incohérence d'identité (checkpoint, index, fixture de prompts, configuration,
+`gate`, `issue`, doublon de label de variante sur un même prompt) :
+
+```console
+python3 tools/m11/g3_combine_reports.py \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-layer0-input-2026-11-30.json \
+  --out  docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json
+# merged 2 reports: 8 prompts, 96 variant observations, 12 labels
+```
+
+| enveloppe (`envelope.worst_deviation`) | routeur seul (72 obs.) | entrée L00 (32 obs.) | **fusion (96 obs.)** |
+|---|---|---|---|
+| `expert_set_divergence` | 0,34661 | 0,33404 | **0,34661** |
+| `terminal_top1_disagreement` | 0,51613 | 0,75000 | **0,75000** |
+| `terminal_top10_disagreement` | 0,43750 | 0,65000 | **0,65000** |
+| `max_state_rel_l2` | 0,70332 | 0,66082 | **0,70332** |
+
+La fusion est **montante** : elle ne peut qu'élargir le plancher, jamais le
+réduire, et chaque nombre de la colonne de droite correspond à une observation
+présente dans l'un des deux rapports. L'enveloppe de la campagne G3 retenue pour
+G4 et G5 est donc celle de `issue57-g3-noise-floor-combined-2026-11-30.json`
+(sha256 `998fb468712aaa172de21b3342088365959cc3cba3c5c33257e7b332bc38d7b0`).
+
+Empreintes : rapport entrée-L00 (sha256 `da79081de9581f26af4c89f190da292606a7a2b181ad721bd79d5e5d9ae03f60`),
+journal (sha256 `0d0cd0b41ad14a3528c2d1a260654bb25847dcf2941ce019ee505e4606cfc161`).
+
+### Q.2 G4 : la divergence naturelle est dans l'enveloppe pour le routage, hors de l'enveloppe pour les états
+
+```console
+python3 tools/m11/g4_compare.py \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
+  --out docs/audits/fixtures/issue57-g4-natural-comparison-2026-11-30.json
+# G4_EXIT=5 (des cas sortent de l'enveloppe) ; status=measured_pending_architect_approval
+```
+
+| métrique | naturel | contrôle (enveloppe fusion) | verdict |
+|---|---|---|---|
+| premier flip d'ensemble d'experts | L01 | L00 | dans l'enveloppe |
+| accord top-1 terminal | 0,875 | 0,2500 | dans l'enveloppe |
+| recouvrement top-10 terminal | 8,125 / 10 | 3,500 / 10 | dans l'enveloppe |
+| `relL2` d'état par couche | 160 cas | — | **95 hors enveloppe** |
+
+Répartition des 95 ruptures : `gdn_ssm_state` 37 (20 continuation, 17 préfill),
+`gdn_conv_state` 26 (14 + 12), `kv_key` 16 (8 + 8), `kv_value` 16 (8 + 8). Pires
+rapports `naturel / max_contrôle` : `ssm_state` L22 3,55× (1,3899 contre 0,3911),
+préfill L18 3,23× (0,8428 contre 0,2612), L33 2,86×, L21 2,52×, L24 2,44×.
+
+**Effet mesuré de l'élargissement du plancher (97 → 95 ruptures, et 0 cas
+non comparable contre 2 sur le rapport routeur seul).** Quatre cas changent de
+verdict, tous en **couche 0** :
+
+| cas | naturel | `control_max` routeur seul | `control_max` fusion |
+|---|---|---|---|
+| `prefill/gdn_conv_state#L00` | 2,097e-39 | 0 (non comparable) | 2,49985e-3 |
+| `continuation/gdn_conv_state#L00` | 2,486e-39 | 0 (non comparable) | 2,49985e-3 |
+| `prefill/gdn_ssm_state#L00` | 9,159e-5 | 0 (**rupture**) | 4,36995e-3 |
+| `continuation/gdn_ssm_state#L00` | 9,725e-5 | 0 (**rupture**) | 4,36995e-3 |
+
+C'est le résultat le plus net de la section : la divergence d'état **dès la couche
+0**, que la famille routeur ne pouvait pas contrôler (son point d'injection est
+aval du routeur, donc `control_max = 0` en L00), est absorbée par un contrôle qui
+injecte au point choisi à l'avance par l'arbitrage — l'entrée de L00. Deux
+ruptures sur la couche 0 étaient donc un artefact du **choix du point
+d'injection**, pas une divergence non expliquée ; le rapport routeur seul les
+ signalait à tort.
+
+**Application de la règle pré-déclarée.** L'arbitrage posait : si le `ssm_state`
+dépasse 1,0 vers L21–L22 en naturel, le contrôle doit montrer le même phénomène à
+profondeur comparable ; sinon la récurrence amplifie plus vite que le bruit
+n'explique. Aucune des deux familles de contrôle ne le montre : `ssm_state` reste
+sous 1,0 partout (max 0,70332 fusion) alors que le naturel dépasse 1,0 à **sept**
+cas — continuation L21 (1,0837), L22 (1,3899), L24 (1,2121), L30 (1,0547), L33
+(1,3527) ; préfill L24 (1,1526), L33 (1,0549) — alors que le contrôle maximal à ces
+couches vaut 0,39 à 0,57. La condition n'est donc pas remplie par les contrôles à
+base de **décision de routage** ; Q.3 établit que c'est le signal que la sonde
+était mauvaise pour cette divergence, pas la preuve d'un défaut de la récurrence.
+
+### Q.3 Attribution : l'expérience dtype demandée par §P.6, exécutée en diagnostic
+
+Contraintes tenues : aucun kernel touché, aucune tolérance modifiée, `AttentionDType`
+non modifié, aucune VRAM, aucune confiance accordée à une release amont tierce —
+c'est **le release épinglé lui-même** qui est rejoué avec un champ de config
+différent.
+
+```console
+python3 tools/m11/gen_m114_attention_dtype_reference.py \
+  --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  --out /tmp/m114-upstream-f32-attention.json
+# 9,34 s ; attention_backend_pinned=sdpa -> attention_backend_effective=f32 ; cuda_used=False
+
+python3 tools/m11/g4_dtype_attribution.py \
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
+  --upstream-sdpa docs/audits/fixtures/m114-upstream-reference.json \
+  --upstream-f32 /tmp/m114-upstream-f32-attention.json \
+  --g3-report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
+  --out docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json
+# ATTRIB_EXIT=0
+```
+
+L'amont expose déjà les deux branches dans le code épinglé (`attention_backend ==
+"sdpa"` → SDPA en BF16 ; sinon scores en F32). Forcer l'autre branche ne change
+**que** le noyau d'attention : mêmes poids, même prompt, même routeur, même
+convolution, même récurrence, même ordre d'exécution. `dtype_ratio` =
+`naturel / dtype_only` ; `< 1` signifie que le seul axe dtype produit **au moins**
+l'écart naturel à cette couche.
+
+| état (passe continuation) | max `naturel` | max `dtype_only` | `dtype_ratio` médian | couches couvertes |
+|---|---|---|---|---|
+| `gdn_ssm_state` | 1,3899 | **2,6707** | 2,17 | 2 / 30 |
+| `gdn_conv_state` | 0,8055 | 0,5839 | 1,66 | 2 / 30 |
+| `kv_key` | 0,9638 | 0,7240 | 1,63 | 0 / 10 |
+| `kv_value` | 0,9411 | 1,3710 | 0,90 | 7 / 10 |
+
+Détail `gdn_ssm_state`, là où la règle pré-déclarée se joue (`naturel / dtype_only / ratio` ; le contrôle de routage, fusion des deux familles, est donné en regard) :
+
+| couche | naturel | `dtype_only` | ratio | contrôle G3 max |
+|---|---|---|---|---|
+| L18 préfill | 0,8428 | 0,2753 | 3,06 | 0,2612 |
+| L21 continuation | 1,0837 | 0,3449 | 3,14 | 0,4294 |
+| **L22 continuation** | **1,3899** | **1,3413** | **1,04** | 0,3911 |
+| L24 continuation | 1,2121 | 0,7526 | 1,61 | 0,4973 |
+| L24 préfill | 1,1526 | 0,6661 | 1,73 | 0,4973 |
+| L30 continuation | 1,0547 | 0,5833 | 1,81 | 0,5703 |
+| **L33 continuation** | 1,3527 | **2,6707** | **0,51** | 0,4722 |
+| L33 préfill | 1,0549 | 1,4417 | 0,73 | 0,4722 |
+| L38 préfill | 0,5895 | 0,6682 | 0,88 | 0,4634 |
+
+Les deux conclusions, toutes deux nécessaires :
+
+1. **Le phénomène `> 1.0` n'est pas imputable à la récurrence GDN de Claymore.**
+   Le seul changement de dtype du noyau d'attention amont, à poids, prompt,
+   routeur, convolution et récurrence par ailleurs identiques, fait dépasser 1,0 au
+   `ssm_state` **aux couches que la règle nommait** : L22 continuation à
+   **1,3413** pour un naturel de 1,3899 (rapport 1,04 — le dtype seul rend compte
+   de **96,5 %** de l'amplitude à cette couche) et L33 à 2,6707, soit **deux fois
+   plus** que le naturel. Aucun contrôle à base de décision de routage n'atteint
+   ces valeurs (0,39 à 0,57 aux mêmes couches). La condition pré-déclarée est donc
+   remplie **par la bonne sonde** : la croissance `> 1.0` est une propagation
+   descendante depuis l'attention, pas une instabilité de la récurrence. C'est le
+   point qui autorise à reprendre la séquence M11.5 → M11.7 côté kernels de
+   récurrence sans imputer aux kernels une amplification qui ne vient pas d'eux.
+2. **Le dtype n'épuise pas l'écart, et ne l'explique pas partout.** Ratio médian
+   2,17 (continuation) / 2,44 (préfill) ; 2 couches sur 30 couvertes en
+   continuation, 3 sur 30 en préfill ; `kv_key` **jamais** couvert (0/10) et
+   `gdn_conv_state` presque jamais (0/30 préfill). Surtout, en **L00–L02 les deux
+   branches amont concordent bit à bit** (`dtype_only = 0,0000` exactement) alors
+   que le naturel y vaut déjà 1e-4 (L00), 9e-4 à 5e-3 (L01) et 8e-3 à 1,15e-2
+   (L02) : cette divergence-là ne peut **pas** venir de l'axe dtype. Verdict outillé
+   `attributed_to_attention_dtype: false` (couverture des couches hors enveloppe
+   non atteinte), `layers_reproduced_by_dtype_only: [33, 38]`. Le résiduel n'est
+   **pas** attribué ; `max_dtype_ratio` atteint 20,93 (continuation) aux couches
+   basses, signe que l'axe dtype est très inégalement utile selon la couche.
+
+Réserves consignées : la branche FP32 de l'amont garde `probs @ v` en BF16, donc
+`dtype_only` isole « SDPA BF16 fondu » contre « scores F32 en deux temps » et borne
+l'axe dtype **par défaut** (direction conservative) ; les fixtures amont sont
+échantillonnées à pas (`ssm_state` 1/16 384, `conv_state` 1/512, KV 1/64), d'où
+30 couches comparées sur 40 pour les états ; le rapport compare deux paires
+distinctes (Claymore↔amont-SDPA contre amont-FP32↔amont-SDPA), donc `dtype_ratio`
+est un test de **couverture**, pas une décomposition additive ; et
+`g4_dtype_attribution.py` n'est consommé par **aucun** test — c'est une
+observation, pas une politique de comparaison, il ne peut donc pas élargir une
+tolérance. La fixture amont F32 n'est volontairement **pas** commitée dans
+`docs/audits/fixtures/` pour ne jamais pouvoir être confondue avec une référence
+opposable ; son sha256 (`fc090ab54b880056cc1b5d0643674584ae8431d49fe9b16e38c8e273a31b727c`)
+est consigné dans `inputs.upstream_f32.sha256` du rapport.
+
+Empreintes : `docs/audits/fixtures/issue57-g4-natural-comparison-2026-11-30.json`
+(sha256 `59fbc51074f9e56be98dbe9425d79056a6144444003fb246f5052033bf3357ee`),
+`docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json`
+(sha256 `663a8c405823358f0682c739f1a4fc592ee9e4e1780889f8e62afb41f017be59`).
+
+### Q.4 Défaut de `g4_compare.py`, trouvé par la campagne et corrigé (TDD)
+
+**Le défaut.** La confrontation a classé `outside_envelope` un cas dont le `relL2`
+naturel valait `2,096744e-39` contre une enveloppe de contrôle nulle. Un `relL2`
+inférieur au plus petit normal positif F32 (`1,1754943508222875e-38`) ne peut pas
+être produit par deux vecteurs d'état qui diffèrent sur un élément représentable :
+c'est le résidu dénormal de quelques éléments échantillonnés d'une paire par
+ailleurs bit à bit identique. Le rendre comme une rupture structurelle est
+précisément l'erreur « bruit présenté comme défaut » que le contrat de #57 interdit.
+Le même chemin classait `inside_envelope` la paire `0,0` contre `0,0`, ce qui
+affirmait une conformité que le cas n'établissait pas.
+
+**Épreuve rouge** (branche de décision retirée d'une copie de l'outil, tests
+inchangés) :
+
+```console
+FAILED tools/m11/test_g4_compare.py::test_bit_identical_pair_at_underflow_is_not_a_structural_breach
+  assert 'outside_envelope' == 'not_comparable'
+FAILED tools/m11/test_g4_compare.py::test_zero_versus_zero_is_not_comparable
+  assert 'inside_envelope' == 'not_comparable'
+2 failed, 5 passed
+```
+
+**Vert** : `7 passed in 0,01s`, puis `18 passed` pour l'ensemble
+`test_g4_compare.py + test_g5_bounds.py + test_g4_dtype_attribution.py`, et
+`28 passed` avec `test_g3_combine_reports.py`.
+
+**Le correctif.** `verdict_per_layer_state` renvoie `not_comparable` quand les deux
+termes sont sous le normal F32, et **aucune** autre règle n'est relâchée : un écart
+réel contre une enveloppe nulle reste une rupture
+(`test_zero_control_with_a_real_gap_still_is_a_breach`), et le nombre de cas exclus
+est **affiché** (`not_comparable=2`) pour que l'exclusion reste lisible. Le seuil
+est une constante de format, ~31 ordres sous toute mesure réelle — il ne peut pas
+absorber une divergence. Effet là où le défaut s'était manifesté (rapport famille
+routeur, où `control_max` vaut exactement 0 en couche 0) : **99 → 97** ruptures,
+les deux cas retirés étant ceux signalés `max_abs=0` par le journal amont, tous
+deux rendus comme `not_comparable=2` dans le résumé. Sur le rapport fusionné
+(Q.1 bis), `control_max` n'est plus nul en aucun point et **aucun** cas n'est
+non comparable : le verdict `not_comparable` est le chemin qui protégeait la
+lecture tant que le plancher était incomplet, et les deux cas en cause sont
+devenus `inside_envelope` contre un contrôle mesuré (Q.2).
+
+### Q.5 Ce que G4/Q.3 imposent à G5, et ce qui reste ouvert
+
+```console
+python3 tools/m11/g5_bounds.py \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
+  --out docs/audits/fixtures/issue57-g5-bounds-combined-2026-11-30.json          # exit 0
+python3 tools/m11/g5_bounds.py --report … --out … --check                          # exit 0
+```
+
+`status: proposed_unapproved`, `escalations: {}` :
+
+| métrique | enveloppe (fusion) | borne candidate |
+|---|---|---|
+| `expert_set_divergence` | 0,346613 | **2⁻¹** |
+| `terminal_top1_disagreement` | 0,750000 | **2⁻⁰** |
+| `terminal_top10_disagreement` | 0,650000 | **2⁻⁰** |
+| `max_state_rel_l2` | 0,703320 | **2⁻⁰** |
+| `per_layer_state_rel_l2` | 0,703320 (P0, `router_logits_ulp_up_s2`, L26, `ssm`) | **2⁻⁰** |
+| `routing_layer_disagreement` | 0,695482 (P0, `layer0_input_ulp_down_s1`) | **2⁻⁰** |
+
+Dérivées de la seule campagne G3, arrondies vers la puissance de deux supérieure,
+aucune enveloppe nulle, aucune métrique à 1,0 (donc aucune escalade), primitives
+`2⁻⁷`, `1e-6`, `2e-6`, `relL2 ≤ 1.0` **inchangées**. Le fait que cinq bornes
+vaillent 1,0 vient de l'arrondi d'une enveloppe mesurée, pas d'une mesure à 1,0.
+La dérivée antérieure sur le rapport routeur seul
+(`issue57-g5-bounds-2026-11-30.json`, sha256 `166ced43…`) est conservée pour
+traçabilité mais **n'est pas la demande d'approbation** : sa version fusionnée
+l'encadre partout, et c'est `issue57-g5-bounds-combined-2026-11-30.json`
+(sha256 `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445`) qui
+fonde le dossier G6.
+
+La réserve à ne pas perdre dans l'approbation : `max_state_rel_l2` et
+`per_layer_state_rel_l2` dérivent du plancher de bruit, et Q.2 montre que la
+divergence naturelle des états les franchit au-delà de la couche 18 (`ssm_state`
+jusqu'à 1,3899 contre un contrôle à 0,3911). Elles sont valides pour la
+sensibilité du décideur de routage, **insuffisantes** pour les états récurrents
+profonds. Les quatre points ouverts (résiduel non attribué après retranchement de
+l'axe dtype, absence de borne au-delà de la concordance d'entrée, couches ≥ 18 sans
+borne opposable en naturel, et la décision `AttentionDType` qui seule permettrait de
+mesurer le résiduel sans hypothèse) sont détaillés au §6 du dossier G6, qui est la
+demande d'approbation écrite visée par G6.

@@ -1,0 +1,92 @@
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/claymore-wt-57/crates/claymore-model-clover)
+    Finished `release` profile [optimized] target(s) in 1.10s
+     Running tests/issue_57_g3_noise_floor.rs (target/release/build/claymore-model-clover/b7caafac3aba6255/out/issue_57_g3_noise_floor-b7caafac3aba6255)
+
+running 1 test
+test g3_noise_floor_campaign ... [issue-57][G3] layers=40 hidden=2048 experts=256 block=32 variants=5 fixture=/home/sjteb/projets/claymore-wt-57/crates/claymore-model-clover/../../docs/audits/fixtures/issue57-g3-prompts.json
+[issue-57][G3] prompt=P0 tokens=4
+[issue-57][G3] prompt=P0 variant=baseline reference captured
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L03 token=1 got=[46, 50, 67, 133, 187, 217, 231, 235] want=[46, 50, 133, 187, 210, 217, 231, 235]
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(3) first_flip_token=1 order_only_flips=0 mean_jaccard=0.665965 min_jaccard=0.401487 top1_agreement=0.500000 top10_overlap=5.0000 max_state_rel_l2=5.693e-1
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L06 token=1 got=[4, 31, 32, 47, 68, 109, 128, 195] want=[4, 31, 32, 47, 75, 109, 128, 195]
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(6) first_flip_token=1 order_only_flips=0 mean_jaccard=0.704192 min_jaccard=0.304518 top1_agreement=0.500000 top10_overlap=5.7500 max_state_rel_l2=6.608e-1
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L03 token=2 got=[18, 39, 80, 88, 136, 149, 172, 231] want=[18, 80, 88, 136, 149, 172, 215, 231]
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(3) first_flip_token=2 order_only_flips=0 mean_jaccard=0.673713 min_jaccard=0.307692 top1_agreement=0.500000 top10_overlap=3.5000 max_state_rel_l2=5.162e-1
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L04 token=0 got=[124, 125, 137, 151, 198, 223, 226, 234] want=[114, 124, 125, 151, 198, 223, 226, 234]
+[issue-57][G3] prompt=P0 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(4) first_flip_token=0 order_only_flips=0 mean_jaccard=0.730020 min_jaccard=0.427128 top1_agreement=0.500000 top10_overlap=5.0000 max_state_rel_l2=6.216e-1
+[issue-57][G3] prompt=P1 tokens=8
+[issue-57][G3] prompt=P1 variant=baseline reference captured
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L03 token=1 got=[46, 50, 67, 133, 187, 217, 231, 235] want=[46, 50, 133, 187, 210, 217, 231, 235]
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(3) first_flip_token=1 order_only_flips=0 mean_jaccard=0.671208 min_jaccard=0.395382 top1_agreement=0.625000 top10_overlap=5.1250 max_state_rel_l2=5.564e-1
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=5 got=[26, 47, 55, 77, 79, 164, 191, 211] want=[26, 47, 55, 77, 79, 164, 211, 243]
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=5 order_only_flips=0 mean_jaccard=0.699102 min_jaccard=0.434077 top1_agreement=0.250000 top10_overlap=5.6250 max_state_rel_l2=4.961e-1
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L03 token=2 got=[18, 39, 80, 88, 136, 149, 172, 231] want=[18, 80, 88, 136, 149, 172, 215, 231]
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(3) first_flip_token=2 order_only_flips=0 mean_jaccard=0.691121 min_jaccard=0.311855 top1_agreement=0.625000 top10_overlap=4.6250 max_state_rel_l2=4.973e-1
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L00 token=5 got=[26, 47, 55, 77, 79, 164, 191, 211] want=[26, 47, 55, 77, 79, 164, 211, 243]
+[issue-57][G3] prompt=P1 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=5 order_only_flips=0 mean_jaccard=0.722874 min_jaccard=0.424553 top1_agreement=0.750000 top10_overlap=5.2500 max_state_rel_l2=4.711e-1
+[issue-57][G3] prompt=P2 tokens=16
+[issue-57][G3] prompt=P2 variant=baseline reference captured
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L01 token=8 got=[17, 29, 60, 78, 105, 123, 167, 241] want=[0, 17, 29, 60, 78, 123, 167, 241]
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(1) first_flip_token=8 order_only_flips=0 mean_jaccard=0.733120 min_jaccard=0.502897 top1_agreement=0.687500 top10_overlap=6.5625 max_state_rel_l2=4.372e-1
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=9 got=[63, 86, 111, 121, 138, 172, 232, 233] want=[63, 86, 111, 121, 138, 213, 232, 233]
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=9 order_only_flips=0 mean_jaccard=0.757668 min_jaccard=0.498857 top1_agreement=0.500000 top10_overlap=6.5625 max_state_rel_l2=3.806e-1
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L01 token=8 got=[17, 29, 60, 78, 105, 123, 167, 241] want=[0, 17, 29, 60, 78, 123, 167, 241]
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(1) first_flip_token=8 order_only_flips=0 mean_jaccard=0.754251 min_jaccard=0.527234 top1_agreement=0.562500 top10_overlap=5.6250 max_state_rel_l2=3.908e-1
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L01 token=8 got=[17, 29, 60, 78, 105, 123, 167, 241] want=[0, 17, 29, 60, 78, 123, 167, 241]
+[issue-57][G3] prompt=P2 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(1) first_flip_token=8 order_only_flips=0 mean_jaccard=0.778570 min_jaccard=0.521212 top1_agreement=0.437500 top10_overlap=6.3125 max_state_rel_l2=3.631e-1
+[issue-57][G3] prompt=P3 tokens=31
+[issue-57][G3] prompt=P3 variant=baseline reference captured
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L00 token=28 got=[31, 55, 72, 77, 99, 152, 160, 192] want=[31, 55, 72, 77, 99, 130, 160, 192]
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=28 order_only_flips=0 mean_jaccard=0.756391 min_jaccard=0.537841 top1_agreement=0.419355 top10_overlap=6.6129 max_state_rel_l2=3.877e-1
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=28 got=[31, 55, 72, 77, 99, 152, 160, 192] want=[31, 55, 72, 77, 99, 130, 160, 192]
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=28 order_only_flips=0 mean_jaccard=0.765323 min_jaccard=0.533721 top1_agreement=0.451613 top10_overlap=6.7742 max_state_rel_l2=3.528e-1
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L00 token=28 got=[31, 55, 72, 77, 99, 152, 160, 192] want=[31, 55, 72, 77, 99, 130, 160, 192]
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=28 order_only_flips=0 mean_jaccard=0.768860 min_jaccard=0.556628 top1_agreement=0.516129 top10_overlap=6.1935 max_state_rel_l2=3.463e-1
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L01 token=20 got=[0, 68, 77, 90, 125, 167, 181, 214] want=[68, 72, 77, 90, 125, 167, 181, 214]
+[issue-57][G3] prompt=P3 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(1) first_flip_token=20 order_only_flips=0 mean_jaccard=0.801827 min_jaccard=0.586184 top1_agreement=0.612903 top10_overlap=7.1613 max_state_rel_l2=3.021e-1
+[issue-57][G3] prompt=P4 tokens=32
+[issue-57][G3] prompt=P4 variant=baseline reference captured
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L00 token=9 got=[81, 120, 163, 177, 195, 208, 222, 254] want=[37, 120, 163, 177, 195, 208, 222, 254]
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=9 order_only_flips=0 mean_jaccard=0.753815 min_jaccard=0.543368 top1_agreement=0.687500 top10_overlap=6.8438 max_state_rel_l2=3.879e-1
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=9 got=[81, 120, 163, 177, 195, 208, 222, 254] want=[37, 120, 163, 177, 195, 208, 222, 254]
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=9 order_only_flips=0 mean_jaccard=0.776453 min_jaccard=0.579560 top1_agreement=0.656250 top10_overlap=6.7812 max_state_rel_l2=3.375e-1
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L00 token=4 got=[20, 26, 48, 94, 148, 201, 213, 231] want=[12, 20, 48, 94, 148, 201, 213, 231]
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=4 order_only_flips=0 mean_jaccard=0.757141 min_jaccard=0.563952 top1_agreement=0.531250 top10_overlap=6.2188 max_state_rel_l2=3.590e-1
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L00 token=9 got=[81, 120, 163, 177, 195, 208, 222, 254] want=[37, 120, 163, 177, 195, 208, 222, 254]
+[issue-57][G3] prompt=P4 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=9 order_only_flips=0 mean_jaccard=0.784997 min_jaccard=0.607275 top1_agreement=0.656250 top10_overlap=7.0625 max_state_rel_l2=3.186e-1
+[issue-57][G3] prompt=P5 tokens=33
+[issue-57][G3] prompt=P5 variant=baseline reference captured
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L00 token=4 got=[13, 26, 45, 48, 73, 129, 163, 219] want=[13, 26, 45, 48, 73, 163, 170, 219]
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=4 order_only_flips=0 mean_jaccard=0.755996 min_jaccard=0.546431 top1_agreement=0.818182 top10_overlap=6.4545 max_state_rel_l2=3.737e-1
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=4 got=[13, 26, 45, 48, 73, 129, 163, 219] want=[13, 26, 45, 48, 73, 163, 170, 219]
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=4 order_only_flips=0 mean_jaccard=0.768355 min_jaccard=0.563953 top1_agreement=0.757576 top10_overlap=6.3030 max_state_rel_l2=3.556e-1
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L00 token=4 got=[13, 26, 45, 48, 73, 129, 163, 219] want=[13, 26, 45, 48, 73, 163, 170, 219]
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=4 order_only_flips=0 mean_jaccard=0.764842 min_jaccard=0.573370 top1_agreement=0.636364 top10_overlap=6.3333 max_state_rel_l2=3.564e-1
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L00 token=4 got=[13, 26, 45, 48, 73, 129, 163, 219] want=[13, 26, 45, 48, 73, 163, 170, 219]
+[issue-57][G3] prompt=P5 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=4 order_only_flips=0 mean_jaccard=0.787930 min_jaccard=0.575955 top1_agreement=0.727273 top10_overlap=6.5152 max_state_rel_l2=3.185e-1
+[issue-57][G3] prompt=P6 tokens=64
+[issue-57][G3] prompt=P6 variant=baseline reference captured
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L00 token=5 got=[3, 20, 90, 100, 201, 212, 218, 248] want=[3, 20, 90, 100, 162, 201, 212, 218]
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=5 order_only_flips=0 mean_jaccard=0.781807 min_jaccard=0.597000 top1_agreement=0.578125 top10_overlap=5.5781 max_state_rel_l2=3.350e-1
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=17 got=[33, 48, 99, 138, 149, 160, 163, 222] want=[48, 99, 138, 149, 160, 163, 195, 222]
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=17 order_only_flips=0 mean_jaccard=0.819110 min_jaccard=0.650977 top1_agreement=0.640625 top10_overlap=6.4219 max_state_rel_l2=2.974e-1
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L00 token=30 got=[28, 37, 47, 117, 125, 138, 203, 208] want=[28, 37, 47, 117, 125, 203, 208, 237]
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=30 order_only_flips=0 mean_jaccard=0.811246 min_jaccard=0.627399 top1_agreement=0.546875 top10_overlap=5.9062 max_state_rel_l2=3.231e-1
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L00 token=30 got=[28, 37, 47, 117, 125, 138, 203, 208] want=[28, 37, 47, 117, 125, 203, 208, 237]
+[issue-57][G3] prompt=P6 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=30 order_only_flips=0 mean_jaccard=0.816360 min_jaccard=0.621465 top1_agreement=0.578125 top10_overlap=6.5625 max_state_rel_l2=2.716e-1
+[issue-57][G3] prompt=P7 tokens=128
+[issue-57][G3] prompt=P7 variant=baseline reference captured
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_up_s1 first expert-set flip layer=L00 token=43 got=[9, 19, 23, 67, 201, 213, 230, 245] want=[9, 19, 67, 126, 201, 213, 230, 245]
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_up_s1 first_flip_layer=Some(0) first_flip_token=43 order_only_flips=0 mean_jaccard=0.814851 min_jaccard=0.645040 top1_agreement=0.625000 top10_overlap=6.4453 max_state_rel_l2=2.831e-1
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_down_s1 first expert-set flip layer=L00 token=30 got=[37, 87, 128, 146, 153, 157, 213, 245] want=[37, 87, 128, 146, 153, 157, 201, 213]
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_down_s1 first_flip_layer=Some(0) first_flip_token=30 order_only_flips=0 mean_jaccard=0.830813 min_jaccard=0.678463 top1_agreement=0.617188 top10_overlap=6.7500 max_state_rel_l2=2.823e-1
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_up_s2 first expert-set flip layer=L00 token=15 got=[33, 48, 59, 79, 99, 104, 108, 197] want=[30, 33, 48, 59, 99, 104, 108, 197]
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_up_s2 first_flip_layer=Some(0) first_flip_token=15 order_only_flips=0 mean_jaccard=0.817695 min_jaccard=0.615424 top1_agreement=0.585938 top10_overlap=6.4453 max_state_rel_l2=2.980e-1
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_down_s2 first expert-set flip layer=L00 token=43 got=[9, 19, 23, 67, 201, 213, 230, 245] want=[9, 19, 67, 126, 201, 213, 230, 245]
+[issue-57][G3] prompt=P7 variant=layer0_input_ulp_down_s2 first_flip_layer=Some(0) first_flip_token=43 order_only_flips=0 mean_jaccard=0.831862 min_jaccard=0.644976 top1_agreement=0.609375 top10_overlap=6.7422 max_state_rel_l2=2.844e-1
+[issue-57][G3] wrote /tmp/g3-layer0-input.json (8 prompt groups)
+[issue-57][G3] envelope: {"note":"G3 measured envelope: G5 turns these worst-case deviations into candidate bounds and the architect approves or rejects them. Nothing here relaxes an existing tolerance.","status":"proposed_unapproved","worst_deviation":{"expert_set_divergence":0.3340351315351314,"max_state_rel_l2":0.6608223896649077,"terminal_top10_disagreement":0.65,"terminal_top1_disagreement":0.75}}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 7632.25s
+

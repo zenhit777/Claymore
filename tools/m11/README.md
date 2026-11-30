@@ -116,13 +116,94 @@ minimum), and the per-layer relative-L2 curves of the KV cache, the GDN
 convolution state and the GDN recurrent state (natural ≤ control maximum at the
 same layer). A metric outside the envelope is a **finding**, not a bound: the
 tool lists it in `outside_envelope` and exits non-zero. No tolerance is derived
-here; G5 consumes the G3 report only.
+here; G5 consumes the G3 report only. A per-layer state case is `not_comparable`
+— counted and printed, never silently dropped — when the natural value and the
+control maximum are both below the smallest positive F32 normal
+(`1.1754943508222875e-38`): such a ratio cannot come from two state vectors that
+differ in any representable element, so it is neither a structural breach (which
+would report noise as a defect) nor a conformance (which would assert what was
+never measured). A real gap against a zero control stays a breach.
 
 ```console
 python3 tools/m11/g4_compare.py \
-  --report docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
   --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
   --out docs/audits/fixtures/issue57-g4-natural-comparison-2026-11-30.json
+```
+
+### `g3_combine_reports.py` — merging G3 campaigns measured on different injection points
+
+The arbitration admits the ±1 ULP perturbation at either of two predeclared
+injection points (router logits of L00, or the input of L00), so the floor is
+measured twice. Merging them by hand would let an envelope be quoted that no
+single measurement produced, so the merge **recomputes** `worst_deviation` from
+every variant record with the harness rule (`1 - mean_expert_jaccard`,
+`1 - terminal_top1_agreement`, `1 - terminal_top10_mean_overlap/10`,
+`max_state_rel_l2`, maximum per key) and refuses, with exit 2, any identity
+difference between the inputs: `issue`, `gate`, `reference_kind`, `config_sha256`,
+`index_sha256`, `prompt_fixture_sha256`, `block_size`, `layers`, `hidden_size`,
+`num_experts`, per-prompt id/token count/`prompt_sha256`, or a variant label
+repeated on the same prompt. A merged envelope can therefore only be as wide as a
+measurement that exists, and never narrower than any input.
+
+```console
+python3 tools/m11/g3_combine_reports.py \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-2026-11-30.json \
+  --report docs/audits/fixtures/issue57-g3-noise-floor-layer0-input-2026-11-30.json \
+  --out  docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json
+```
+
+### `gen_m114_attention_dtype_reference.py` — upstream replay with the other attention branch
+
+`docs/audits/issue57-clover-numerical-fidelity-2026-11-29.md` §P.6 left one
+question explicitly ordered rather than improvised: is the first-divergent stage's
+profile a dtype difference (upstream SDPA in BF16, production in F32)? The pinned
+upstream module already contains both branches, selected by
+`attention_backend` in the pinned `config.json`. This tool replays **the pinned
+release itself** with that one field overridden `sdpa` → `f32`: it re-copies the
+pinned source, verifies its SHA-256 and the pinned config/index digests before
+loading any weight, refuses to run if the pinned value is not `sdpa` (so the
+diagnostic cannot silently become the reference), and records both
+`attention_backend_pinned` and `attention_backend_effective`. CPU only
+(`cuda_used=False`), no VRAM, no CUDA context.
+
+The output is a **diagnostic observation of upstream**, never a comparison
+reference: it is deliberately **not** committed under `docs/audits/fixtures/`, so
+it cannot be mistaken for one, and its digest is recorded in the attribution
+report instead.
+
+```console
+python3 tools/m11/gen_m114_attention_dtype_reference.py \
+  --checkpoint /path/to/Clover-35B-A3B-Preview-4b0402b \
+  --out /tmp/m114-upstream-f32-attention.json
+```
+
+### `g4_dtype_attribution.py` — is the deep-state divergence the attention dtype?
+
+Compares, per layer and per state, the natural curve (`Claymore ↔ upstream`, from
+the committed differential log) with a **dtype-only** curve (`upstream FP32 ↔
+upstream SDPA`: same weights, same prompt, same routing, same convolution, same
+recurrence — only the attention kernel changes). `dtype_ratio =
+natural / dtype_only` uses the same denominator convention as the Rust
+differential (`‖claymore − upstream‖ / ‖upstream‖`), so `< 1` means the dtype axis
+alone reproduces at least the natural gap at that layer. The tool reports, per
+stage and pass, the median and maximum ratio, the layers the dtype axis covers,
+and `ssm_state_verdict.attributed_to_attention_dtype`; ratios that cannot be
+formed (a zero dtype-only gap) are `null`, never `Infinity`, and such layers are
+reported unexplained rather than infinitely divergent.
+
+It is an **observation, consumed by no test**: it cannot widen a tolerance by
+construction. The recorded caveat is that the upstream FP32 branch keeps
+`probs @ v` in BF16, so `dtype_only` isolates fused-BF16-SDPA from the
+FP32-score-two-step path and is a **lower bound** on the width of the dtype axis.
+
+```console
+python3 tools/m11/g4_dtype_attribution.py \
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
+  --upstream-sdpa docs/audits/fixtures/m114-upstream-reference.json \
+  --upstream-f32 /tmp/m114-upstream-f32-attention.json \
+  --g3-report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
+  --out docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json
 ```
 
 ### `g5_bounds.py` — G5, candidate bounds *derived*, never decided

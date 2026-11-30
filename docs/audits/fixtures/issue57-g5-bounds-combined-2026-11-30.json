@@ -1,0 +1,143 @@
+{
+  "derivation": {
+    "escalation_threshold": 1.0,
+    "metric_domain": "relative metrics only",
+    "prompt_count": 8,
+    "prompt_digests": [
+      {
+        "prompt": "P0",
+        "sha256": "a8108e3b031242d492211f9b3739ab68302f509fa5bb0ef03b72d981a857f2b0"
+      },
+      {
+        "prompt": "P1",
+        "sha256": "6734a0b9ad0e91d2ef926449340c8fd54729dfcea87cbdffbdba235d643aee8e"
+      },
+      {
+        "prompt": "P2",
+        "sha256": "1a8f8483ac75d6aacf4a24aeccd9357b7e4a8c907a937fdc96d799092864fe07"
+      },
+      {
+        "prompt": "P3",
+        "sha256": "ca7362962206e3ffe89c980d91faafdb458a2e79b20c44ff251e05e6775d46f8"
+      },
+      {
+        "prompt": "P4",
+        "sha256": "d0a17e1d2cb07b84fce2dbb00d6a268e948e3f594cee0343cff0dd504fcd0bd7"
+      },
+      {
+        "prompt": "P5",
+        "sha256": "907ae28995c266587a9cb8a417ef1c5dda87c55799fbb42c4e7c967aa75a8396"
+      },
+      {
+        "prompt": "P6",
+        "sha256": "c30aa93434661bdefcaecbf62d6107b08dc4df0dd1229c4d6fc48591a023f532"
+      },
+      {
+        "prompt": "P7",
+        "sha256": "fee2aea3c3d4d1ae05f1d9d3c2f0971ee644c63c1f43fb231d1bc88bce47357b"
+      }
+    ],
+    "rounding": "measured envelope rounded up to the next power of two",
+    "source_variants": [
+      "layer0_input_ulp_down_s1",
+      "layer0_input_ulp_down_s2",
+      "layer0_input_ulp_up_s1",
+      "layer0_input_ulp_up_s2",
+      "router_logits_ulp_down_s1",
+      "router_logits_ulp_down_s2",
+      "router_logits_ulp_up_s1",
+      "router_logits_ulp_up_s2",
+      "router_order_blocked_256",
+      "router_order_blocked_64",
+      "router_order_pairwise",
+      "router_order_reverse"
+    ]
+  },
+  "escalations": {},
+  "gate": "G5",
+  "issue": 57,
+  "pinned_unchanged": {
+    "bf16_primitive_relative_spacing": {
+      "notation": "2^-7",
+      "value": 0.0078125
+    },
+    "fp32_gate_absolute": {
+      "notation": "1e-6",
+      "value": 1e-06
+    },
+    "fp32_recurrent_state_absolute": {
+      "notation": "2e-6",
+      "value": 2e-06
+    },
+    "relative_l2": {
+      "notation": "1.0",
+      "value": 1.0
+    }
+  },
+  "proposed_bounds": {
+    "expert_set_divergence": {
+      "candidate_bound": 0.5,
+      "exponent": -1,
+      "measured_envelope": 0.3466128316128314,
+      "notation": "2^-1",
+      "rule": "measured envelope rounded up to the next power of two"
+    },
+    "max_state_rel_l2": {
+      "candidate_bound": 1.0,
+      "exponent": 0,
+      "measured_envelope": 0.7033198623450125,
+      "notation": "2^-0",
+      "rule": "measured envelope rounded up to the next power of two"
+    },
+    "per_layer_state_rel_l2": {
+      "candidate_bound": 1.0,
+      "exponent": 0,
+      "measured_at": {
+        "layer": 26,
+        "prompt": "P0",
+        "state": "ssm_rel_l2",
+        "variant": "router_logits_ulp_up_s2"
+      },
+      "measured_envelope": 0.7033198623450125,
+      "notation": "2^-0",
+      "rule": "deepest per-layer state relative L2 across all prompts and variants, rounded up to the next power of two"
+    },
+    "routing_layer_disagreement": {
+      "candidate_bound": 1.0,
+      "exponent": 0,
+      "measured_at": {
+        "prompt": "P0",
+        "variant": "layer0_input_ulp_down_s1"
+      },
+      "measured_envelope": 0.6954822954822955,
+      "notation": "2^-0",
+      "rule": "one minus the minimum per-layer expert-set Jaccard, rounded up to the next power of two",
+      "worst_layer_jaccard": 0.3045177045177045
+    },
+    "terminal_top10_disagreement": {
+      "candidate_bound": 1.0,
+      "exponent": 0,
+      "measured_envelope": 0.65,
+      "notation": "2^-0",
+      "rule": "measured envelope rounded up to the next power of two"
+    },
+    "terminal_top1_disagreement": {
+      "candidate_bound": 1.0,
+      "exponent": 0,
+      "measured_envelope": 0.75,
+      "notation": "2^-0",
+      "rule": "measured envelope rounded up to the next power of two"
+    }
+  },
+  "requires": "written architect approval on issue #57 (gate G6) before any test consumes these values; the audit and the CI gate keep pointing at this file only after that approval",
+  "schema_version": 1,
+  "source_report": {
+    "config_sha256": "e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5",
+    "index_sha256": "6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063",
+    "path": "docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json",
+    "prompt_fixture": "/home/sjteb/projets/claymore-wt-57/crates/claymore-model-clover/../../docs/audits/fixtures/issue57-g3-prompts.json",
+    "prompt_fixture_sha256": "12f2865c4def8920d048bc58897ca200dca1e8066a2bfb8c2ae6b506012accd8",
+    "sha256": "998fb468712aaa172de21b3342088365959cc3cba3c5c33257e7b332bc38d7b0"
+  },
+  "status": "proposed_unapproved"
+}
