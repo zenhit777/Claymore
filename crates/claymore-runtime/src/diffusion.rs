@@ -22,8 +22,10 @@
 //! [`DiffusionExecutor::accepts_new_session`] and is refused re-registration:
 //! a new generation requires a new instance (P1 c).
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     panic::{catch_unwind, AssertUnwindSafe},
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
     time::Instant,
 };
@@ -49,15 +51,31 @@ impl DiffusionSessionId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockId(pub u32);
 
-/// Typed scheduler identity for one diffusion step task (M11.4 review P7).
+/// Typed scheduler identity for one diffusion step task (M11.4 review P7,
+/// extended by issue #37).
 ///
-/// `ScheduledRuntime` owns two schedulers (requests/transfer and diffusion)
-/// whose opaque `claymore_scheduler::TaskId` counters collide by construction.
-/// The diffusion side never hands its raw ids out: passing a diffusion task
-/// identifier to a request-side API (`cancel_queued`) is a type error, and the
-/// reverse is impossible because the diffusion API accepts no raw `TaskId`.
+/// Since the unified graph (issue #37), `ScheduledRuntime` drives diffusion
+/// steps, opaque requests and transfer/prefetch work through **one** shared
+/// task graph with one identity space, so cross-domain dependencies
+/// (`diffusion → transfer → prefetch → compute`) are expressible. Typed
+/// separation survives: the diffusion API accepts and returns only
+/// `DiffusionTaskId`, and routing the raw id from [`Self::as_raw`] into the
+/// request-side cancellation API (`cancel_queued`) is rejected at run time
+/// with `ScheduledRuntimeError::DiffusionStepOnRequestApi` — cancelling
+/// diffusion work always goes through its session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiffusionTaskId(TaskId);
+
+impl DiffusionTaskId {
+    /// The identity of this step in the shared task graph (issue #37). Use it
+    /// to express cross-domain dependencies from other queues onto this step
+    /// (`TaskSpec::depends_on`). It is not a licence to drive or cancel the
+    /// step through request-side APIs: `ScheduledRuntime::cancel_queued`
+    /// refuses ids owned by a live diffusion session.
+    pub const fn as_raw(self) -> TaskId {
+        self.0
+    }
+}
 
 /// Handle for one adapter instance paired with one orchestrator
 /// (M11.4 review P1/P2/P1 c).
@@ -470,13 +488,20 @@ struct SessionRecord {
     executor: DiffusionExecutorKey,
 }
 
-/// Deterministic block/step orchestrator backed by Claymore's shared scheduler.
+/// Deterministic block/step orchestrator backed by Claymore's shared task
+/// graph (issue #37).
 ///
 /// All methods are synchronous and owner-thread confined by the scheduler.
-/// The scheduler stores task IDs and dependency edges; model data remains with
-/// the executor and memory manager.
+/// The scheduler stores task IDs and dependency edges only; model data remains
+/// with the executor and memory manager.
+///
+/// The scheduler handle is shareable: `ScheduledRuntime` constructs one graph
+/// and drives it with the request/transfer/prefetch queues **and** with the
+/// diffusion steps — a single identity space and a single dependency graph
+/// ([`Self::from_shared_scheduler`]). An orchestrator built with
+/// [`Self::new`] owns a private graph (single-tenant adapters, tests).
 pub struct DiffusionOrchestrator {
-    scheduler: Scheduler,
+    scheduler: Rc<RefCell<Scheduler>>,
     sessions: BTreeMap<DiffusionSessionId, SessionRecord>,
     plans: BTreeMap<DiffusionSessionId, DiffusionPlan>,
     task_index: BTreeMap<TaskId, (DiffusionSessionId, usize)>,
@@ -492,8 +517,17 @@ pub struct DiffusionOrchestrator {
 
 impl DiffusionOrchestrator {
     pub fn new(config: SchedulerConfig) -> Result<Self, DiffusionError> {
-        Ok(Self {
-            scheduler: Scheduler::new(config)?,
+        let scheduler = Rc::new(RefCell::new(Scheduler::new(config)?));
+        Ok(Self::from_shared_scheduler(scheduler))
+    }
+
+    /// Build an orchestrator over an existing shared task graph (issue #37):
+    /// the scheduler instance is the one the host also drives for opaque
+    /// requests and transfer/prefetch queues. There is then exactly one
+    /// dependency graph and one identity space across all domains.
+    pub(crate) fn from_shared_scheduler(scheduler: Rc<RefCell<Scheduler>>) -> Self {
+        Self {
+            scheduler,
             sessions: BTreeMap::new(),
             plans: BTreeMap::new(),
             task_index: BTreeMap::new(),
@@ -502,7 +536,30 @@ impl DiffusionOrchestrator {
             next_session_id: 1,
             next_executor_key: 1,
             metrics: DiffusionMetrics::default(),
-        })
+        }
+    }
+
+    /// The scheduler instance this orchestrator drives (#37 identity
+    /// contract). **Crate-private**: a public `&Rc<RefCell<Scheduler>>` would
+    /// hand any consumer indirect mutable access to the shared graph — direct
+    /// borrows that bypass the typed façades and their ordering/FIFO
+    /// invariants, and a `RefCell` `BorrowMutError` triggerable from outside
+    /// while the runtime holds its own borrow. Inside the crate
+    /// [`crate::ScheduledRuntime::diffusion_shares_graph`] still performs the
+    /// `Rc::ptr_eq` identity check. Hosts compare identity through
+    /// [`Self::graph_identity`] / [`crate::SharedGraphId`], which carries no
+    /// access at all.
+    ///
+    /// A standalone `DiffusionOrchestrator::new` owns a private graph instead.
+    pub(crate) fn shared_scheduler(&self) -> &Rc<RefCell<Scheduler>> {
+        &self.scheduler
+    }
+
+    /// Opaque identity of the task graph this orchestrator drives (#37).
+    /// Equal tokens mean the very same `Scheduler` instance; the token grants
+    /// no borrow, so identity can be asserted without reopening the graph.
+    pub fn graph_identity(&self) -> crate::SharedGraphId {
+        crate::SharedGraphId::of(&self.scheduler)
     }
 
     /// Issue the key bound to this adapter *instance*. The key admits exactly
@@ -642,7 +699,7 @@ impl DiffusionOrchestrator {
             if let Some(dependency) = previous {
                 spec = spec.depends_on(dependency);
             }
-            match self.scheduler.submit(spec) {
+            match self.scheduler.borrow_mut().submit(spec) {
                 Ok(task_id) => {
                     tasks.push(task_id);
                     previous = Some(task_id);
@@ -650,7 +707,7 @@ impl DiffusionOrchestrator {
                 Err(error) => {
                     // Roll back all tasks admitted for this not-yet-visible session.
                     for task_id in tasks.iter().copied() {
-                        let _ = self.scheduler.cancel(task_id);
+                        let _ = self.scheduler.borrow_mut().cancel(task_id);
                     }
                     return Err(error.into());
                 }
@@ -716,18 +773,22 @@ impl DiffusionOrchestrator {
         self.validate_binding(executor, adapter)?;
         self.flush_terminal_notifications(executor, adapter);
         let started = {
-            let Self {
-                scheduler,
-                task_index,
-                sessions,
-                ..
-            } = self;
+            // The shared graph is driven here with the owning session's
+            // filter; the borrow never spans `execute_step`, so adapters can
+            // never re-enter the graph while it is borrowed (issue #37).
+            // Pinned by `shared_graph_borrow_is_released_before_execute_step`,
+            // which takes `try_borrow_mut` from inside every step.
+            let mut scheduler = self.scheduler.borrow_mut();
             scheduler.start_next_where(TaskKind::Compute, |task_id| {
-                match task_index.get(&task_id) {
-                    // An unowned task must stay consumable so an invariant
-                    // violation fails loudly through the normal error path.
-                    None => true,
-                    Some((session_id, _)) => sessions
+                // On the shared graph (issue #37) the Compute queue also
+                // carries opaque request tasks: foreign tasks are rejected by
+                // the filter and keep their FIFO position, so driving one
+                // session never consumes another domain's ready work. Only
+                // the tasks of a live session bound to `executor` are started.
+                match self.task_index.get(&task_id) {
+                    None => false,
+                    Some((session_id, _)) => self
+                        .sessions
                         .get(session_id)
                         .is_some_and(|session| session.executor == executor),
                 }
@@ -738,7 +799,7 @@ impl DiffusionOrchestrator {
         };
         let task_id = DiffusionTaskId(raw_task_id);
         let Some((session_id, index)) = self.task_index.get(&raw_task_id).copied() else {
-            self.scheduler.fail(raw_task_id)?;
+            self.scheduler.borrow_mut().fail(raw_task_id)?;
             return Err(DiffusionError::UnknownTask(task_id));
         };
         let Some(step) = self
@@ -747,11 +808,11 @@ impl DiffusionOrchestrator {
             .and_then(|p| p.steps.get(index))
             .copied()
         else {
-            self.scheduler.fail(raw_task_id)?;
+            self.scheduler.borrow_mut().fail(raw_task_id)?;
             return Err(DiffusionError::MissingPlan(session_id));
         };
         let Some(session) = self.sessions.get(&session_id) else {
-            self.scheduler.fail(raw_task_id)?;
+            self.scheduler.borrow_mut().fail(raw_task_id)?;
             return Err(DiffusionError::UnknownSession(session_id));
         };
         let cancelled_before_step = session.cancellation.is_cancelled();
@@ -767,7 +828,7 @@ impl DiffusionOrchestrator {
             // cancelled. Count with a before/after delta around the scheduler
             // transitions so no task is counted twice and none is missed (P5).
             let cancelled_before = self.cancelled_task_count(session_id);
-            self.scheduler.cancel_running(raw_task_id)?;
+            self.scheduler.borrow_mut().cancel_running(raw_task_id)?;
             self.cancel_session_tasks(session_id)?;
             let cancelled_after = self.cancelled_task_count(session_id);
             self.metrics.steps_cancelled = self
@@ -826,7 +887,7 @@ impl DiffusionOrchestrator {
                 // A successful bounded operation has taken effect: the scheduler
                 // task completes whatever the adapter reported, and the plan
                 // advances so a stopped adapter still closes its session.
-                self.scheduler.complete(raw_task_id)?;
+                self.scheduler.borrow_mut().complete(raw_task_id)?;
                 // Account for effective work only (P10): a short-circuited step
                 // never counts as a completed step nor commits its block.
                 match outcome {
@@ -883,7 +944,7 @@ impl DiffusionOrchestrator {
                 // delta around `fail` counts exactly the tasks this failure
                 // cancelled (P5).
                 let cancelled_before = self.cancelled_task_count(session_id);
-                self.scheduler.fail(raw_task_id)?;
+                self.scheduler.borrow_mut().fail(raw_task_id)?;
                 let cancelled_after = self.cancelled_task_count(session_id);
                 self.metrics.steps_failed = self.metrics.steps_failed.saturating_add(1);
                 self.metrics.steps_cancelled = self
@@ -936,7 +997,7 @@ impl DiffusionOrchestrator {
         };
         let mut count = 0_u64;
         for task_id in &session.tasks {
-            if let Ok(snapshot) = self.scheduler.task(*task_id) {
+            if let Ok(snapshot) = self.scheduler.borrow().task(*task_id) {
                 if snapshot.state == TaskState::Cancelled {
                     count = count.saturating_add(1);
                 }
@@ -966,11 +1027,9 @@ impl DiffusionOrchestrator {
             .tasks
             .clone();
         for task_id in &tasks {
-            if matches!(
-                self.scheduler.task(*task_id)?.state,
-                TaskState::Ready | TaskState::Blocked
-            ) {
-                self.scheduler.cancel(*task_id)?;
+            let state = self.scheduler.borrow().task(*task_id)?.state;
+            if matches!(state, TaskState::Ready | TaskState::Blocked) {
+                self.scheduler.borrow_mut().cancel(*task_id)?;
             }
         }
         Ok(())
@@ -1188,7 +1247,7 @@ impl DiffusionOrchestrator {
         executor: DiffusionExecutorKey,
         tasks: &[TaskId],
     ) {
-        self.scheduler.forget_terminal_tasks(tasks);
+        self.scheduler.borrow_mut().forget_terminal_tasks(tasks);
         for task_id in tasks {
             self.task_index.remove(task_id);
         }
@@ -1239,15 +1298,40 @@ impl DiffusionOrchestrator {
         metrics
     }
 
-    /// Borrow the dedicated diffusion scheduler. Test-only and crate-private on
-    /// purpose (M11.4 review P7): `Scheduler` hands out raw `TaskId`s of the
-    /// diffusion space, and those identifiers must never leave the runtime,
-    /// because the request-side API of `ScheduledRuntime` (`cancel_queued`,
-    /// `task`) accepts a raw `TaskId`. Public diffusion callers only ever see
-    /// `DiffusionTaskId`.
+    /// Whether `task_id` is currently owned by a live diffusion session's
+    /// step chain (issue #37). `ScheduledRuntime::cancel_queued` uses this to
+    /// refuse request-side cancellation of diffusion work: cancelling a step
+    /// through the request API would strand its session in a non-terminal
+    /// state with an unrunnable plan.
+    pub(crate) fn owns_task(&self, task_id: TaskId) -> bool {
+        self.task_index.contains_key(&task_id)
+    }
+
+    /// The ordered scheduler identities of one session's plan steps. Ids are
+    /// known at admission (the whole chain is submitted up-front), so a host
+    /// can wire cross-domain dependencies — e.g. make a device transfer
+    /// depend on the session's `CommitBlock` step — before any step has run
+    /// (issue #37).
+    pub fn session_tasks(
+        &self,
+        id: DiffusionSessionId,
+    ) -> Result<Vec<DiffusionTaskId>, DiffusionError> {
+        let session = self
+            .sessions
+            .get(&id)
+            .ok_or(DiffusionError::UnknownSession(id))?;
+        Ok(session.tasks.iter().copied().map(DiffusionTaskId).collect())
+    }
+
+    /// Borrow the shared task graph. Test-only and crate-private on purpose:
+    /// the graph now also carries request/transfer/prefetch records
+    /// (issue #37), so raw scheduler access must not escape the runtime.
+    /// Public diffusion callers only ever see `DiffusionTaskId` (or, from
+    /// issue #37, the explicitly-exposed `as_raw` id, which the request-side
+    /// cancellation API still refuses).
     #[cfg(test)]
-    pub(crate) fn scheduler(&self) -> &Scheduler {
-        &self.scheduler
+    pub(crate) fn scheduler(&self) -> std::cell::Ref<'_, Scheduler> {
+        self.scheduler.borrow()
     }
 }
 
@@ -1313,6 +1397,99 @@ mod tests {
             },
         ])
         .is_err());
+    }
+
+    /// #37 borrow discipline, pinned from inside the adapter step: the
+    /// mutable borrow of the shared graph taken to *select* the next step must
+    /// be released **before** `execute_step` runs. The probe holds a clone of
+    /// the graph handle (a crate-internal clone — no host can obtain one) and
+    /// takes `try_borrow_mut` during every step: a surviving selection borrow
+    /// would surface as a rejected step, not a `BorrowMutError` panic.
+    #[test]
+    fn shared_graph_borrow_is_released_before_execute_step() {
+        struct Probe {
+            graph: Rc<RefCell<Scheduler>>,
+            id: AdapterInstanceId,
+            steps: std::cell::Cell<usize>,
+        }
+        impl DiffusionExecutor for Probe {
+            fn execute_step(
+                &mut self,
+                _step: DiffusionStep,
+            ) -> Result<DiffusionStepOutcome, String> {
+                self.steps.set(self.steps.get() + 1);
+                let Ok(guard) = self.graph.try_borrow_mut() else {
+                    return Err(
+                        "shared graph is still borrowed while the step executes".to_string()
+                    );
+                };
+                // Foreign work is still selectable while the graph is free,
+                // which is the property the request plane relies on.
+                assert_eq!(guard.ready_count(TaskKind::Transfer), 0);
+                drop(guard);
+                Ok(DiffusionStepOutcome::Executed)
+            }
+            fn adapter_instance_id(&self) -> AdapterInstanceId {
+                self.id
+            }
+        }
+
+        let graph = Rc::new(RefCell::new(
+            Scheduler::new(SchedulerConfig::default()).expect("scheduler"),
+        ));
+        let mut orchestrator = DiffusionOrchestrator::from_shared_scheduler(Rc::clone(&graph));
+        let mut probe = Probe {
+            graph: Rc::clone(&graph),
+            id: AdapterInstanceId::new(),
+            steps: std::cell::Cell::new(0),
+        };
+        let key = orchestrator.register_executor(&probe).unwrap();
+        let session = orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap();
+        loop {
+            match orchestrator.run_one(key, &mut probe).unwrap() {
+                DiffusionRunOutcome::SessionCompleted { .. } => break,
+                DiffusionRunOutcome::StepCompleted { .. } => {}
+                other => panic!("unexpected outcome: {other:?}"),
+            }
+        }
+        assert_eq!(probe.steps.get(), plan().steps().len());
+        assert_eq!(
+            orchestrator.session(session).unwrap().state,
+            DiffusionSessionState::Completed
+        );
+        // The graph itself is free once the session is terminal: no borrow is
+        // leaked across a step boundary.
+        assert!(Rc::clone(&graph).try_borrow_mut().is_ok());
+    }
+
+    /// #37 identity contract, checked where the handle is still reachable:
+    /// the host-visible opaque token and the crate-internal `Rc::ptr_eq`
+    /// agree, two graphs get two tokens, and the token stays valid as long as
+    /// the graph lives without ever granting access to it.
+    #[test]
+    fn graph_identity_token_matches_the_pointer_identity() {
+        let first = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        let second = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        assert_eq!(first.graph_identity(), first.graph_identity());
+        assert_ne!(
+            first.graph_identity(),
+            second.graph_identity(),
+            "private graphs must not share an identity"
+        );
+
+        let graph = Rc::new(RefCell::new(
+            Scheduler::new(SchedulerConfig::default()).expect("scheduler"),
+        ));
+        let token = crate::SharedGraphId::of(&graph);
+        let orchestrator = DiffusionOrchestrator::from_shared_scheduler(Rc::clone(&graph));
+        assert!(Rc::ptr_eq(&graph, orchestrator.shared_scheduler()));
+        assert_eq!(token, orchestrator.graph_identity());
+        drop(orchestrator);
+        // The graph outlives the orchestrator: the identity is the graph's,
+        // not the orchestrator's.
+        assert_eq!(token, crate::SharedGraphId::of(&graph));
     }
 
     #[test]
@@ -2378,11 +2555,17 @@ mod tests {
         assert_ne!(first, second);
     }
 
-    /// P7: the orchestrator's scheduler task identities are typed
-    /// `DiffusionTaskId`; nothing in the public API yields a raw scheduler
-    /// `TaskId` that could be routed into another scheduler.
+    /// P7 (as updated by issue #37): the orchestrator's scheduler task
+    /// identities are typed `DiffusionTaskId`, and successive steps carry
+    /// distinct ids. Since the unified graph, the raw id of a step can be
+    /// revealed deliberately (`DiffusionTaskId::as_raw`) to declare
+    /// cross-domain dependencies in the shared graph — but driving or
+    /// cancelling that step through the request-side API stays refused
+    /// (`ScheduledRuntime::cancel_queued` →
+    /// `ScheduledRuntimeError::DiffusionStepOnRequestApi`, proven in
+    /// `crates/claymore-runtime/tests/issue_37_unified_graph.rs`).
     #[test]
-    fn diffusion_task_ids_are_typed_and_never_leak_raw_scheduler_ids() {
+    fn diffusion_task_ids_are_typed_and_distinct_per_step() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
