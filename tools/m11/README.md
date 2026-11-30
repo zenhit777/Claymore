@@ -301,3 +301,54 @@ python3 tools/m11/g7_union_envelope.py \
   --out docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json
 python3 tools/m11/test_g7_union_envelope.py   # 15 cases
 ```
+
+
+### `g7_state_compare.py` — G7.5, natural-state comparison after written approval
+
+The G7.2/G7.4 union is a measurement artifact, **not an approved tolerance**.
+Do not re-run the natural comparison against candidate bounds. G7.5 requires a
+separate architect decision tied to the exact SHA-256 of the committed union.
+Every state metric must be explicitly classified as either `approved_bound`
+or `diagnostic_only`; missing decisions, stale union digests, missing layers,
+and incomplete prefill/continuation passes fail closed.
+
+The decision file is separate from the generated union. Its schema is:
+
+```json
+{
+  "issue": 57,
+  "gate": "G7.5",
+  "decision_date": "YYYY-MM-DD",
+  "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-...",
+  "source_union_sha256": "<sha256 of the exact G7.2/G7.4 union file>",
+  "decisions": {
+    "gdn_conv_state": {"disposition": "approved_bound", "approved_bound": 0.0},
+    "gdn_ssm_state": {"disposition": "diagnostic_only", "reason": "<architect decision>"},
+    "kv_key": {"disposition": "approved_bound", "approved_bound": 0.0},
+    "kv_value": {"disposition": "diagnostic_only", "reason": "<architect decision>"}
+  }
+}
+```
+
+The numbers above are schema placeholders, **not approvals or proposed values**.
+The file must reproduce the architect's actual written decision. An approved
+bound must be greater than or equal to the maximum union envelope for that
+metric; an escalated metric can only be bounded if the architect explicitly
+approves that bound. Diagnostic-only metrics are reported but never gate
+acceptance.
+
+After the architect has decided all four metrics, run:
+
+```console
+python3 tools/m11/g7_state_compare.py \\
+  --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \\
+  --approval /path/to/architect-g7.5-decision.json \\
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \\
+  --out /tmp/issue57-g7-natural-comparison.json
+```
+
+Use `--check` to re-derive the output. Exit 1 means at least one natural
+measurement exceeds an architect-approved bound. A successful comparison is
+still `measured_pending_architect_review`: the tool never auto-approves a
+contract, closes #57, or lifts gate #52. It performs no checkpoint loading,
+CUDA initialization, VRAM allocation, or tolerance change.
