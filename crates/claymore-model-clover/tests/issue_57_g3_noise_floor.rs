@@ -109,6 +109,7 @@ impl Order {
 enum Variant {
     Baseline,
     RouterLogitsUlp { seed: u64, up: bool },
+    LayerZeroInputUlp { seed: u64, up: bool },
     RouterOrder(Order),
 }
 
@@ -118,6 +119,11 @@ impl Variant {
             Variant::Baseline => "baseline".to_string(),
             Variant::RouterLogitsUlp { seed, up } => format!(
                 "router_logits_ulp_{}_s{}",
+                if up { "up" } else { "down" },
+                seed
+            ),
+            Variant::LayerZeroInputUlp { seed, up } => format!(
+                "layer0_input_ulp_{}_s{}",
                 if up { "up" } else { "down" },
                 seed
             ),
@@ -135,6 +141,21 @@ impl Variant {
             }
         }
         variants.extend(Order::all().map(Variant::RouterOrder));
+        variants
+    }
+
+    /// The architect's G3 contract admits "±1 ULP BF16 sur les logits du
+    /// routeur L00 / l'entrée de L00" — the layer-0 *input* is the second
+    /// admissible injection point. It is measured separately from the router
+    /// family: it perturbs the operand of the very first attention/GDN block,
+    /// which is where the natural divergence starts.
+    fn layer_zero_input_variants() -> Vec<Variant> {
+        let mut variants = Vec::new();
+        for seed in [1u64, 2] {
+            for up in [true, false] {
+                variants.push(Variant::LayerZeroInputUlp { seed, up });
+            }
+        }
         variants
     }
 }
@@ -172,6 +193,37 @@ fn bf16_ulp(value: f32, up: bool) -> f32 {
 
 fn bits(value: f32) -> u16 {
     Bf16::from_f32(value).to_bits()
+}
+
+/// Apply the deterministic BF16 perturbation to the layer-0 block input.
+///
+/// The architect's G3 contract admits "±1 ULP BF16 sur les logits du routeur
+/// L00 / l'entrée de L00". This is the second injection point: it perturbs the
+/// operand of the first attention/GDN block itself, before the residual enters
+/// the block. The perturbation is applied to the *widened* activation value and
+/// rounded back to BF16, so the perturbed activation stays on the BF16 grid —
+/// exactly like the router-logit family.
+fn apply_layer_zero_input_perturbation(
+    input: &CloverActivation,
+    seed: u64,
+    up: bool,
+) -> Option<CloverActivation> {
+    let mut values: Vec<Bf16> = input.values().to_vec();
+    let mut changed = false;
+    for (index, value) in values.iter_mut().enumerate() {
+        if mix(index, seed) % PERTURB_EVERY == 0 {
+            let widened = value.to_f32();
+            let perturbed = bf16_ulp(widened, up);
+            if perturbed != widened {
+                changed = true;
+            }
+            *value = Bf16::from_f32(perturbed);
+        }
+    }
+    if !changed {
+        return None;
+    }
+    CloverActivation::new(input.tokens(), input.hidden_size(), values).ok()
 }
 
 /// Apply the deterministic BF16 perturbation to one router-logit row.
@@ -396,6 +448,14 @@ impl<B: CloverGraphBackend> CloverGraphBackend for Probe<'_, '_, B> {
         valid: &[bool],
         preview: bool,
     ) -> Result<CloverActivation, String> {
+        let perturbed;
+        let input = match self.variant {
+            Variant::LayerZeroInputUlp { seed, up } if layer == 0 => {
+                perturbed = apply_layer_zero_input_perturbation(input, seed, up);
+                perturbed.as_ref().unwrap_or(input)
+            }
+            _ => input,
+        };
         self.inner.forward_gdn(layer, input, valid, preview)
     }
 
@@ -408,6 +468,14 @@ impl<B: CloverGraphBackend> CloverGraphBackend for Probe<'_, '_, B> {
         positions: &[usize],
         preview: bool,
     ) -> Result<CloverActivation, String> {
+        let perturbed;
+        let input = match self.variant {
+            Variant::LayerZeroInputUlp { seed, up } if layer == 0 => {
+                perturbed = apply_layer_zero_input_perturbation(input, seed, up);
+                perturbed.as_ref().unwrap_or(input)
+            }
+            _ => input,
+        };
         self.inner
             .forward_full_attention(layer, input, valid, prefix_valid, positions, preview)
     }
@@ -435,6 +503,10 @@ impl<B: CloverGraphBackend> CloverGraphBackend for Probe<'_, '_, B> {
                     Some(order),
                 )
             }
+            // The layer-0 input family perturbs the block operand, not the
+            // router: the router keeps the production projection so the
+            // measured divergence comes from the perturbed block entry only.
+            Variant::LayerZeroInputUlp { .. } => self.inner.router_logits(layer, input)?,
         };
         assert_eq!(
             produced.len(),
@@ -1006,7 +1078,9 @@ fn g3_noise_floor_campaign() {
     .expect("Clover CPU backend creation failed");
     let graph = CloverGraph::new_pinned(config.clone()).expect("pinned graph");
 
-    let variants: Vec<Variant> = Variant::all()
+    let mut all_variants = Variant::all();
+    all_variants.extend(Variant::layer_zero_input_variants());
+    let variants: Vec<Variant> = all_variants
         .into_iter()
         .filter(|variant| selected.is_empty() || selected.contains(&variant.label()))
         .collect();
