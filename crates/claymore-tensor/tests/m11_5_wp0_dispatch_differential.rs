@@ -445,10 +445,11 @@ fn gdn_stage_ladder_and_activations_run_through_the_dispatcher_within_pinned_bou
     // a row whose winner is masked out by the block coreset, and an invalid
     // token (never masked). The expectation transcribes the pinned upstream
     // rule: softmax mass feeds the coreset; selection is canonical stable
-    // descending order over the masked score row; weights are a single
-    // division of the shifted exponentials by the selected sum, with masked
-    // experts exactly 0.0. Bit-identity against `route_batched` is proven in
-    // the model crate.
+    // descending order over the masked score row; weights gather the
+    // full-row softmax probabilities of the selected experts (masked experts
+    // exactly 0.0) and renormalize once by the selected sum clamped at
+    // 1e-12. Bit-identity against `route_batched` is proven in the model
+    // crate.
     {
         let logits = vec![
             0.5, 1.5, -0.25, 2.0, // normal row
@@ -538,23 +539,20 @@ fn gdn_stage_ladder_and_activations_run_through_the_dispatcher_within_pinned_bou
                 let mut ids: Vec<usize> = (0..4).collect();
                 ids.sort_by(|a, b| scores[*b].total_cmp(&scores[*a]).then(a.cmp(b)));
                 ids.truncate(top_k);
-                let maximum = ids
-                    .iter()
-                    .map(|&expert| scores[expert])
-                    .fold(f32::NEG_INFINITY, f32::max);
-                let mut numerators = Vec::with_capacity(top_k);
+                let mut selected = Vec::with_capacity(top_k);
                 let mut denominator = 0.0f32;
                 for &expert in &ids {
-                    let value = if scores[expert] == f32::NEG_INFINITY {
+                    let probability = if scores[expert] == f32::NEG_INFINITY {
                         0.0
                     } else {
-                        (scores[expert] - maximum).exp()
+                        probabilities[token][expert]
                     };
-                    numerators.push(value);
-                    denominator += value;
+                    selected.push(probability);
+                    denominator += probability;
                 }
+                let denominator = denominator.max(1e-12);
                 for slot in 0..top_k {
-                    expected[token * 2 * top_k + slot] = numerators[slot] / denominator;
+                    expected[token * 2 * top_k + slot] = selected[slot] / denominator;
                     expected[token * 2 * top_k + top_k + slot] = ids[slot] as f32;
                 }
             }

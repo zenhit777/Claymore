@@ -288,6 +288,89 @@ fn dispatched_clover_router_is_bit_identical_to_route_batched() {
     }
 }
 
+/// Independent pin of the upstream routing rule itself (architect decision on
+/// #52): the route weights gather the **full-row** softmax probabilities of
+/// the selected experts and renormalize once by the selected sum clamped at
+/// `1e-12`.
+///
+/// The row below is discriminating: re-deriving a shifted-exponential
+/// softmax over the selected scores only is algebraically identical but
+/// rounds one ULP differently on this row (measured 1 ULP on the pinned
+/// fixture), so the test fails against the pre-#60 formula and passes only
+/// with the upstream gather/clamp sequence.
+#[test]
+fn dispatched_clover_router_follows_the_upstream_gather_and_clamp_rule() {
+    let fixture = fixture();
+    let device = &fixture.device;
+    let logits = [
+        -3.1579296588897705f32,
+        -5.388779640197754,
+        0.19672425091266632,
+        -1.7591171264648438,
+        -0.6984243392944336,
+        0.13672584295272827,
+        2.021754264831543,
+        -1.7505733966827393,
+        1.5926135778427124,
+    ];
+    let experts = logits.len();
+    let top_k = 5;
+
+    // Full-row softmax, transcribed independently of the implementation.
+    let maximum = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let mut probabilities: Vec<f32> = logits
+        .iter()
+        .map(|value| (*value - maximum).exp())
+        .collect();
+    let sum: f32 = probabilities.iter().sum();
+    for value in &mut probabilities {
+        *value /= sum;
+    }
+
+    // Canonical order: descending score, ties by ascending expert id.
+    let mut ids: Vec<usize> = (0..experts).collect();
+    ids.sort_by(|a, b| logits[*b].total_cmp(&logits[*a]).then(a.cmp(b)));
+    ids.truncate(top_k);
+
+    let mut selected = Vec::with_capacity(top_k);
+    let mut denominator = 0.0f32;
+    for &expert in &ids {
+        selected.push(probabilities[expert]);
+        denominator += probabilities[expert];
+    }
+    let denominator = denominator.max(1e-12);
+
+    let logits_tensor = f32(&device, vec![1, experts], &logits);
+    let valid_tensor = f32(&device, vec![1], &[1.0]);
+    let output = fixture
+        .dispatcher
+        .execute(&ExecutionRequest::new(TensorOp::RouterTopKClover {
+            logits: &logits_tensor,
+            valid: &valid_tensor,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        }))
+        .expect("dispatched routing");
+    let routed = read_f32(&device, &output);
+
+    for (slot, &expert) in ids.iter().enumerate() {
+        assert_eq!(
+            routed[top_k + slot],
+            expert as f32,
+            "slot {slot}: expert id"
+        );
+        assert_eq!(
+            routed[slot].to_bits(),
+            (selected[slot] / denominator).to_bits(),
+            "slot {slot}: route weight must follow the upstream gather/clamp rule"
+        );
+    }
+}
+
 #[test]
 fn dispatched_silu_mul_up_is_bit_identical_to_the_moe_intermediate_formula() {
     // `execute_moe_cpu` computes every SwiGLU intermediate element as

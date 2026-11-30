@@ -14,12 +14,14 @@
 //!   the coreset mask folded in as `f32::NEG_INFINITY`, truncated to `top_k`
 //!   (never `aten::topk`, which is unstable inside tie groups — that is the
 //!   M10 `RouterTopK` kind and stays separate);
-//! * renormalization: a single division of each selected shifted exponential
-//!   by the bounded selected sum (`exp(score - max)` numerators), with
-//!   coreset-masked experts contributing exactly 0.0;
-//! * bounds: a token whose best selected score is not finite, or whose
-//!   selected sum is not a positive finite value, is a typed
-//!   `EmptyRouterRoute`, mirroring `CloverMoeError::EmptyTokenRoute`;
+//! * renormalization (issue #57 / architect decision on #52): gather the
+//!   full-row softmax probabilities of the selected experts (a coreset-masked
+//!   expert contributes exactly 0.0) and renormalize once by the selected
+//!   sum clamped at `1e-12`; re-deriving a shifted-exponential softmax over
+//!   the selected scores only is algebraically identical but rounds
+//!   differently, which is the 1-ULP drift measured on the pinned fixture;
+//! * bounds: non-finite logits are rejected on entry, and the clamped
+//!   denominator makes an empty route unreachable;
 //! * tie-breaking: descending score, ties by ascending expert id, identical
 //!   to the pinned `torch.argsort(descending=True, stable=True)` rule;
 //! * coreset mask: per-batch mass from the top-k probabilities of *valid*
@@ -209,6 +211,7 @@ pub fn router_top_k_clover(
     let mut out = vec![0.0f32; token_count * 2 * top_k];
     for token in 0..token_count {
         let row = &logits[token * experts..(token + 1) * experts];
+        let probabilities = &probabilities[token];
         let batch_mask = allowed
             .as_ref()
             .map(|masks| &masks[token / tokens_per_batch]);
@@ -225,35 +228,26 @@ pub fn router_top_k_clover(
         let mut candidates = crate::ops::stable_descending_order(&scores);
         candidates.truncate(top_k);
 
-        let maximum = candidates
-            .iter()
-            .map(|&expert| scores[expert])
-            .fold(f32::NEG_INFINITY, f32::max);
-        if !maximum.is_finite() {
-            return Err(OpError::EmptyRouterRoute { token });
-        }
+        // Issue #57 fidelity: gather the full-row softmax probabilities of
+        // the selected experts (a coreset-masked expert has upstream
+        // probability exactly zero because upstream masks the logits before
+        // the softmax) and renormalize once by the selected sum clamped at
+        // 1e-12. A softmax re-derived only over the selected scores is
+        // algebraically identical but rounds differently.
+        let mut selected = Vec::with_capacity(candidates.len());
         let mut denominator = 0.0f32;
         for &expert in &candidates {
-            let score = if scores[expert] == f32::NEG_INFINITY {
+            let probability = if scores[expert] == f32::NEG_INFINITY {
                 0.0
             } else {
-                (scores[expert] - maximum).exp()
+                probabilities[expert]
             };
-            denominator += score;
+            selected.push(probability);
+            denominator += probability;
         }
-        if !denominator.is_finite() || denominator <= 0.0 {
-            return Err(OpError::EmptyRouterRoute { token });
-        }
+        let denominator = denominator.max(1e-12);
         for (slot, &expert) in candidates.iter().enumerate() {
-            // Recompute the numerator exactly as the model reference does
-            // while building the weight vector: the value order and the
-            // single division by the bounded selected sum are identical.
-            let value = if scores[expert] == f32::NEG_INFINITY {
-                0.0
-            } else {
-                (scores[expert] - maximum).exp()
-            };
-            out[token * 2 * top_k + slot] = value / denominator;
+            out[token * 2 * top_k + slot] = selected[slot] / denominator;
             out[token * 2 * top_k + top_k + slot] = expert as f32;
         }
     }

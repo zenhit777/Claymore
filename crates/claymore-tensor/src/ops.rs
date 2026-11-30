@@ -56,8 +56,6 @@ pub enum OpError {
     InvalidGdnScale,
     #[error("Clover router logits must be finite: token {token}, expert {expert}")]
     InvalidRouterLogit { token: usize, expert: usize },
-    #[error("Clover router token {token} has no finite route after selection")]
-    EmptyRouterRoute { token: usize },
     #[error("coreset top-p must be finite and in (0, 1]")]
     InvalidCoresetTopP,
     #[error("Clover block coreset mass is not finite")]
