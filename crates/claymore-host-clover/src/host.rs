@@ -349,13 +349,20 @@ impl<B: CloverGraphBackend> CloverGenerationHost<B> {
             self.advance_session(session)?;
             drives += 1;
         }
-        if drives > 0 {
-            self.metrics.notifications_delivered += 1;
-            self.metrics.notification_drives += drives;
-        }
-        Ok(!self
+        // Exhausted budget: the drives really performed are always accounted,
+        // but a delivery is credited **only** if the final check confirms the
+        // notification is no longer pending. Otherwise the counter would assert
+        // a contract-C2 delivery this very call reports as missing.
+        let delivered = !self
             .runtime
-            .diffusion_terminal_notification_pending(diffusion_session)?)
+            .diffusion_terminal_notification_pending(diffusion_session)?;
+        if drives > 0 {
+            self.metrics.notification_drives += drives;
+            if delivered {
+                self.metrics.notifications_delivered += 1;
+            }
+        }
+        Ok(delivered)
     }
 
     /// C2 step 3: consume the terminal result of one session (after
