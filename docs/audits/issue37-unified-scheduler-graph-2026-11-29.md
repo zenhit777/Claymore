@@ -231,3 +231,58 @@ opaque et le `Rc::ptr_eq` interne.
 | pas de régression mémoire ni de confusion d'identifiants | **couvert** — fenêtre prefetch bornée, payloads hors graphe, réclamation purge le graphe partagé (test G) ; typage P7 renforcé (test A + unitaires) |
 
 Issue #37 laissée ouverte, PR non mergée : acceptation par revue Tech-Lead/architecte.
+
+## Section H — rebase réel sur `main` (2026-11-30)
+
+La preview `scratch/m11-37-on-58-preview-v2` (`3ffc6e5`, base = head de #58 `11f790b`)
+n'était qu'une **référence de résolution**. #58 et #60 étant fusionnés, le rebase réel
+est effectué sur `main` `a4ab45e` :
+
+```
+pré-rebase   887ba55   (merge-base avec main = a8c8d82)
+commande     git rebase --onto origin/main a8c8d82 fix/issue-37-unified-scheduler-graph
+post-rebase  0f9e018   (7 commits rejoués)
+```
+
+Un seul commit conflit, `4b0fcba` (l'unification), sur deux fichiers, et la résolution
+est exactement celle pré-validée :
+
+| fichier | résolution |
+|---|---|
+| `crates/claymore-runtime/src/diffusion.rs` | la purge factorisée de #58 est **conservée** (`self.purge_session(id, executor, &tasks)`), et l'accès au scheduler partagé est adapté **dans `purge_session`** : `self.scheduler.borrow_mut().forget_terminal_tasks(tasks)` (ligne 1250) |
+| `crates/claymore-runtime/src/scheduled.rs` | imports en **union** : `DiffusionSessionReclaim`/`DiffusionSessionState` (apportés par #58) **et** `DiffusionTaskId` (apporté par #37) |
+
+Contrôle de conformité de la résolution : `diffusion.rs`, `scheduled.rs`, `lib.rs` et
+`tests/issue_37_unified_graph.rs` sont **identiques à l'arbre de la preview validée**,
+à l'exception du test `i_` ajouté ci-dessous. Aucun autre commit n'a conflité.
+
+Le commit méta qui documentait la preview a été **retiré** de la série (son contenu
+décrirait désormais une base obsolète) et remplacé par la présente section plus
+`docs/audits/logs/issue-37-rebase-main-2026-11-30.txt`.
+
+## Section I — test ajouté sur le chemin de retraite, à travers le graphe partagé
+
+Après unification, le chemin de retraite de #58 purge les tâches terminales d'une
+session dans un scheduler **partagé** avec les plans request/transfer/prefetch. Le
+périmètre de cette purge devient donc un concernement inter-plans : une retraite qui
+dépasserait les identifiants de la session retirée détruirait du travail en file d'un
+autre plan, et un hôte purement diffusion ne le verrait jamais.
+
+`i_retirement_purges_only_the_session_tasks_from_the_shared_graph`
+(`crates/claymore-runtime/tests/issue_37_unified_graph.rs`) met une tâche `Transfer`
+indépendante en file, mène une session diffusion à son terme puis la retire, et exige
+que : les identifiants d'étapes de la session soient `UnknownTask` dans le graphe,
+qu'aucun enregistrement ne traîne (`retained_diffusion_sessions() == 0`,
+`retained_diffusion_tasks() == 0`), que la tâche étrangère soit toujours `Ready` et
+toujours comptée, et que les deux plans continuent de partager une même instance.
+
+**Épreuve de discrimination** (la preuve que le test porte bien sur la résolution) : en
+retirant l'appel `forget_terminal_tasks` de `purge_session`, le test devient
+**rouge** (`panicked at issue_37_unified_graph.rs:818:9`, `1 failed`) ; la résolution
+rétablie, il est **vert**. Aucune ligne de production n'est modifiée par ce commit.
+
+Suite `issue_37_unified_graph` : **12 tests verts**. Les invariants de rétention de #58
+sont re-vérifiés sur le graphe unifié par la suite `issue_36_diffusion_retention`
+(**10 tests verts**, dont `e_retention_stays_bounded_across_many_host_sessions` et
+`h_prolonged_mixed_load_keeps_retention_bounded_and_metadata_drains_to_zero`, campagne
+de 512 sessions), **sans qu'aucun de ces tests ait été modifié**.
