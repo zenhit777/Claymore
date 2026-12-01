@@ -68,7 +68,7 @@ use claymore_model_clover::{
 };
 use claymore_runtime::CancellationToken;
 use claymore_tensor::Bf16;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 const PINNED_CONFIG_JSON: &str = include_str!("../../../docs/audits/fixtures/clover-config.json");
 
@@ -987,6 +987,36 @@ fn g8_forced_layer_differential() {
         ));
     }
 
+    // The exact gated matrix this journal promises. `tools/m11/g8_report.py`
+    // recomputes it and refuses any gated set that is not identical, so a
+    // missing pass, missing sub-pass, missing pair or duplicate can never be
+    // reported as "satisfied".
+    let matrix_dump = Dump::open(&dump_root, pass_ids.first().expect("non-empty pass list"));
+    let matrix_config =
+        CloverConfig::from_json(PINNED_CONFIG_JSON).expect("pinned config must parse");
+    matrix_config.validate_pinned().unwrap();
+    let mut subpass_names: Vec<String> = SUB_PASSES
+        .iter()
+        .map(|subpass| subpass.name.to_owned())
+        .collect();
+    subpass_names.extend(
+        discovered_g3_subpasses(&matrix_dump)
+            .iter()
+            .map(|subpass| subpass.name.to_owned()),
+    );
+    let gdn_layers: Vec<usize> = (0..matrix_config.layer_types.len())
+        .filter(|&layer| matrix_config.layer_types[layer] == LayerType::LinearAttention)
+        .collect();
+    let attention_layers: Vec<usize> = (0..matrix_config.layer_types.len())
+        .filter(|&layer| matrix_config.layer_types[layer] == LayerType::FullAttention)
+        .collect();
+    let all_layers: Vec<usize> = (0..matrix_config.layer_types.len()).collect();
+    let kv_preview_excluded: Vec<&str> = SUB_PASSES
+        .iter()
+        .filter(|subpass| subpass.preview)
+        .map(|subpass| subpass.name)
+        .collect();
+
     let gated: Vec<&Row> = rows.iter().filter(|record| record.gating).collect();
     assert!(!gated.is_empty(), "the gated G8.4 set must not be empty");
     let outside: Vec<&Row> = gated
@@ -1032,6 +1062,16 @@ fn g8_forced_layer_differential() {
     let mut document = Map::new();
     document.insert("issue".to_owned(), Value::from(57));
     document.insert("gate".to_owned(), Value::from("G8"));
+    document.insert(
+        "g8_4_matrix".to_owned(),
+        json!({
+            "subpasses": subpass_names,
+            "gdn_layers": gdn_layers,
+            "attention_layers": attention_layers,
+            "all_layers": all_layers,
+            "kv_preview_excluded": kv_preview_excluded,
+        }),
+    );
     document.insert("protocol_sha".to_owned(), Value::from(protocol_sha));
     document.insert("base_sha".to_owned(), Value::from(base_sha));
     document.insert("bound".to_owned(), Value::from(G8_4_BOUND));
@@ -1208,4 +1248,753 @@ fn kv_metric_operands_keep_claymore_values_as_actual_and_upstream_as_reference()
     assert_eq!(pairs[1].0, "kv_value");
     assert_eq!(key_metrics.norm_ratio, Some(3.0));
     assert_eq!(value_metrics.norm_ratio, Some(2.0));
+}
+
+// ---------------------------------------------------------------------------
+// G8.5 — full-graph natural vs upstream-injected routing (protocol §7, the
+// `full_graph_pinned` journal promised in the module docs). The forced-layer
+// arm measures per-layer exactness with upstream inputs and states; this arm
+// measures accumulation over the whole 40-layer causal graph, once under
+// Claymore's natural routing and once under upstream's routing injected at
+// every layer, on the architect-pinned prompt plus the three additional G3
+// prompts, with the same eligible attention arms as G8 (SdpaBf16 gating,
+// F32 informative). States advance by Claymore itself. Characterization
+// only: never part of G8.4, never averaged, never gated.
+// ---------------------------------------------------------------------------
+
+/// The dump sub-pass replaying the architect-pinned prompt causally.
+const G85_SUBPASS_PINNED: &str = "prefill";
+
+/// Upstream routing of one layer: per token, `(expert, weight)` pairs sorted
+/// by ascending expert id (upstream's accumulation order).
+type PinnedLayerRows = Vec<Vec<(usize, f32)>>;
+
+/// Group dumped ids/weights (flat `[tokens, top_k]`) per token and sort each
+/// row by ascending expert id. Same contract as `token_rows`.
+fn g85_pinned_rows(ids: &[usize], weights: &[f32], top_k: usize) -> PinnedLayerRows {
+    assert_eq!(ids.len(), weights.len(), "routing ids and weights length");
+    assert_eq!(
+        ids.len() % top_k,
+        0,
+        "routing payload must be rows of top-k"
+    );
+    ids.chunks(top_k)
+        .zip(weights.chunks(top_k))
+        .map(|(id_row, weight_row)| {
+            let mut row: Vec<(usize, f32)> = id_row
+                .iter()
+                .zip(weight_row)
+                .map(|(id, weight)| (*id, *weight))
+                .collect();
+            row.sort_by_key(|(expert, _)| *expert);
+            row
+        })
+        .collect()
+}
+
+/// The hidden state entering layer `i` is the previous layer's output; the
+/// last layer's output is the hidden state handed past `final_norm`. Maps a
+/// capture of the 40 layer-entry hidden states plus the final hidden state
+/// to the 40 per-layer outputs, aligned with the upstream `layer_output`
+/// dumps.
+fn g85_layer_outputs(hidden_before: &[Vec<Bf16>], final_hidden: &[Bf16]) -> Vec<Vec<Bf16>> {
+    let mut outputs: Vec<Vec<Bf16>> = hidden_before[1..].to_vec();
+    outputs.push(final_hidden.to_vec());
+    outputs
+}
+
+/// Prompt tokens and dump sub-pass names from the G8.1 manifest provenance:
+/// the architect-pinned prompt is the `prefill` sub-pass; each additional G3
+/// prompt carries the sub-pass name the dumper recorded.
+fn g85_subpass_prompts(provenance: &Value) -> Vec<(String, Vec<u32>)> {
+    let mut prompts = Vec::new();
+    let pinned = provenance
+        .get("prompt_token_ids")
+        .and_then(Value::as_array)
+        .expect("provenance.prompt_token_ids");
+    prompts.push((
+        G85_SUBPASS_PINNED.to_owned(),
+        pinned
+            .iter()
+            .map(|id| id.as_u64().expect("pinned prompt token id") as u32)
+            .collect(),
+    ));
+    let g3 = provenance
+        .get("g3_prompts")
+        .and_then(Value::as_array)
+        .expect("provenance.g3_prompts");
+    assert!(
+        g3.len() >= 3,
+        "G8.5 needs at least three additional G3 prompts"
+    );
+    for entry in g3 {
+        let subpass = entry
+            .get("subpass")
+            .and_then(Value::as_str)
+            .expect("g3 prompt subpass name")
+            .to_owned();
+        let tokens = entry
+            .get("token_ids")
+            .and_then(Value::as_array)
+            .expect("g3 prompt token_ids")
+            .iter()
+            .map(|id| id.as_u64().expect("g3 prompt token id") as u32)
+            .collect();
+        prompts.push((subpass, tokens));
+    }
+    let mut names: Vec<&str> = prompts.iter().map(|(name, _)| name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(
+        names.len(),
+        prompts.len(),
+        "sub-pass names must be distinct"
+    );
+    prompts
+}
+
+impl Dump {
+    /// Read one dumped tensor as f32 whatever its stored dtype (f32 or
+    /// bf16-u16), for tensors whose dtype follows the upstream model's own
+    /// choice (e.g. LM-head logits).
+    fn f32_any(&self, relative: &str) -> (Vec<f32>, Vec<usize>) {
+        let entry = self
+            .files
+            .get(&format!("{relative}.f32.bin"))
+            .or_else(|| self.files.get(&format!("{relative}.bf16-u16.bin")))
+            .unwrap_or_else(|| panic!("{}: no f32 or bf16 dump entry", relative));
+        if entry.dtype == "f32" {
+            self.f32s(relative)
+        } else {
+            let (values, shape) = self.bf16s(relative);
+            (widened(&values), shape)
+        }
+    }
+}
+
+/// Backend decorator that injects upstream's routing plan at every layer and
+/// captures the hidden state entering each layer (the previous layer's
+/// output) without perturbing any other stage.
+struct FullGraphRecorder<'a, B> {
+    inner: &'a mut B,
+    pinned: Option<Vec<PinnedLayerRows>>,
+    hidden_before: Vec<Vec<Bf16>>,
+    swapped: usize,
+}
+
+impl<'a, B> FullGraphRecorder<'a, B> {
+    fn new(inner: &'a mut B, pinned: Option<Vec<PinnedLayerRows>>) -> Self {
+        FullGraphRecorder {
+            inner,
+            pinned,
+            hidden_before: Vec::new(),
+            swapped: 0,
+        }
+    }
+
+    fn take(self) -> (Vec<Vec<Bf16>>, usize) {
+        (self.hidden_before, self.swapped)
+    }
+}
+
+impl<B: CloverGraphBackend> CloverGraphBackend for FullGraphRecorder<'_, B> {
+    fn embed_tokens(&mut self, token_ids: &[u32]) -> Result<CloverActivation, String> {
+        self.inner.embed_tokens(token_ids)
+    }
+
+    fn rms_norm(
+        &mut self,
+        layer: usize,
+        kind: CloverNormKind,
+        input: &CloverActivation,
+    ) -> Result<CloverActivation, String> {
+        if kind == CloverNormKind::Input {
+            self.hidden_before.push(input.values().to_vec());
+            let _ = layer;
+        }
+        self.inner.rms_norm(layer, kind, input)
+    }
+
+    fn forward_gdn(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+        valid: &[bool],
+        preview: bool,
+    ) -> Result<CloverActivation, String> {
+        self.inner.forward_gdn(layer, input, valid, preview)
+    }
+
+    fn forward_full_attention(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+        valid: &[bool],
+        prefix_valid: &[bool],
+        positions: &[usize],
+        preview: bool,
+    ) -> Result<CloverActivation, String> {
+        self.inner
+            .forward_full_attention(layer, input, valid, prefix_valid, positions, preview)
+    }
+
+    fn router_logits(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+    ) -> Result<Vec<f32>, String> {
+        self.inner.router_logits(layer, input)
+    }
+
+    fn forward_moe(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+        routing: &CloverRoutingPlan,
+        valid: &[bool],
+        preview: bool,
+    ) -> Result<CloverActivation, String> {
+        let injected = self
+            .pinned
+            .as_ref()
+            .and_then(|layers| layers.get(layer))
+            .map(|rows| pinned_plan(rows));
+        if injected.is_some() {
+            self.swapped += 1;
+        }
+        let effective = injected.as_ref().unwrap_or(routing);
+        self.inner
+            .forward_moe(layer, input, effective, valid, preview)
+    }
+
+    fn final_norm(&mut self, input: &CloverActivation) -> Result<CloverActivation, String> {
+        self.inner.final_norm(input)
+    }
+
+    fn lm_head(&mut self, input: &CloverActivation) -> Result<Vec<f32>, String> {
+        self.inner.lm_head(input)
+    }
+
+    fn reset_session(&mut self) -> Result<(), String> {
+        self.inner.reset_session()
+    }
+}
+
+/// Terminal top-k overlap between Claymore and upstream logits, last row.
+fn g85_top_overlap(actual: &[f32], reference: &[f32], vocabulary: usize, k: usize) -> usize {
+    let top = |values: &[f32]| -> Vec<usize> {
+        let row = &values[values.len() - vocabulary..];
+        let mut indices: Vec<usize> = (0..vocabulary).collect();
+        indices.sort_unstable_by(|a, b| row[*b].partial_cmp(&row[*a]).unwrap().reverse());
+        indices.truncate(k);
+        indices
+    };
+    let actual_top = top(actual);
+    let reference_top = top(reference);
+    actual_top
+        .iter()
+        .filter(|index| reference_top.contains(index))
+        .count()
+}
+
+#[test]
+#[ignore = "requires the authentic pinned checkpoint and the G8.1 dump"]
+fn g8_5_full_graph_natural_vs_injected() {
+    let dump_root = env_path("CLAYMORE_M11_G8_DIR");
+    let out_path = env_path("CLAYMORE_M11_G85_OUT");
+    let pass_id = env::var("CLAYMORE_M11_G8_PASS_IDS").unwrap_or_else(|_| "run-a".to_owned());
+    let dump = Dump::open(&dump_root, &pass_id);
+    let prompts = g85_subpass_prompts(&dump.provenance);
+    let root = checkpoint_root();
+    let config = CloverConfig::from_json(PINNED_CONFIG_JSON).expect("pinned config must parse");
+    config.validate_pinned().unwrap();
+    let layers = config.layer_types.len();
+    let role = |layer: usize| {
+        if config.layer_types[layer] == LayerType::LinearAttention {
+            "gdn"
+        } else {
+            "full_attention"
+        }
+    };
+    // G8.5 is characterization: the natural arm may legitimately diverge.
+    // The injected arm must show the graph can be driven by upstream plans.
+    let mut journal_rows: Vec<Value> = Vec::new();
+    let mut summaries: Vec<Value> = Vec::new();
+    let mut non_finite = Vec::new();
+    for attention in [CloverAttentionDtype::SdpaBf16, CloverAttentionDtype::F32] {
+        let attention_label = match attention {
+            CloverAttentionDtype::SdpaBf16 => "sdpa_bf16",
+            CloverAttentionDtype::F32 => "f32",
+        };
+        let inventory = CloverCheckpointInventory::inspect_pinned(&root, &config)
+            .expect("pinned inventory inspection failed");
+        inventory.validate_pinned_tensor_schema().unwrap();
+        assert_eq!(inventory.identity().index_sha256, INDEX_SHA256);
+        let expert_bytes = (3 * config.moe_intermediate_size * config.hidden_size) as u64 * 2;
+        let hard = expert_bytes * 32;
+        let budgets = claymore_memory::MemoryBudgets {
+            vram_soft_bytes: hard,
+            vram_hard_bytes: hard,
+            host_bytes: hard,
+            pinned_host_bytes: hard,
+            expert_cache_target_bytes: hard,
+            expert_cache_max_bytes: hard,
+        };
+        let mut backend = CloverCpuBackend::new(
+            &config,
+            inventory,
+            CloverCpuBackendOptions {
+                expert_budgets: budgets,
+                eviction: claymore_memory::EvictionPolicy::Lru,
+                cancellation: Some(CancellationToken::new()),
+                attention_dtype: attention,
+            },
+        )
+        .expect("backend");
+        let graph = CloverGraph::new_pinned(config.clone()).expect("pinned graph");
+        for (subpass, token_ids) in &prompts {
+            let tokens = token_ids.len();
+            let valid = vec![true; tokens];
+            let positions: Vec<usize> = (0..tokens).collect();
+            let pinned_layers: Vec<PinnedLayerRows> = (0..layers)
+                .map(|layer| {
+                    let (ids, shape) = dump.i64s(&format!(
+                        "{subpass}/L{layer:02}_{}/routing_expert_ids",
+                        role(layer)
+                    ));
+                    let (weights, _) = dump.f32s(&format!(
+                        "{subpass}/L{layer:02}_{}/routing_expert_weights",
+                        role(layer)
+                    ));
+                    assert_eq!(shape[0], tokens, "{subpass}/L{layer:02}: routing rows");
+                    g85_pinned_rows(&ids, &weights, config.num_experts_per_tok)
+                })
+                .collect();
+            let references: Vec<Vec<f32>> = (0..layers)
+                .map(|layer| {
+                    let (reference, _) = dump.bf16s(&format!(
+                        "{subpass}/L{layer:02}_{}/layer_output",
+                        role(layer)
+                    ));
+                    assert_eq!(
+                        reference.len(),
+                        tokens * config.hidden_size,
+                        "{subpass}/L{layer:02}: layer_output size"
+                    );
+                    widened(&reference)
+                })
+                .collect();
+            let (upstream_logits, logits_shape) =
+                dump.f32_any(&format!("{subpass}/lm_head_logits"));
+            assert_eq!(
+                logits_shape[0], tokens,
+                "{subpass}: logits rows must match the prompt"
+            );
+            let vocabulary = logits_shape[1];
+            assert_eq!(upstream_logits.len(), tokens * vocabulary);
+            for (arm, pinned) in [("natural", None), ("injected", Some(pinned_layers))] {
+                backend
+                    .reset_session()
+                    .expect("reset between full-graph runs");
+                let (final_hidden, hidden_before, swapped) = {
+                    let mut recorder = FullGraphRecorder::new(&mut backend, pinned);
+                    let output = graph
+                        .forward_causal(&mut recorder, token_ids, &valid, &[], &positions)
+                        .unwrap_or_else(|error| {
+                            panic!("{subpass}/{attention_label}/{arm}: forward: {error}")
+                        });
+                    let final_hidden = output.hidden.values().to_vec();
+                    let (hidden_before, swapped) = recorder.take();
+                    (final_hidden, hidden_before, swapped)
+                };
+                assert_eq!(
+                    hidden_before.len(),
+                    layers,
+                    "{subpass}/{attention_label}/{arm}: one entry capture per layer"
+                );
+                if arm == "injected" {
+                    assert_eq!(swapped, layers, "{arm}: every layer must inject");
+                } else {
+                    assert_eq!(swapped, 0, "{arm}: the natural arm injects nothing");
+                }
+                let activation = CloverActivation::new(tokens, config.hidden_size, final_hidden)
+                    .expect("final hidden activation");
+                let normalized = backend.final_norm(&activation).expect("final norm");
+                let logits = backend.lm_head(&normalized).expect("lm_head");
+                let layer_outputs = g85_layer_outputs(&hidden_before, activation.values());
+                let mut worst = 0.0f64;
+                for (layer, (actual, reference)) in
+                    layer_outputs.iter().zip(references.iter()).enumerate()
+                {
+                    let metrics = measure(&widened(actual), reference);
+                    if metrics.non_finite > 0 {
+                        non_finite.push(format!(
+                            "{pass_id}/{subpass}/{attention_label}/{arm}/L{layer:02}"
+                        ));
+                    }
+                    worst = worst.max(metrics.rel_l2);
+                    println!(
+                        "g85,{arm},{attention_label},{subpass},{layer},{},{:.6e},{},{:.6e}",
+                        metrics.values,
+                        metrics.rel_l2,
+                        metrics
+                            .norm_ratio
+                            .map_or_else(|| "null".to_owned(), |value| format!("{value:.6}")),
+                        metrics.max_abs,
+                    );
+                    let mut row = Map::new();
+                    row.insert("kind".to_owned(), Value::from("full_graph"));
+                    row.insert("pass".to_owned(), Value::from(pass_id.as_str()));
+                    row.insert("arm".to_owned(), Value::from(arm));
+                    row.insert("attention".to_owned(), Value::from(attention_label));
+                    row.insert("subpass".to_owned(), Value::from(subpass.as_str()));
+                    row.insert("layer".to_owned(), Value::from(layer as u64));
+                    row.insert("values".to_owned(), Value::from(metrics.values as u64));
+                    row.insert("rel_l2".to_owned(), Value::from(metrics.rel_l2));
+                    row.insert(
+                        "norm_ratio".to_owned(),
+                        metrics.norm_ratio.map_or(Value::Null, Value::from),
+                    );
+                    row.insert("max_abs".to_owned(), Value::from(metrics.max_abs));
+                    row.insert(
+                        "non_finite".to_owned(),
+                        Value::from(metrics.non_finite as u64),
+                    );
+                    journal_rows.push(Value::Object(row));
+                }
+                let logits_metrics = measure(&logits, &upstream_logits);
+                if logits_metrics.non_finite > 0 {
+                    non_finite.push(format!(
+                        "{pass_id}/{subpass}/{attention_label}/{arm}/logits"
+                    ));
+                }
+                let overlap = g85_top_overlap(&logits, &upstream_logits, vocabulary, 10);
+                let natural_top1 = logits[logits.len() - vocabulary..]
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                    .map(|(index, _)| index)
+                    .expect("vocabulary row is non-empty");
+                let upstream_top1 = upstream_logits[upstream_logits.len() - vocabulary..]
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                    .map(|(index, _)| index)
+                    .expect("vocabulary row is non-empty");
+                worst = worst.max(logits_metrics.rel_l2);
+                println!(
+                    "g85,{arm},{attention_label},{subpass},final_logits,{},{:.6e},{},{:.6e},top1={}/{},top10_overlap={}",
+                    logits_metrics.values,
+                    logits_metrics.rel_l2,
+                    logits_metrics
+                        .norm_ratio
+                        .map_or_else(|| "null".to_owned(), |value| format!("{value:.6}")),
+                    logits_metrics.max_abs,
+                    natural_top1,
+                    upstream_top1,
+                    overlap,
+                );
+                let mut row = Map::new();
+                row.insert("kind".to_owned(), Value::from("full_graph"));
+                row.insert("pass".to_owned(), Value::from(pass_id.as_str()));
+                row.insert("arm".to_owned(), Value::from(arm));
+                row.insert("attention".to_owned(), Value::from(attention_label));
+                row.insert("subpass".to_owned(), Value::from(subpass.as_str()));
+                row.insert("layer".to_owned(), Value::from("final_logits"));
+                row.insert(
+                    "values".to_owned(),
+                    Value::from(logits_metrics.values as u64),
+                );
+                row.insert("rel_l2".to_owned(), Value::from(logits_metrics.rel_l2));
+                row.insert(
+                    "norm_ratio".to_owned(),
+                    logits_metrics.norm_ratio.map_or(Value::Null, Value::from),
+                );
+                row.insert("max_abs".to_owned(), Value::from(logits_metrics.max_abs));
+                row.insert(
+                    "non_finite".to_owned(),
+                    Value::from(logits_metrics.non_finite as u64),
+                );
+                row.insert(
+                    "top1_agreement".to_owned(),
+                    Value::from(natural_top1 == upstream_top1),
+                );
+                row.insert("top10_overlap".to_owned(), Value::from(overlap as u64));
+                journal_rows.push(Value::Object(row));
+                summaries.push(json!({
+                    "pass": pass_id,
+                    "arm": arm,
+                    "attention": attention_label,
+                    "subpass": subpass,
+                    "worst_rel_l2_including_logits": worst,
+                }));
+                println!(
+                    "[issue-57][G8.5] arm={arm} attention={attention_label} \
+                     subpass={subpass} worst_rel_l2={worst:.6e}"
+                );
+            }
+        }
+    }
+    assert!(
+        non_finite.is_empty(),
+        "G8.5 non-finite values: {non_finite:?}"
+    );
+    // Cumulative comparison, natural vs injected, per attention arm: the
+    // amplification evidence. Characterization only; no bound is asserted.
+    for subpass in prompts.iter().map(|(name, _)| name.clone()) {
+        for attention_label in ["sdpa_bf16", "f32"] {
+            let pull = |arm: &str| -> Option<f64> {
+                summaries
+                    .iter()
+                    .find(|row| {
+                        row["arm"] == arm
+                            && row["attention"] == attention_label
+                            && row["subpass"] == subpass
+                    })
+                    .and_then(|row| row["worst_rel_l2_including_logits"].as_f64())
+            };
+            if let (Some(natural), Some(injected)) = (pull("natural"), pull("injected")) {
+                println!(
+                    "[issue-57][G8.5] comparison attention={attention_label} \
+                     subpass={subpass} natural_worst={natural:.6e} \
+                     injected_worst={injected:.6e} ratio={}",
+                    if injected > 0.0 {
+                        format!("{:.3}", natural / injected)
+                    } else {
+                        "n/a".to_owned()
+                    },
+                );
+            }
+        }
+    }
+    let mut document = Map::new();
+    document.insert("issue".to_owned(), Value::from(57));
+    document.insert("section".to_owned(), Value::from("G8.5"));
+    document.insert("kind".to_owned(), Value::from("full_graph_pinned"));
+    document.insert("pass".to_owned(), Value::from(pass_id.as_str()));
+    document.insert(
+        "protocol_sha".to_owned(),
+        Value::from(
+            env::var("CLAYMORE_M11_G8_PROTOCOL_SHA").unwrap_or_else(|_| "unknown".to_owned()),
+        ),
+    );
+    document.insert(
+        "base_sha".to_owned(),
+        Value::from(env::var("CLAYMORE_M11_G8_BASE_SHA").unwrap_or_else(|_| "unknown".to_owned())),
+    );
+    document.insert("summaries".to_owned(), Value::Array(summaries));
+    document.insert("rows".to_owned(), Value::Array(journal_rows));
+    let text = serde_json::to_string_pretty(&Value::Object(document)).expect("journal JSON");
+    fs::write(&out_path, text).expect("write G8.5 journal");
+    println!("[issue-57][G8.5] journal written to {}", out_path.display());
+}
+
+#[cfg(test)]
+mod g85_tests {
+    use super::*;
+
+    #[test]
+    fn g85_pinned_rows_group_every_token() {
+        // Flat [tokens, top_k] payload: two tokens must produce two rows,
+        // each sorted by ascending expert id.
+        let ids: Vec<usize> = vec![7, 3, 5, 9, 1, 4, 2, 8];
+        let weights: Vec<f32> = vec![0.7, 0.3, 0.5, 0.5, 0.9, 0.1, 0.2, 0.8];
+        let rows = g85_pinned_rows(&ids, &weights, 4);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0], vec![(3, 0.3), (5, 0.5), (7, 0.7), (9, 0.5)]);
+        assert_eq!(rows[1], vec![(1, 0.9), (2, 0.2), (4, 0.1), (8, 0.8)]);
+    }
+
+    #[test]
+    fn g85_layer_outputs_mapping_shifts_by_one_layer() {
+        let hidden_before: Vec<Vec<Bf16>> = (0..40)
+            .map(|layer| vec![Bf16::from_f32(layer as f32)])
+            .collect();
+        let final_hidden = vec![Bf16::from_f32(40.0)];
+        let outputs = g85_layer_outputs(&hidden_before, &final_hidden);
+        assert_eq!(outputs.len(), 40);
+        assert_eq!(outputs[0], vec![Bf16::from_f32(1.0)]);
+        assert_eq!(outputs[38], vec![Bf16::from_f32(39.0)]);
+        assert_eq!(outputs[39], vec![Bf16::from_f32(40.0)]);
+    }
+
+    #[test]
+    fn g85_subpass_prompts_follow_manifest_provenance() {
+        let provenance = json!({
+            "prompt_token_ids": [151644, 872, 198, 9707],
+            "g3_prompts": [
+                {"token_ids": [1, 2, 3, 4, 5, 6, 7, 8], "subpass": "g3_p8"},
+                {"token_ids": [1, 2, 3], "subpass": "g3_p3"},
+                {"token_ids": [9, 8], "subpass": "g3_p2"},
+            ],
+        });
+        let prompts = g85_subpass_prompts(&provenance);
+        assert_eq!(prompts.len(), 4);
+        assert_eq!(prompts[0].0, "prefill");
+        assert_eq!(prompts[0].1, vec![151644, 872, 198, 9707]);
+        assert_eq!(prompts[1].0, "g3_p8");
+        assert_eq!(prompts[3].0, "g3_p2");
+        assert_eq!(prompts[3].1, vec![9, 8]);
+    }
+
+    #[test]
+    fn g85_top_overlap_counts_shared_last_row_tokens() {
+        let vocabulary = 4;
+        // Last row is what must count. Actual top-2 = {pos 0 (5.0), pos 3 (4.0)};
+        // reference top-2 = {pos 0 (9.0), pos 2 (4.0)} => exactly one shared.
+        let actual = [0.0, 0.0, 5.0, 1.0, 3.0, 4.0];
+        let reference = [0.0, 0.0, 9.0, 2.0, 4.0, 0.5];
+        assert_eq!(g85_top_overlap(&actual, &reference, vocabulary, 2), 1);
+        // And the earlier rows must not leak into the measurement.
+        let shuffled_first_row = [7.0, 6.0, 5.0, 1.0, 3.0, 4.0];
+        assert_eq!(
+            g85_top_overlap(&shuffled_first_row, &reference, vocabulary, 2),
+            1
+        );
+    }
+
+    /// A backend double that records the routing plan fingerprint it was
+    /// handed, so the recorder's swap is observable without a checkpoint.
+    struct RecordingBackend {
+        seen: Vec<(usize, usize, usize)>,
+        tokens: usize,
+        hidden: usize,
+    }
+
+    impl RecordingBackend {
+        fn activation(&self) -> Result<CloverActivation, String> {
+            CloverActivation::new(
+                self.tokens,
+                self.hidden,
+                vec![Bf16::from_f32(0.5); self.tokens * self.hidden],
+            )
+            .map_err(|error| error.to_string())
+        }
+    }
+
+    impl CloverGraphBackend for RecordingBackend {
+        fn embed_tokens(&mut self, _token_ids: &[u32]) -> Result<CloverActivation, String> {
+            self.activation()
+        }
+        fn rms_norm(
+            &mut self,
+            _layer: usize,
+            _kind: CloverNormKind,
+            input: &CloverActivation,
+        ) -> Result<CloverActivation, String> {
+            Ok(input.clone())
+        }
+        fn forward_gdn(
+            &mut self,
+            _layer: usize,
+            input: &CloverActivation,
+            _valid: &[bool],
+            _preview: bool,
+        ) -> Result<CloverActivation, String> {
+            Ok(input.clone())
+        }
+        fn forward_full_attention(
+            &mut self,
+            _layer: usize,
+            input: &CloverActivation,
+            _valid: &[bool],
+            _prefix_valid: &[bool],
+            _positions: &[usize],
+            _preview: bool,
+        ) -> Result<CloverActivation, String> {
+            Ok(input.clone())
+        }
+        fn router_logits(
+            &mut self,
+            _layer: usize,
+            _input: &CloverActivation,
+        ) -> Result<Vec<f32>, String> {
+            Ok(vec![0.0])
+        }
+        fn forward_moe(
+            &mut self,
+            _layer: usize,
+            input: &CloverActivation,
+            routing: &CloverRoutingPlan,
+            _valid: &[bool],
+            _preview: bool,
+        ) -> Result<CloverActivation, String> {
+            self.seen.push((
+                routing.routes.len(),
+                routing.dispatch.len(),
+                routing.routes[0].expert_ids[0],
+            ));
+            Ok(input.clone())
+        }
+        fn final_norm(&mut self, input: &CloverActivation) -> Result<CloverActivation, String> {
+            Ok(input.clone())
+        }
+        fn lm_head(&mut self, _input: &CloverActivation) -> Result<Vec<f32>, String> {
+            Ok(vec![0.0])
+        }
+    }
+
+    #[test]
+    fn full_graph_recorder_swaps_plans_and_captures_entries() {
+        // One layer's worth of pinned rows: token 0 -> {3,5}, token 1 -> {5,7}.
+        let layer_rows: PinnedLayerRows =
+            vec![vec![(3usize, 0.3f32), (5, 0.5)], vec![(5, 0.25), (7, 0.75)]];
+        let graph_plan = pinned_plan(&[vec![(9, 0.5), (11, 0.5)], vec![(13, 1.0)]]);
+        let mut backend = RecordingBackend {
+            seen: Vec::new(),
+            tokens: 2,
+            hidden: 4,
+        };
+        let (hidden_before, swapped) = {
+            let mut recorder = FullGraphRecorder::new(&mut backend, Some(vec![layer_rows]));
+            let input = recorder.activation_input();
+            recorder
+                .rms_norm(0, CloverNormKind::Input, &input)
+                .expect("input norm");
+            recorder
+                .rms_norm(0, CloverNormKind::PostAttention, &input)
+                .expect("post norm");
+            recorder
+                .forward_moe(0, &input, &graph_plan, &[true, true], false)
+                .expect("injected moe");
+            recorder.take()
+        };
+        assert_eq!(hidden_before.len(), 1, "only Input norms are captured");
+        assert_eq!(
+            backend.seen,
+            vec![(2, 3, 3)],
+            "the injected plan (token 0 -> expert 3 first) replaced the graph plan"
+        );
+        assert_eq!(swapped, 1);
+    }
+
+    #[test]
+    fn full_graph_recorder_natural_arm_passes_the_graph_plan_through() {
+        let graph_plan = pinned_plan(&[vec![(9, 0.5), (11, 0.5)], vec![(13, 1.0)]]);
+        let mut backend = RecordingBackend {
+            seen: Vec::new(),
+            tokens: 2,
+            hidden: 4,
+        };
+        let (_hidden_before, swapped) = {
+            let mut recorder = FullGraphRecorder::new(&mut backend, None);
+            let input = recorder.activation_input();
+            recorder
+                .forward_moe(0, &input, &graph_plan, &[true, true], false)
+                .expect("natural moe");
+            recorder.take()
+        };
+        assert_eq!(
+            backend.seen,
+            vec![(2, 3, 9)],
+            "the graph's own plan (token 0 -> expert 9 first) is untouched"
+        );
+        assert_eq!(swapped, 0);
+    }
+
+    impl<B> FullGraphRecorder<'_, B> {
+        fn activation_input(&self) -> CloverActivation {
+            CloverActivation::new(2, 4, vec![Bf16::from_f32(0.25); 8]).expect("test activation")
+        }
+    }
 }

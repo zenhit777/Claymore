@@ -215,12 +215,39 @@ class ProvenanceKeys(unittest.TestCase):
             tool.provenance_skeleton("../escape", [1], 2)
 
 
+class SubpassLevelTensors(unittest.TestCase):
+    def test_write_subpass_layout_and_manifest_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dumper = tool.G8Dumper(root)
+            entry = dumper.write_subpass("prefill", "lm_head_logits",
+                                         torch.zeros(2, 3, dtype=torch.float32))
+            self.assertEqual(entry["shape"], [2, 3])
+            self.assertEqual(entry["dtype"], "f32")
+            files = dumper.manifest()["files"]
+            names = [f["file"] for f in files]
+            self.assertIn("prefill/lm_head_logits.f32.bin", names)
+            self.assertTrue((root / "prefill" / "lm_head_logits.f32.bin").is_file())
+
+    def test_write_subpass_rejects_nondeterministic_rewrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dumper = tool.G8Dumper(root)
+            dumper.write_subpass("prefill", "lm_head_logits",
+                                 torch.ones(2, 3, dtype=torch.float32))
+            with self.assertRaises(RuntimeError):
+                dumper.write_subpass("prefill", "lm_head_logits",
+                                     torch.zeros(2, 3, dtype=torch.float32))
+
+
 class RoutingCaptureShape(unittest.TestCase):
     def test_expert_args_keep_every_token(self):
         # `CloverExperts.forward` gets [tokens, top_k] with no batch axis:
         # the capture must dump every token row, not the first one only.
-        self.assertNotIn("[0])\n", Path(tool.__file__).read_text())
-        self.assertIn("capture.expert_ids[index])", Path(tool.__file__).read_text())
+        text = Path(tool.__file__).read_text()
+        self.assertNotIn("capture.expert_ids[index][0]", text)
+        self.assertNotIn("capture.expert_weights[index][0]", text)
+        self.assertIn("capture.expert_ids[index])", text)
 
 
 if __name__ == "__main__":

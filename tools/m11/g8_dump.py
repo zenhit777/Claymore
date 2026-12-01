@@ -106,6 +106,16 @@ class G8Dumper:
         self.files[relative] = entry
         return entry
 
+    def write_subpass(self, subpass: str, stage: str, tensor: torch.Tensor) -> dict:
+        """Write a sub-pass-level tensor (no layer axis), e.g. LM-head logits."""
+        code, _ = dtype_code(tensor.dtype)
+        relative = f"{subpass}/{stage}.{code}.bin"
+        if relative in self.files and self.files[relative]["sha256"] != tensor_sha256(tensor):
+            raise RuntimeError(f"stage {relative}: nondeterministic rewrite")
+        entry = write_tensor(self.root, relative.rsplit(".", 2)[0], tensor)
+        self.files[relative] = entry
+        return entry
+
     def manifest(self) -> dict:
         return {
             "reference_kind": "authentic_upstream_cpu_full_dump",
@@ -446,22 +456,26 @@ def main() -> int:
         valid = torch.ones_like(token_ids, dtype=torch.bool)
 
         with torch.inference_mode():
-            model(input_ids=token_ids, attention_mask=valid, past_key_values=None,
-                  use_cache=True, preview=True)
+            preview = model(input_ids=token_ids, attention_mask=valid, past_key_values=None,
+                            use_cache=True, preview=True)
         _dump_layers(dumper, "preview", capture, roles)
+        dumper.write_subpass("preview", "lm_head_logits", preview.logits[0])
         capture.reset()
 
         with torch.inference_mode():
             prefill = model(input_ids=token_ids, attention_mask=valid,
                             past_key_values=None, use_cache=True, preview=False)
         _dump_layers(dumper, "prefill", capture, roles)
+        dumper.write_subpass("prefill", "lm_head_logits", prefill.logits[0])
         capture.reset()
 
         with torch.inference_mode():
-            model(input_ids=torch.tensor([[CONTINUATION_TOKEN_ID]], dtype=torch.long),
-                  attention_mask=torch.ones((1, len(PROMPT_TOKEN_IDS) + 1), dtype=torch.bool),
-                  past_key_values=prefill.past_key_values, use_cache=True, preview=False)
+            continuation = model(
+                input_ids=torch.tensor([[CONTINUATION_TOKEN_ID]], dtype=torch.long),
+                attention_mask=torch.ones((1, len(PROMPT_TOKEN_IDS) + 1), dtype=torch.bool),
+                past_key_values=prefill.past_key_values, use_cache=True, preview=False)
         _dump_layers(dumper, "continuation", capture, roles)
+        dumper.write_subpass("continuation", "lm_head_logits", continuation.logits[0])
         capture.reset()
 
         g3_prompts: list[dict] = []
@@ -470,10 +484,11 @@ def main() -> int:
                 ids = torch.tensor([prompt["token_ids"]], dtype=torch.long)
                 mask = torch.ones_like(ids, dtype=torch.bool)
                 with torch.inference_mode():
-                    model(input_ids=ids, attention_mask=mask, past_key_values=None,
-                          use_cache=True, preview=False)
+                    g3_out = model(input_ids=ids, attention_mask=mask, past_key_values=None,
+                                   use_cache=True, preview=False)
                 subpass = f"g3_p{prompt['token_ids'].__len__()}"
                 _dump_layers(dumper, subpass, capture, roles)
+                dumper.write_subpass(subpass, "lm_head_logits", g3_out.logits[0])
                 capture.reset()
                 g3_prompts.append({"token_ids": prompt["token_ids"], "subpass": subpass})
 

@@ -36,36 +36,50 @@ def row(pass_id, subpass, metric, layer, rel, ratio=1.0, gating=True, attention=
 
 
 class Verdict(unittest.TestCase):
+    LAYERS = tuple(range(40))
+
+    def _matrix(self):
+        return matrix(subpasses=("prefill",), gdn_layers=(39,), attn_layers=(),
+                      all_layers=self.LAYERS)
+
     def test_all_inside_passes(self):
-        rows = [row("run-a", "prefill", "layer_output", i, 1e-3) for i in range(40)]
-        verdict = tool.verdict(rows)
+        rows = [row("run-a", "prefill", "layer_output", i, 1e-3) for i in self.LAYERS]
+        rows += [row("run-a", "prefill", "gdn_conv_state", 39, 1e-3),
+                 row("run-a", "prefill", "gdn_ssm_state", 39, 1e-3)]
+        verdict = tool.verdict(rows, self._matrix())
         self.assertEqual(verdict["verdict"], "G8.4 satisfied")
         self.assertEqual(verdict["outside_bound"], 0)
-        self.assertEqual(verdict["gated_pairs"], 40)
+        self.assertEqual(verdict["gated_pairs"], 42)
 
     def test_one_outside_fails(self):
-        rows = [row("run-a", "prefill", "layer_output", 0, 1e-3),
-                row("run-a", "prefill", "kv_key", 3, 0.02)]
-        verdict = tool.verdict(rows)
+        rows = [row("run-a", "prefill", "layer_output", i, 1e-3) for i in self.LAYERS]
+        rows += [row("run-a", "prefill", "gdn_conv_state", 39, 1e-3),
+                 row("run-a", "prefill", "gdn_ssm_state", 39, 0.02)]
+        verdict = tool.verdict(rows, self._matrix())
         self.assertEqual(verdict["verdict"], "G8.4 NOT satisfied")
         self.assertEqual(verdict["outside_bound"], 1)
 
     def test_non_gating_rows_never_gate(self):
-        rows = [row("run-a", "prefill", "moe_output", 0, 5.0, gating=False),
-                row("run-a", "prefill", "layer_output", 0, 1e-4)]
-        verdict = tool.verdict(rows)
+        rows = ([row("run-a", "prefill", "moe_output", 0, 5.0, gating=False)]
+                + [row("run-a", "prefill", "layer_output", i, 1e-4) for i in self.LAYERS])
+        rows += [row("run-a", "prefill", "gdn_conv_state", 39, 1e-4),
+                 row("run-a", "prefill", "gdn_ssm_state", 39, 1e-4)]
+        verdict = tool.verdict(rows, self._matrix())
         self.assertEqual(verdict["verdict"], "G8.4 satisfied")
-        self.assertEqual(verdict["gated_pairs"], 1)
+        self.assertEqual(verdict["gated_pairs"], 42)
 
     def test_inf_rel_l2_is_outside(self):
+        rows = [row("run-a", "prefill", "layer_output", i, 1e-4) for i in self.LAYERS]
         r = row("run-a", "prefill", "gdn_ssm_state", 39, 0.0)
         r["rel_l2"] = "inf"
-        verdict = tool.verdict([r])
+        rows += [row("run-a", "prefill", "gdn_conv_state", 39, 1e-4), r]
+        verdict = tool.verdict(rows, self._matrix())
         self.assertEqual(verdict["verdict"], "G8.4 NOT satisfied")
 
     def test_empty_gated_set_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "empty"):
-            tool.verdict([row("run-a", "prefill", "x", 0, 1.0, gating=False)])
+            tool.verdict([row("run-a", "prefill", "x", 0, 1.0, gating=False)],
+                         self._matrix())
 
 
 class PerLayerTable(unittest.TestCase):
@@ -108,3 +122,68 @@ class ManifestCrossCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def matrix(subpasses=("prefill",), gdn_layers=(0,), attn_layers=(1,),
+           kv_preview_excluded=("preview",), all_layers=None):
+    return {
+        "subpasses": list(subpasses),
+        "gdn_layers": list(gdn_layers),
+        "attention_layers": list(attn_layers),
+        "all_layers": sorted(set(all_layers or ()) | set(gdn_layers) | set(attn_layers)),
+        "kv_preview_excluded": list(kv_preview_excluded),
+    }
+
+
+def gated_row(pass_id, subpass, metric, layer, attention="sdpa_bf16"):
+    return row(pass_id, subpass, metric, layer, 1e-4, gating=True, attention=attention)
+
+
+def journal(pass_id, rows, matrix_block):
+    return {"pass_ids": [pass_id], "rows": rows, "g8_4_matrix": matrix_block}
+
+
+class Completeness(unittest.TestCase):
+    def _rows(self, pass_id="run-a"):
+        return [
+            gated_row(pass_id, "prefill", "layer_output", 0),
+            gated_row(pass_id, "prefill", "layer_output", 1),
+            gated_row(pass_id, "prefill", "gdn_conv_state", 0),
+            gated_row(pass_id, "prefill", "gdn_ssm_state", 0),
+            gated_row(pass_id, "prefill", "kv_key", 1),
+            gated_row(pass_id, "prefill", "kv_value", 1),
+        ]
+
+    def test_complete_matrix_passes(self):
+        summary = tool.verdict([dict(r) for r in self._rows()], matrix())
+        self.assertEqual(summary["verdict"], "G8.4 satisfied")
+        self.assertEqual(summary["missing_pairs"], 0)
+
+    def test_missing_pair_rejected(self):
+        rows = [r for r in self._rows() if r["metric"] != "kv_value"]
+        with self.assertRaisesRegex(tool.IncompleteGateError, "missing"):
+            tool.verdict(rows, matrix())
+
+    def test_missing_g3_subpass_rejected(self):
+        m = matrix(subpasses=("prefill", "g3_p8"))
+        with self.assertRaisesRegex(tool.IncompleteGateError, "g3_p8"):
+            tool.verdict(self._rows(), m)
+
+    def test_duplicate_pair_rejected(self):
+        rows = self._rows() + [gated_row("run-a", "prefill", "kv_key", 1)]
+        with self.assertRaisesRegex(tool.IncompleteGateError, "duplicate"):
+            tool.verdict(rows, matrix())
+
+    def test_missing_journal_matrix_rejected(self):
+        with self.assertRaisesRegex(ValueError, "g8_4_matrix"):
+            tool.verdict(self._rows(), None)
+
+    def test_duplicate_pass_ids_rejected(self):
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            tool.assemble([journal("run-a", self._rows(), matrix()),
+                           journal("run-a", self._rows(), matrix())])
+
+    def test_non_distinct_pass_ids_detected(self):
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            tool.assemble([journal("run-a", self._rows(), matrix()),
+                           journal("run-a ", self._rows(), matrix())])
