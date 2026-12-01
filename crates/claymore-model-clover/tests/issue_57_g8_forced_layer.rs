@@ -1293,15 +1293,27 @@ fn g85_pinned_rows(ids: &[usize], weights: &[f32], top_k: usize) -> PinnedLayerR
         .collect()
 }
 
-/// The hidden state entering layer `i` is the previous layer's output; the
-/// last layer's output is the hidden state handed past `final_norm`. Maps a
-/// capture of the 40 layer-entry hidden states plus the final hidden state
-/// to the 40 per-layer outputs, aligned with the upstream `layer_output`
-/// dumps.
-fn g85_layer_outputs(hidden_before: &[Vec<Bf16>], final_hidden: &[Bf16]) -> Vec<Vec<Bf16>> {
+/// The hidden state entering layer `i` is the previous layer's output. The
+/// final layer output is captured at the input to `final_norm`, because
+/// `CloverGraph::forward_causal` returns the already-normalized hidden state.
+/// Maps the 40 layer-entry states and that pre-normalization residual to the
+/// 40 per-layer outputs, aligned with the upstream `layer_output` dumps.
+fn g85_layer_outputs(
+    hidden_before: &[Vec<Bf16>],
+    final_hidden_before_norm: &[Bf16],
+) -> Vec<Vec<Bf16>> {
     let mut outputs: Vec<Vec<Bf16>> = hidden_before[1..].to_vec();
-    outputs.push(final_hidden.to_vec());
+    outputs.push(final_hidden_before_norm.to_vec());
     outputs
+}
+
+/// Project logits from the causal graph's returned hidden state. The graph has
+/// already applied `final_norm`; this helper must not normalize it again.
+fn g85_lm_head_from_final_hidden<B: CloverGraphBackend>(
+    backend: &mut B,
+    final_hidden: &CloverActivation,
+) -> Result<Vec<f32>, String> {
+    backend.lm_head(final_hidden)
 }
 
 /// Prompt tokens and dump sub-pass names from the G8.1 manifest provenance:
@@ -1673,6 +1685,7 @@ struct FullGraphRecorder<'a, B> {
     inner: &'a mut B,
     pinned: Option<Vec<PinnedLayerRows>>,
     hidden_before: Vec<Vec<Bf16>>,
+    final_hidden_before_norm: Option<Vec<Bf16>>,
     swapped: usize,
     variant: G85Variant,
     router_weights: Vec<Vec<Bf16>>,
@@ -1697,6 +1710,7 @@ impl<'a, B> FullGraphRecorder<'a, B> {
             inner,
             pinned,
             hidden_before: Vec::new(),
+            final_hidden_before_norm: None,
             swapped: 0,
             variant,
             router_weights,
@@ -1705,8 +1719,12 @@ impl<'a, B> FullGraphRecorder<'a, B> {
         }
     }
 
-    fn take(self) -> (Vec<Vec<Bf16>>, usize) {
-        (self.hidden_before, self.swapped)
+    fn take(self) -> (Vec<Vec<Bf16>>, Option<Vec<Bf16>>, usize) {
+        (
+            self.hidden_before,
+            self.final_hidden_before_norm,
+            self.swapped,
+        )
     }
 }
 
@@ -1819,6 +1837,7 @@ impl<B: CloverGraphBackend> CloverGraphBackend for FullGraphRecorder<'_, B> {
     }
 
     fn final_norm(&mut self, input: &CloverActivation) -> Result<CloverActivation, String> {
+        self.final_hidden_before_norm = Some(input.values().to_vec());
         self.inner.final_norm(input)
     }
 
@@ -1987,7 +2006,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                     .reset_session()
                     .expect("reset between full-graph runs");
                 let pinned = pin_routes.then(|| pinned_layers.clone());
-                let (final_hidden, hidden_before, swapped) = {
+                let (final_hidden, hidden_before, final_hidden_before_norm, swapped) = {
                     let mut recorder = FullGraphRecorder::with_variant(
                         &mut backend,
                         pinned,
@@ -2001,9 +2020,16 @@ fn g8_5_full_graph_natural_vs_injected() {
                         .unwrap_or_else(|error| {
                             panic!("{subpass}/{attention_label}/{arm}: forward: {error}")
                         });
-                    let final_hidden = output.hidden.values().to_vec();
-                    let (hidden_before, swapped) = recorder.take();
-                    (final_hidden, hidden_before, swapped)
+                    let final_hidden = output.hidden;
+                    let (hidden_before, final_hidden_before_norm, swapped) = recorder.take();
+                    let final_hidden_before_norm = final_hidden_before_norm
+                        .expect("causal graph must pass the final residual through final_norm");
+                    (
+                        final_hidden,
+                        hidden_before,
+                        final_hidden_before_norm,
+                        swapped,
+                    )
                 };
                 assert_eq!(
                     hidden_before.len(),
@@ -2015,11 +2041,10 @@ fn g8_5_full_graph_natural_vs_injected() {
                 } else {
                     assert_eq!(swapped, 0, "{arm}: the natural arm injects nothing");
                 }
-                let activation = CloverActivation::new(tokens, config.hidden_size, final_hidden)
-                    .expect("final hidden activation");
-                let normalized = backend.final_norm(&activation).expect("final norm");
-                let logits = backend.lm_head(&normalized).expect("lm_head");
-                let layer_outputs = g85_layer_outputs(&hidden_before, activation.values());
+                let logits = g85_lm_head_from_final_hidden(&mut backend, &final_hidden)
+                    .expect("lm_head from final-normalized graph output");
+                let layer_outputs =
+                    g85_layer_outputs(&hidden_before, &final_hidden_before_norm);
                 let state = g85_snapshot(&backend, layers);
                 let mut worst = 0.0f64;
                 let mut worst_state = 0.0f64;
@@ -2478,6 +2503,7 @@ mod g85_tests {
         seen: Vec<(usize, usize, usize)>,
         tokens: usize,
         hidden: usize,
+        final_norm_calls: usize,
     }
 
     impl RecordingBackend {
@@ -2546,6 +2572,7 @@ mod g85_tests {
             Ok(input.clone())
         }
         fn final_norm(&mut self, input: &CloverActivation) -> Result<CloverActivation, String> {
+            self.final_norm_calls += 1;
             Ok(input.clone())
         }
         fn lm_head(&mut self, _input: &CloverActivation) -> Result<Vec<f32>, String> {
@@ -2563,8 +2590,9 @@ mod g85_tests {
             seen: Vec::new(),
             tokens: 2,
             hidden: 4,
+            final_norm_calls: 0,
         };
-        let (hidden_before, swapped) = {
+        let (hidden_before, _final_hidden_before_norm, swapped) = {
             let mut recorder = FullGraphRecorder::new(&mut backend, Some(vec![layer_rows]));
             let input = recorder.activation_input();
             recorder
@@ -2594,8 +2622,9 @@ mod g85_tests {
             seen: Vec::new(),
             tokens: 2,
             hidden: 4,
+            final_norm_calls: 0,
         };
-        let (_hidden_before, swapped) = {
+        let (_hidden_before, _final_hidden_before_norm, swapped) = {
             let mut recorder = FullGraphRecorder::new(&mut backend, None);
             let input = recorder.activation_input();
             recorder
@@ -2706,8 +2735,9 @@ mod g85_tests {
                 seen: Vec::new(),
                 tokens: 2,
                 hidden: 4,
+            final_norm_calls: 0,
             };
-            let (_hidden_before, swapped) = {
+            let (_hidden_before, _final_hidden_before_norm, swapped) = {
                 let mut recorder = FullGraphRecorder::with_variant(
                     &mut backend,
                     Some(vec![layer_rows.clone()]),
@@ -2743,6 +2773,7 @@ mod g85_tests {
             seen: Vec::new(),
             tokens: 1,
             hidden: 16,
+            final_norm_calls: 0,
         };
         let input =
             CloverActivation::new(1, 16, vec![Bf16::from_f32(1.0); 16]).expect("test activation");
