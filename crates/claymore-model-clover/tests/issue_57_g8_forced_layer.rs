@@ -2374,12 +2374,67 @@ mod g85_tests {
         let hidden_before: Vec<Vec<Bf16>> = (0..40)
             .map(|layer| vec![Bf16::from_f32(layer as f32)])
             .collect();
-        let final_hidden = vec![Bf16::from_f32(40.0)];
-        let outputs = g85_layer_outputs(&hidden_before, &final_hidden);
+        // This is the residual stream captured at final_norm's input, not the
+        // normalized hidden state returned by CloverGraph::forward_causal.
+        let final_hidden_before_norm = vec![Bf16::from_f32(40.0)];
+        let outputs = g85_layer_outputs(&hidden_before, &final_hidden_before_norm);
         assert_eq!(outputs.len(), 40);
         assert_eq!(outputs[0], vec![Bf16::from_f32(1.0)]);
         assert_eq!(outputs[38], vec![Bf16::from_f32(39.0)]);
         assert_eq!(outputs[39], vec![Bf16::from_f32(40.0)]);
+    }
+
+    #[test]
+    fn g85_full_graph_recorder_captures_pre_final_norm_hidden() {
+        let mut backend = RecordingBackend {
+            seen: Vec::new(),
+            tokens: 1,
+            hidden: 4,
+            final_norm_calls: 0,
+        };
+        let raw_hidden = CloverActivation::new(
+            1,
+            4,
+            vec![Bf16::from_f32(3.0); 4],
+        )
+        .expect("raw residual hidden");
+        let captured = {
+            let mut recorder = FullGraphRecorder::new(&mut backend, None);
+            recorder.final_norm(&raw_hidden).expect("final norm");
+            let (_hidden_before, final_hidden_before_norm, _swapped) = recorder.take();
+            final_hidden_before_norm
+        };
+        assert_eq!(
+            captured,
+            Some(raw_hidden.values().to_vec()),
+            "layer 39 must be compared before final_norm"
+        );
+    }
+
+    #[test]
+    fn g85_lm_head_consumes_the_already_normalized_graph_output() {
+        let mut backend = RecordingBackend {
+            seen: Vec::new(),
+            tokens: 1,
+            hidden: 4,
+            final_norm_calls: 0,
+        };
+        let raw_hidden = CloverActivation::new(
+            1,
+            4,
+            vec![Bf16::from_f32(3.0); 4],
+        )
+        .expect("raw residual hidden");
+        let normalized_hidden = {
+            let mut recorder = FullGraphRecorder::new(&mut backend, None);
+            recorder.final_norm(&raw_hidden).expect("final norm")
+        };
+        let _logits =
+            g85_lm_head_from_final_hidden(&mut backend, &normalized_hidden).expect("lm_head");
+        assert_eq!(
+            backend.final_norm_calls, 1,
+            "the causal graph output has already passed through final_norm"
+        );
     }
 
     #[test]
