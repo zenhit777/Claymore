@@ -612,6 +612,11 @@ pub struct DiffusionOrchestrator {
     metrics: DiffusionMetrics,
     /// Replay budget captured by each `submit` (issue #34).
     retry_policy: DiffusionRetryPolicy,
+    /// Admission fault seam (issue #38): `Some(i)` makes the `i`-th scheduler
+    /// admission of the next `submit` fail, exercising the mid-chain rollback
+    /// path. Only ever `Some` under `cfg(test)` (the setter is test-only);
+    /// reading an always-`None` option is free in the production build.
+    admission_fault_at: Option<usize>,
 }
 
 impl DiffusionOrchestrator {
@@ -632,6 +637,15 @@ impl DiffusionOrchestrator {
         self.retry_policy = policy;
     }
 
+    /// Arm the admission fault seam (issue #38): the next `submit` fails on
+    /// its `index`-th scheduler admission (0-based), consuming the arm. This
+    /// exercises the mid-chain rollback path, which the public API cannot
+    /// trigger by construction.
+    #[cfg(test)]
+    pub(crate) fn fail_admission_after(&mut self, index: usize) {
+        self.admission_fault_at = Some(index);
+    }
+
     /// Build an orchestrator over an existing shared task graph (issue #37):
     /// the scheduler instance is the one the host also drives for opaque
     /// requests and transfer/prefetch queues. There is then exactly one
@@ -648,6 +662,7 @@ impl DiffusionOrchestrator {
             next_executor_key: 1,
             metrics: DiffusionMetrics::default(),
             retry_policy: DiffusionRetryPolicy::default(),
+            admission_fault_at: None,
         }
     }
 
@@ -813,20 +828,39 @@ impl DiffusionOrchestrator {
         let id = self.allocate_session_id()?;
         let mut tasks = Vec::with_capacity(plan.steps.len());
         let mut previous = None;
-        for _ in &plan.steps {
+        // Consume the (test-only) fault seam for this whole `submit`; reading
+        // an always-`None` option is free in the production build.
+        let admission_fault = self.admission_fault_at.take();
+        for step_index in 0..plan.steps.len() {
             let mut spec = TaskSpec::new(TaskKind::Compute).with_priority(priority);
             if let Some(dependency) = previous {
                 spec = spec.depends_on(dependency);
             }
-            match self.scheduler.borrow_mut().submit(spec) {
+            let admitted = match admission_fault {
+                Some(fault_index) if step_index == fault_index => {
+                    Err(SchedulerError::TaskIdExhausted)
+                }
+                _ => self.scheduler.borrow_mut().submit(spec),
+            };
+            match admitted {
                 Ok(task_id) => {
                     tasks.push(task_id);
                     previous = Some(task_id);
                 }
                 Err(error) => {
-                    // Roll back all tasks admitted for this not-yet-visible session.
-                    for task_id in tasks.iter().copied() {
-                        let _ = self.scheduler.borrow_mut().cancel(task_id);
+                    // Roll back all tasks admitted for this not-yet-visible
+                    // session. Cancelling alone would park them in the
+                    // scheduler's terminal archive (`Cancelled` snapshots,
+                    // reverse edges, cancellation-event log) that no reclaim
+                    // ever reaches, because the session was never visible —
+                    // unbounded shared-graph growth (issue #38). Purge them
+                    // outright so the failed admission leaves no trace.
+                    {
+                        let mut scheduler = self.scheduler.borrow_mut();
+                        for task_id in tasks.iter().copied() {
+                            let _ = scheduler.cancel(task_id);
+                        }
+                        scheduler.forget_terminal_tasks(&tasks);
                     }
                     return Err(error.into());
                 }
@@ -1721,13 +1755,13 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    struct Recorder(RefCell<Vec<DiffusionStep>>, AdapterInstanceId);
+    struct Recorder(Vec<DiffusionStep>, AdapterInstanceId);
     impl DiffusionExecutor for Recorder {
         fn execute_step(
             &mut self,
             step: DiffusionStep,
         ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
-            self.0.borrow_mut().push(step);
+            self.0.push(step);
             Ok(DiffusionStepOutcome::Executed)
         }
         fn adapter_instance_id(&self) -> AdapterInstanceId {
@@ -1761,9 +1795,9 @@ mod tests {
 
     #[test]
     fn adapter_instance_identity_survives_a_move_and_differs_across_instances() {
-        let first = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let first = Recorder(Vec::new(), AdapterInstanceId::new());
         let first_id = first.adapter_instance_id();
-        let second = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let second = Recorder(Vec::new(), AdapterInstanceId::new());
         assert_ne!(first_id, second.adapter_instance_id());
         // The same instance moved into a new binding keeps its identity —
         // unlike an address, which changes on move and is recycled on realloc.
@@ -1877,7 +1911,7 @@ mod tests {
     #[test]
     fn executes_multiple_blocks_in_deterministic_order() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -1893,7 +1927,7 @@ mod tests {
             orchestrator.session(id).unwrap().state,
             DiffusionSessionState::Completed
         );
-        assert_eq!(recorder.0.borrow().len(), 9);
+        assert_eq!(recorder.0.len(), 9);
         assert_eq!(orchestrator.metrics().steps_completed, 9);
     }
 
@@ -1980,7 +2014,7 @@ mod tests {
         let token = CancellationToken::new();
         token.cancel();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token, TaskPriority::Normal, key)
@@ -1996,7 +2030,7 @@ mod tests {
     fn token_cancellation_after_admission_prevents_step_execution() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -2006,7 +2040,7 @@ mod tests {
             orchestrator.run_one(key, &mut recorder).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
         ));
-        assert!(recorder.0.borrow().is_empty());
+        assert!(recorder.0.is_empty());
         assert_eq!(
             orchestrator.session(id).unwrap().state,
             DiffusionSessionState::Cancelled
@@ -2016,7 +2050,7 @@ mod tests {
     #[test]
     fn queued_session_can_be_cancelled_before_execution() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -2037,8 +2071,8 @@ mod tests {
     #[test]
     fn driving_one_key_to_completion_leaves_the_other_session_queued() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder_a = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
-        let recorder_b = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder_a = Recorder(Vec::new(), AdapterInstanceId::new());
+        let recorder_b = Recorder(Vec::new(), AdapterInstanceId::new());
         let key_a = orchestrator.register_executor(&recorder_a).unwrap();
         let key_b = orchestrator.register_executor(&recorder_b).unwrap();
         let first = orchestrator
@@ -2064,8 +2098,8 @@ mod tests {
             orchestrator.session(second).unwrap().state,
             DiffusionSessionState::Queued
         );
-        assert_eq!(recorder_a.0.borrow().len(), plan().steps().len());
-        assert!(recorder_b.0.borrow().is_empty());
+        assert_eq!(recorder_a.0.len(), plan().steps().len());
+        assert!(recorder_b.0.is_empty());
     }
 
     #[test]
@@ -2558,7 +2592,7 @@ mod tests {
     fn pre_step_cancellation_counts_every_cancelled_step() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -2579,7 +2613,7 @@ mod tests {
     fn boundary_cancellation_after_a_step_counts_all_remaining_steps() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -2620,7 +2654,7 @@ mod tests {
                 self.1
             }
         }
-        let idle = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let idle = Recorder(Vec::new(), AdapterInstanceId::new());
         let mut failing = FailOnce(false, AdapterInstanceId::new());
         let key_a = orchestrator.register_executor(&idle).unwrap();
         let key_b = orchestrator.register_executor(&failing).unwrap();
@@ -2891,11 +2925,11 @@ mod tests {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut foreign_orchestrator =
             DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let foreign_adapter = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let foreign_adapter = Recorder(Vec::new(), AdapterInstanceId::new());
         let foreign = foreign_orchestrator
             .register_executor(&foreign_adapter)
             .unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         assert!(matches!(
             orchestrator.run_one(foreign, &mut recorder),
             Err(DiffusionError::UnknownExecutor(_))
@@ -2960,7 +2994,7 @@ mod tests {
     #[test]
     fn diffusion_task_ids_are_typed_and_distinct_per_step() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -2979,5 +3013,53 @@ mod tests {
             other => panic!("unexpected outcome: {other:?}"),
         };
         assert_ne!(task_id, again);
+    }
+
+    /// Issue #38: admission rollback must leave no trace. Scheduler tasks
+    /// admitted before a mid-chain failure must be purged from the shared
+    /// graph entirely — not left `Cancelled` snapshots that keep growing it —
+    /// and the graph, the task index, the session map and the metrics all
+    /// return to their pre-`submit` state, with the rolled-back raw ids
+    /// claiming no session ownership.
+    #[test]
+    fn admission_rollback_purges_the_partial_chain_from_the_graph() {
+        let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
+        let key = orchestrator.register_executor(&recorder).unwrap();
+        // Inject a scheduler-side failure on the third task of the chain: the
+        // first two tasks have been admitted and rollback must make them
+        // fully disappear.
+        orchestrator.fail_admission_after(2);
+        let error = orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap_err();
+        assert!(matches!(error, DiffusionError::Scheduler(_)), "{error}");
+        // No visible session, no index entry (so no rolled-back raw id can
+        // claim session ownership), no metric spent.
+        assert_eq!(orchestrator.retained_sessions(), 0);
+        assert_eq!(orchestrator.retained_tasks(), 0);
+        assert_eq!(orchestrator.metrics().sessions_submitted, 0);
+        assert_eq!(orchestrator.metrics().blocks_submitted, 0);
+        // The partial chain is gone from the shared graph, not parked in
+        // `Cancelled` terminal state where it would keep growing the graph and
+        // leak through every host's cancellation-event cursor. A plain
+        // `cancel` rollback would leave both admitted tasks here; a real purge
+        // removes them from the terminal archive, the reverse edges and the
+        // cancellation-event log at once.
+        let leaked = orchestrator.scheduler().cancelled_task_ids();
+        assert!(
+            leaked.is_empty(),
+            "rollback left cancelled tasks in the shared graph: {leaked:?}"
+        );
+        // The executor key survived the rollback and is reusable: a failed
+        // admission never marks the adapter busy.
+        orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap();
+        assert_eq!(orchestrator.retained_tasks(), 9);
+        assert!(matches!(
+            orchestrator.run_one(key, &mut recorder).unwrap(),
+            DiffusionRunOutcome::StepCompleted { .. }
+        ));
     }
 }
