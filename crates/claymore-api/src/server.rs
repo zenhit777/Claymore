@@ -181,8 +181,8 @@ fn read_request(
     let mut lines = header_text.split("\r\n");
     let request_line = lines.next().ok_or((400, ApiError::InvalidField("http_request")))?;
     let mut request_parts = request_line.split_whitespace();
-    let method = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?;
-    let path = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?;
+    let method = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?.to_owned();
+    let path = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?.to_owned();
     let version = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?;
     if request_parts.next().is_some() || !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
         return Err((400, ApiError::InvalidField("http_request")));
@@ -222,8 +222,8 @@ fn read_request(
     }
 
     Ok(HttpRequest {
-        method: method.to_owned(),
-        path: path.split('?').next().unwrap_or(path).to_owned(),
+        method,
+        path: path.split('?').next().unwrap_or(&path).to_owned(),
         headers,
         body: bytes[body_start..expected_len].to_vec(),
     })
