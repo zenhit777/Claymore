@@ -270,10 +270,73 @@ pub enum DiffusionStepOutcome {
     Skipped,
 }
 
+/// Typed failure of one bounded step (issue #34).
+///
+/// Classification drives the orchestrator's progression policy; it is not
+/// cosmetic. Adapters must classify honestly:
+///
+/// * [`Self::Retryable`] asserts the failed attempt left **no lasting effect**
+///   on model state, so replaying the same step is safe. The orchestrator
+///   replays it under the session's [`DiffusionRetryPolicy`], at most once per
+///   `run_one`, on the same scheduler task. A `Retryable` reported on
+///   `CommitBlock` is a protocol violation (commit is the non-idempotent
+///   boundary): it is reclassified as `Fatal` and the block is never replayed.
+/// * [`Self::BlockRejected`] is only valid on `ValidateBlock` and only for the
+///   block being validated: the block must not be committed. The session ends
+///   `Failed`, the block is never counted, and the rejection is counted in
+///   `blocks_rejected`. Anywhere else it is a protocol violation, reclassified
+///   as `Fatal`.
+/// * [`Self::Fatal`] ends the session immediately: no retry, no resume.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DiffusionStepError {
+    /// Transient failure; the attempt had no lasting effect and the step may
+    /// be replayed under the retry policy.
+    #[error("retryable diffusion step error: {message}")]
+    Retryable { message: String },
+    /// The block under validation is invalid and must never be committed
+    /// (`ValidateBlock` only).
+    #[error("block {block:?} rejected: {reason}")]
+    BlockRejected { block: BlockId, reason: String },
+    /// Unrecoverable failure; the session fails immediately.
+    #[error("{0}")]
+    Fatal(String),
+}
+
+impl From<String> for DiffusionStepError {
+    fn from(message: String) -> Self {
+        Self::Fatal(message)
+    }
+}
+
+impl From<&str> for DiffusionStepError {
+    fn from(message: &str) -> Self {
+        Self::Fatal(message.to_owned())
+    }
+}
+
+/// Configurable progression limit for replaying `Retryable` step failures
+/// (issue #34). Captured per session at `submit`; later changes apply only to
+/// sessions admitted afterwards.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DiffusionRetryPolicy {
+    /// Maximum number of replays for one plan step within one session.
+    /// `0` — the default — preserves the original semantics: the first error,
+    /// of any class, fails the session; nothing is ever replayed.
+    pub max_retries_per_step: u32,
+}
+
 /// Executor boundary implemented by a model adapter. Implementations should
 /// perform one bounded unit of work and return only after it is safe to advance.
 pub trait DiffusionExecutor {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String>;
+    /// Perform one bounded step. The error type is classified (issue #34):
+    /// `Retryable` only when the attempt left no lasting effect,
+    /// `BlockRejected` only at `ValidateBlock`, anything else `Fatal`.
+    /// Returning a bare `String` error remains possible through the
+    /// `From<String>` conversion, where it classifies as `Fatal`.
+    fn execute_step(
+        &mut self,
+        step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError>;
 
     /// Release adapter-owned request state after a terminal session. The
     /// callback runs at a safe step boundary on the adapter bound to the
@@ -359,6 +422,14 @@ pub struct DiffusionMetrics {
     pub steps_skipped: u64,
     /// Terminal notifications whose adapter cleanup returned `Err`.
     pub cleanups_failed: u64,
+    /// Step replays scheduled under a [`DiffusionRetryPolicy`] (issue #34).
+    /// Counted when the replay is granted, never as a completed or failed
+    /// step; the step itself is only counted once, when it terminates.
+    pub steps_retried: u64,
+    /// Blocks whose validation returned [`DiffusionStepError::BlockRejected`]
+    /// (issue #34). A rejected block never commits and never counts in
+    /// `blocks_completed`.
+    pub blocks_rejected: u64,
     /// Cumulative number of blocks admitted across all sessions.
     pub blocks_submitted: u64,
     /// Cumulative number of successfully committed blocks. A block counts
@@ -393,7 +464,19 @@ pub enum DiffusionRunOutcome {
         session_id: DiffusionSessionId,
         task_id: DiffusionTaskId,
         step: DiffusionStep,
-        error: String,
+        error: DiffusionStepError,
+    },
+    /// A `Retryable` step failure was granted a replay under the session's
+    /// retry policy (issue #34). The scheduler task stays running and the
+    /// next `run_one` on the same key resumes the same step — it never
+    /// selects other work first. `retries_remaining` is this step's budget
+    /// left after the granted replay.
+    StepRetryScheduled {
+        session_id: DiffusionSessionId,
+        task_id: DiffusionTaskId,
+        step: DiffusionStep,
+        error: DiffusionStepError,
+        retries_remaining: u32,
     },
     SessionCancelled {
         session_id: DiffusionSessionId,
@@ -479,6 +562,16 @@ pub enum DiffusionSessionReclaim {
     NotTerminal,
 }
 
+/// A granted step replay (issue #34): the running scheduler task is kept,
+/// the same plan step is resumed by the next `run_one` on the owning key.
+#[derive(Debug, Clone, Copy)]
+struct PendingRetry {
+    task: TaskId,
+    index: usize,
+    /// Replays already granted for this step (≥ 1).
+    scheduled: u32,
+}
+
 struct SessionRecord {
     snapshot: DiffusionSessionSnapshot,
     cancellation: CancellationToken,
@@ -486,6 +579,10 @@ struct SessionRecord {
     completed_blocks: usize,
     terminal_notification_pending: bool,
     executor: DiffusionExecutorKey,
+    /// Retry budget captured at admission (issue #34).
+    retry_policy: DiffusionRetryPolicy,
+    /// Set between a granted replay and its resume; `None` otherwise.
+    pending_retry: Option<PendingRetry>,
 }
 
 /// Deterministic block/step orchestrator backed by Claymore's shared task
@@ -513,12 +610,40 @@ pub struct DiffusionOrchestrator {
     next_session_id: u64,
     next_executor_key: u64,
     metrics: DiffusionMetrics,
+    /// Replay budget captured by each `submit` (issue #34).
+    retry_policy: DiffusionRetryPolicy,
+    /// Admission fault seam (issue #38): `Some(i)` makes the `i`-th scheduler
+    /// admission of the next `submit` fail, exercising the mid-chain rollback
+    /// path. Only ever `Some` under `cfg(test)` (the setter is test-only);
+    /// reading an always-`None` option is free in the production build.
+    admission_fault_at: Option<usize>,
 }
 
 impl DiffusionOrchestrator {
     pub fn new(config: SchedulerConfig) -> Result<Self, DiffusionError> {
         let scheduler = Rc::new(RefCell::new(Scheduler::new(config)?));
         Ok(Self::from_shared_scheduler(scheduler))
+    }
+
+    /// Current replay budget for newly submitted sessions (issue #34).
+    pub fn retry_policy(&self) -> DiffusionRetryPolicy {
+        self.retry_policy
+    }
+
+    /// Set the replay budget. Each session captures the policy at `submit`,
+    /// so a change never mutates an in-flight session's progression limits
+    /// (issue #34).
+    pub fn set_retry_policy(&mut self, policy: DiffusionRetryPolicy) {
+        self.retry_policy = policy;
+    }
+
+    /// Arm the admission fault seam (issue #38): the next `submit` fails on
+    /// its `index`-th scheduler admission (0-based), consuming the arm. This
+    /// exercises the mid-chain rollback path, which the public API cannot
+    /// trigger by construction.
+    #[cfg(test)]
+    pub(crate) fn fail_admission_after(&mut self, index: usize) {
+        self.admission_fault_at = Some(index);
     }
 
     /// Build an orchestrator over an existing shared task graph (issue #37):
@@ -536,6 +661,8 @@ impl DiffusionOrchestrator {
             next_session_id: 1,
             next_executor_key: 1,
             metrics: DiffusionMetrics::default(),
+            retry_policy: DiffusionRetryPolicy::default(),
+            admission_fault_at: None,
         }
     }
 
@@ -633,8 +760,13 @@ impl DiffusionOrchestrator {
     }
 
     /// Admit a plan as a serial dependency chain bound to `executor`.
-    /// Equal-priority sessions are FIFO by admission: an earlier session's full
-    /// chain precedes a later session. Higher-priority ready work may run first.
+    /// Higher-priority ready work runs first. At equal priority the rotation
+    /// is fair (issue #33): the first steps are ordered by admission, and
+    /// after each effectively completed step the driving session's successor
+    /// is requeued to the tail of the ready queue, so no session monopolises
+    /// the queue until its plan terminates and independent sessions
+    /// interleave step by step. A terminated, failed or cancelled session
+    /// leaves the rotation immediately (its steps are no longer `Ready`).
     ///
     /// One key serves exactly one session: a second submit on a key whose
     /// session has not been reclaimed yet is rejected with
@@ -676,6 +808,8 @@ impl DiffusionOrchestrator {
                     completed_blocks: 0,
                     terminal_notification_pending: true,
                     executor,
+                    retry_policy: self.retry_policy,
+                    pending_retry: None,
                 },
             );
             self.executors
@@ -694,20 +828,39 @@ impl DiffusionOrchestrator {
         let id = self.allocate_session_id()?;
         let mut tasks = Vec::with_capacity(plan.steps.len());
         let mut previous = None;
-        for _ in &plan.steps {
+        // Consume the (test-only) fault seam for this whole `submit`; reading
+        // an always-`None` option is free in the production build.
+        let admission_fault = self.admission_fault_at.take();
+        for step_index in 0..plan.steps.len() {
             let mut spec = TaskSpec::new(TaskKind::Compute).with_priority(priority);
             if let Some(dependency) = previous {
                 spec = spec.depends_on(dependency);
             }
-            match self.scheduler.borrow_mut().submit(spec) {
+            let admitted = match admission_fault {
+                Some(fault_index) if step_index == fault_index => {
+                    Err(SchedulerError::TaskIdExhausted)
+                }
+                _ => self.scheduler.borrow_mut().submit(spec),
+            };
+            match admitted {
                 Ok(task_id) => {
                     tasks.push(task_id);
                     previous = Some(task_id);
                 }
                 Err(error) => {
-                    // Roll back all tasks admitted for this not-yet-visible session.
-                    for task_id in tasks.iter().copied() {
-                        let _ = self.scheduler.borrow_mut().cancel(task_id);
+                    // Roll back all tasks admitted for this not-yet-visible
+                    // session. Cancelling alone would park them in the
+                    // scheduler's terminal archive (`Cancelled` snapshots,
+                    // reverse edges, cancellation-event log) that no reclaim
+                    // ever reaches, because the session was never visible —
+                    // unbounded shared-graph growth (issue #38). Purge them
+                    // outright so the failed admission leaves no trace.
+                    {
+                        let mut scheduler = self.scheduler.borrow_mut();
+                        for task_id in tasks.iter().copied() {
+                            let _ = scheduler.cancel(task_id);
+                        }
+                        scheduler.forget_terminal_tasks(&tasks);
                     }
                     return Err(error.into());
                 }
@@ -733,6 +886,8 @@ impl DiffusionOrchestrator {
                 completed_blocks: 0,
                 terminal_notification_pending: false,
                 executor,
+                retry_policy: self.retry_policy,
+                pending_retry: None,
             },
         );
         self.executors
@@ -772,6 +927,62 @@ impl DiffusionOrchestrator {
     ) -> Result<DiffusionRunOutcome, DiffusionError> {
         self.validate_binding(executor, adapter)?;
         self.flush_terminal_notifications(executor, adapter);
+
+        // A granted replay precedes any new selection (issue #34): the next
+        // `run_one` on this key resumes the same plan step on the same running
+        // scheduler task. Cancellation is observed at this boundary before the
+        // replay starts, so a cancelled session never performs a new attempt.
+        if let Some(session_id) = self
+            .sessions
+            .iter()
+            .find(|(_, session)| session.executor == executor && session.pending_retry.is_some())
+            .map(|(id, _)| *id)
+        {
+            let retry = self
+                .sessions
+                .get(&session_id)
+                .and_then(|session| session.pending_retry)
+                .expect("the session was selected for its pending retry");
+            let step = self
+                .plans
+                .get(&session_id)
+                .and_then(|plan| plan.steps().get(retry.index))
+                .copied()
+                .expect("a live session's pending retry index is within its plan");
+            let task_id = DiffusionTaskId(retry.task);
+            if self.sessions[&session_id].cancellation.is_cancelled() {
+                let cancelled_before = self.cancelled_task_count(session_id);
+                self.scheduler.borrow_mut().cancel_running(retry.task)?;
+                self.cancel_session_tasks(session_id)?;
+                let cancelled_after = self.cancelled_task_count(session_id);
+                self.metrics.steps_cancelled = self
+                    .metrics
+                    .steps_cancelled
+                    .saturating_add(cancelled_after.saturating_sub(cancelled_before));
+                if let Some(session) = self.sessions.get_mut(&session_id) {
+                    session.pending_retry = None;
+                }
+                self.finish_cancelled(session_id);
+                self.notify_session_end(session_id, executor, adapter);
+                return Ok(DiffusionRunOutcome::SessionCancelled {
+                    session_id,
+                    task_id,
+                    step,
+                });
+            }
+            let execution = self.execute_bounded(step, adapter);
+            return self.finish_step(
+                session_id,
+                retry.task,
+                task_id,
+                step,
+                retry.index,
+                execution,
+                executor,
+                adapter,
+            );
+        }
+
         let started = {
             // The shared graph is driven here with the owning session's
             // filter; the borrow never spans `execute_step`, so adapters can
@@ -844,11 +1055,33 @@ impl DiffusionOrchestrator {
             });
         }
 
+        let execution = self.execute_bounded(step, adapter);
+        self.finish_step(
+            session_id,
+            raw_task_id,
+            task_id,
+            step,
+            index,
+            execution,
+            executor,
+            adapter,
+        )
+    }
+
+    /// Run one bounded adapter call and account its duration by phase. Every
+    /// attempt is timed, including a replayed one: the durations are observed
+    /// executor time, and a replay is real executor time spent (issue #34).
+    fn execute_bounded<E: DiffusionExecutor + ?Sized>(
+        &mut self,
+        step: DiffusionStep,
+        adapter: &mut E,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         let started_at = Instant::now();
         // A panic must not strand the session task in Running forever: unwind is
         // converted into the same failed-step path as an ordinary executor error,
-        // so the session becomes terminal and `on_session_end` still runs
-        // (residency and cache release depend on that notification).
+        // classified `Fatal` (a panicking adapter is never replayed), so the
+        // session becomes terminal and `on_session_end` still runs (residency
+        // and cache release depend on that notification).
         let execution = catch_unwind(AssertUnwindSafe(|| adapter.execute_step(step)))
             .unwrap_or_else(|payload| {
                 let message = payload
@@ -856,7 +1089,9 @@ impl DiffusionOrchestrator {
                     .copied()
                     .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
                     .unwrap_or("diffusion executor panicked with a non-string payload");
-                Err(format!("executor panicked: {message}"))
+                Err(DiffusionStepError::Fatal(format!(
+                    "executor panicked: {message}"
+                )))
             });
         let elapsed_ns = u64::try_from(started_at.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.metrics.execution_duration_ns = self
@@ -881,6 +1116,24 @@ impl DiffusionOrchestrator {
                     self.metrics.commit_duration_ns.saturating_add(elapsed_ns);
             }
         }
+        execution
+    }
+
+    /// Account for one step attempt's result on first execution or on a retry
+    /// resume. One successful or failed step is accounted exactly once,
+    /// whatever the number of attempts it took (issue #34).
+    #[allow(clippy::too_many_arguments)] // per-step attempt context stays explicit
+    fn finish_step<E: DiffusionExecutor + ?Sized>(
+        &mut self,
+        session_id: DiffusionSessionId,
+        raw_task_id: TaskId,
+        task_id: DiffusionTaskId,
+        step: DiffusionStep,
+        index: usize,
+        execution: Result<DiffusionStepOutcome, DiffusionStepError>,
+        executor: DiffusionExecutorKey,
+        adapter: &mut E,
+    ) -> Result<DiffusionRunOutcome, DiffusionError> {
         let cancelled_after_step = self.sessions[&session_id].cancellation.is_cancelled();
         match execution {
             Ok(outcome) => {
@@ -888,6 +1141,23 @@ impl DiffusionOrchestrator {
                 // task completes whatever the adapter reported, and the plan
                 // advances so a stopped adapter still closes its session.
                 self.scheduler.borrow_mut().complete(raw_task_id)?;
+                // Fair inter-session rotation (issue #33): completing this step
+                // has made the session's next chained step `Ready`; requeuing
+                // it to the tail lets the other equal-priority sessions' ready
+                // steps be selected first, so a session never monopolises the
+                // ready queue until its plan terminates. The operation is
+                // inert for a missing successor, for a session cancelled right
+                // after this step (its successors are already cancelled), and
+                // across priority bands, so the scheduler ordering contract —
+                // priority-descending, FIFO by ready-queue arrival — is kept.
+                if let Some(next_task) = self
+                    .sessions
+                    .get(&session_id)
+                    .and_then(|session| session.tasks.get(index + 1))
+                    .copied()
+                {
+                    self.scheduler.borrow_mut().requeue_ready_last(next_task)?;
+                }
                 // Account for effective work only (P10): a short-circuited step
                 // never counts as a completed step nor commits its block.
                 match outcome {
@@ -903,6 +1173,7 @@ impl DiffusionOrchestrator {
                     .sessions
                     .get_mut(&session_id)
                     .ok_or(DiffusionError::UnknownSession(session_id))?;
+                session.pending_retry = None;
                 session.snapshot.completed_steps += 1;
                 if matches!(step, DiffusionStep::CommitBlock { .. })
                     && matches!(outcome, DiffusionStepOutcome::Executed)
@@ -939,36 +1210,144 @@ impl DiffusionOrchestrator {
                     })
                 }
             }
-            Err(error) => {
-                // Dependants cascade to Cancelled through the scheduler; the
-                // delta around `fail` counts exactly the tasks this failure
-                // cancelled (P5).
-                let cancelled_before = self.cancelled_task_count(session_id);
-                self.scheduler.borrow_mut().fail(raw_task_id)?;
-                let cancelled_after = self.cancelled_task_count(session_id);
-                self.metrics.steps_failed = self.metrics.steps_failed.saturating_add(1);
-                self.metrics.steps_cancelled = self
-                    .metrics
-                    .steps_cancelled
-                    .saturating_add(cancelled_after.saturating_sub(cancelled_before));
-                let session = self
-                    .sessions
-                    .get_mut(&session_id)
-                    .ok_or(DiffusionError::UnknownSession(session_id))?;
-                session.snapshot.state = DiffusionSessionState::Failed;
-                session.snapshot.current_step = None;
-                session.snapshot.error = Some(error.clone());
-                session.terminal_notification_pending = true;
-                self.metrics.sessions_failed = self.metrics.sessions_failed.saturating_add(1);
-                self.notify_session_end(session_id, executor, adapter);
-                Ok(DiffusionRunOutcome::StepFailed {
+            Err(error) => self.fail_or_retry_step(
+                session_id,
+                raw_task_id,
+                task_id,
+                step,
+                index,
+                error,
+                executor,
+                adapter,
+            ),
+        }
+    }
+
+    /// Apply the typed-error phase rules and the session's progression limit
+    /// (issue #34): a `Retryable` failure on a replay-eligible step replays
+    /// the same scheduler task while the budget lasts; everything else —
+    /// exhausted budget, rejection, fatal, protocol violation — fails the
+    /// session through the one deterministic terminal path.
+    #[allow(clippy::too_many_arguments)] // per-step attempt context stays explicit
+    fn fail_or_retry_step<E: DiffusionExecutor + ?Sized>(
+        &mut self,
+        session_id: DiffusionSessionId,
+        raw_task_id: TaskId,
+        task_id: DiffusionTaskId,
+        step: DiffusionStep,
+        index: usize,
+        mut error: DiffusionStepError,
+        executor: DiffusionExecutorKey,
+        adapter: &mut E,
+    ) -> Result<DiffusionRunOutcome, DiffusionError> {
+        enum Classified {
+            Retryable,
+            Rejected,
+            Terminal,
+        }
+        let mut classified = match (&step, &error) {
+            (
+                DiffusionStep::ValidateBlock { block },
+                DiffusionStepError::BlockRejected {
+                    block: rejected, ..
+                },
+            ) if *block == *rejected => Classified::Rejected,
+            (_, DiffusionStepError::Retryable { .. })
+                if !matches!(step, DiffusionStep::CommitBlock { .. }) =>
+            {
+                Classified::Retryable
+            }
+            _ => Classified::Terminal,
+        };
+        // Protocol violations are reclassified deterministically as `Fatal`
+        // before anything else, so an out-of-phase rejection is never counted
+        // as a block rejection and a commit is never replayed.
+        if matches!(classified, Classified::Terminal) {
+            error = match (step, error) {
+                (DiffusionStep::CommitBlock { .. }, DiffusionStepError::Retryable { message }) => {
+                    DiffusionStepError::Fatal(format!(
+                        "retryable error at the commit boundary is never replayed \
+                         (non-idempotent commit): {message}"
+                    ))
+                }
+                (_, DiffusionStepError::BlockRejected { block, reason }) => {
+                    DiffusionStepError::Fatal(format!(
+                        "block rejection is only valid at ValidateBlock; \
+                         {block:?} was rejected outside validation: {reason}"
+                    ))
+                }
+                (_, other) => other,
+            };
+        }
+
+        let mut exhaustion_recorded = false;
+        if matches!(classified, Classified::Retryable) {
+            let policy = self.sessions[&session_id].retry_policy;
+            let scheduled = self
+                .sessions
+                .get(&session_id)
+                .and_then(|session| session.pending_retry)
+                .map_or(0_u32, |retry| retry.scheduled);
+            if scheduled < policy.max_retries_per_step {
+                let remaining = policy.max_retries_per_step - scheduled - 1;
+                if let Some(session) = self.sessions.get_mut(&session_id) {
+                    session.pending_retry = Some(PendingRetry {
+                        task: raw_task_id,
+                        index,
+                        scheduled: scheduled + 1,
+                    });
+                }
+                self.metrics.steps_retried = self.metrics.steps_retried.saturating_add(1);
+                return Ok(DiffusionRunOutcome::StepRetryScheduled {
                     session_id,
                     task_id,
                     step,
                     error,
-                })
+                    retries_remaining: remaining,
+                });
             }
+            // Progression limit reached: the last typed error is reported
+            // unchanged on the outcome (classification survives), while the
+            // snapshot records explicitly that the exhaustion ended the run.
+            classified = Classified::Terminal;
+            exhaustion_recorded = true;
         }
+
+        // Dependants cascade to Cancelled through the scheduler; the
+        // delta around `fail` counts exactly the tasks this failure
+        // cancelled (P5).
+        let cancelled_before = self.cancelled_task_count(session_id);
+        self.scheduler.borrow_mut().fail(raw_task_id)?;
+        let cancelled_after = self.cancelled_task_count(session_id);
+        self.metrics.steps_failed = self.metrics.steps_failed.saturating_add(1);
+        self.metrics.steps_cancelled = self
+            .metrics
+            .steps_cancelled
+            .saturating_add(cancelled_after.saturating_sub(cancelled_before));
+        if matches!(classified, Classified::Rejected) {
+            self.metrics.blocks_rejected = self.metrics.blocks_rejected.saturating_add(1);
+        }
+        let session = self
+            .sessions
+            .get_mut(&session_id)
+            .ok_or(DiffusionError::UnknownSession(session_id))?;
+        session.pending_retry = None;
+        session.snapshot.state = DiffusionSessionState::Failed;
+        session.snapshot.current_step = None;
+        session.snapshot.error = Some(if exhaustion_recorded {
+            format!("retry attempts exhausted: {error}")
+        } else {
+            error.to_string()
+        });
+        session.terminal_notification_pending = true;
+        self.metrics.sessions_failed = self.metrics.sessions_failed.saturating_add(1);
+        self.notify_session_end(session_id, executor, adapter);
+        Ok(DiffusionRunOutcome::StepFailed {
+            session_id,
+            task_id,
+            step,
+            error,
+        })
     }
 
     /// Cancel a queued session. Running work is cancelled cooperatively through
@@ -1324,6 +1703,25 @@ impl DiffusionOrchestrator {
         self.task_index.contains_key(&task_id)
     }
 
+    /// The orchestrator's own ready steps in scheduler selection order
+    /// (priority-descending, FIFO by ready-queue arrival) — exactly the order
+    /// a cross-session driver would consume them (issue #33). On the shared
+    /// graph, foreign work (opaque requests) is excluded: only step tasks of
+    /// live sessions bound to this orchestrator are listed. A fair host drives
+    /// the head of this rotation; a terminated, failed or cancelled session
+    /// leaves it immediately, and after each completed step the driving
+    /// session's successor re-arrives at the tail, so equal-priority sessions
+    /// alternate. Observation only: nothing is started.
+    pub fn ready_steps(&self) -> Vec<DiffusionTaskId> {
+        self.scheduler
+            .borrow()
+            .ready_tasks(TaskKind::Compute)
+            .into_iter()
+            .filter(|task_id| self.task_index.contains_key(task_id))
+            .map(DiffusionTaskId)
+            .collect()
+    }
+
     /// The ordered scheduler identities of one session's plan steps. Ids are
     /// known at admission (the whole chain is submitted up-front), so a host
     /// can wire cross-domain dependencies — e.g. make a device transfer
@@ -1357,10 +1755,13 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    struct Recorder(RefCell<Vec<DiffusionStep>>, AdapterInstanceId);
+    struct Recorder(Vec<DiffusionStep>, AdapterInstanceId);
     impl DiffusionExecutor for Recorder {
-        fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
-            self.0.borrow_mut().push(step);
+        fn execute_step(
+            &mut self,
+            step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
+            self.0.push(step);
             Ok(DiffusionStepOutcome::Executed)
         }
         fn adapter_instance_id(&self) -> AdapterInstanceId {
@@ -1394,9 +1795,9 @@ mod tests {
 
     #[test]
     fn adapter_instance_identity_survives_a_move_and_differs_across_instances() {
-        let first = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let first = Recorder(Vec::new(), AdapterInstanceId::new());
         let first_id = first.adapter_instance_id();
-        let second = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let second = Recorder(Vec::new(), AdapterInstanceId::new());
         assert_ne!(first_id, second.adapter_instance_id());
         // The same instance moved into a new binding keeps its identity —
         // unlike an address, which changes on move and is recycled on realloc.
@@ -1433,12 +1834,10 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.steps.set(self.steps.get() + 1);
                 let Ok(guard) = self.graph.try_borrow_mut() else {
-                    return Err(
-                        "shared graph is still borrowed while the step executes".to_string()
-                    );
+                    return Err("shared graph is still borrowed while the step executes".into());
                 };
                 // Foreign work is still selectable while the graph is free,
                 // which is the property the request plane relies on.
@@ -1512,7 +1911,7 @@ mod tests {
     #[test]
     fn executes_multiple_blocks_in_deterministic_order() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -1528,7 +1927,7 @@ mod tests {
             orchestrator.session(id).unwrap().state,
             DiffusionSessionState::Completed
         );
-        assert_eq!(recorder.0.borrow().len(), 9);
+        assert_eq!(recorder.0.len(), 9);
         assert_eq!(orchestrator.metrics().steps_completed, 9);
     }
 
@@ -1539,7 +1938,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 if !self.0 {
                     self.0 = true;
                     Err("synthetic failure".into())
@@ -1586,7 +1985,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.0.cancel();
                 Ok(DiffusionStepOutcome::Executed)
             }
@@ -1615,7 +2014,7 @@ mod tests {
         let token = CancellationToken::new();
         token.cancel();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token, TaskPriority::Normal, key)
@@ -1631,7 +2030,7 @@ mod tests {
     fn token_cancellation_after_admission_prevents_step_execution() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -1641,7 +2040,7 @@ mod tests {
             orchestrator.run_one(key, &mut recorder).unwrap(),
             DiffusionRunOutcome::SessionCancelled { .. }
         ));
-        assert!(recorder.0.borrow().is_empty());
+        assert!(recorder.0.is_empty());
         assert_eq!(
             orchestrator.session(id).unwrap().state,
             DiffusionSessionState::Cancelled
@@ -1651,7 +2050,7 @@ mod tests {
     #[test]
     fn queued_session_can_be_cancelled_before_execution() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         let id = orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -1664,11 +2063,16 @@ mod tests {
         assert_eq!(orchestrator.scheduler().ready_count(TaskKind::Compute), 0);
     }
 
+    /// A host that drives one key exclusively runs that session to completion
+    /// and cannot consume the other session's steps: the fairness rotation
+    /// (issue #33) governs the ready queue's selection order, not an
+    /// obligation to interleave across separate owners. Cross-session
+    /// alternation is proven in `tests/issue_33_fair_round_robin.rs`.
     #[test]
-    fn equal_priority_sessions_are_fifo_and_not_interleaved() {
+    fn driving_one_key_to_completion_leaves_the_other_session_queued() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder_a = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
-        let recorder_b = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder_a = Recorder(Vec::new(), AdapterInstanceId::new());
+        let recorder_b = Recorder(Vec::new(), AdapterInstanceId::new());
         let key_a = orchestrator.register_executor(&recorder_a).unwrap();
         let key_b = orchestrator.register_executor(&recorder_b).unwrap();
         let first = orchestrator
@@ -1694,8 +2098,8 @@ mod tests {
             orchestrator.session(second).unwrap().state,
             DiffusionSessionState::Queued
         );
-        assert_eq!(recorder_a.0.borrow().len(), plan().steps().len());
-        assert!(recorder_b.0.borrow().is_empty());
+        assert_eq!(recorder_a.0.len(), plan().steps().len());
+        assert!(recorder_b.0.is_empty());
     }
 
     #[test]
@@ -1729,7 +2133,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 if !self.0 {
                     self.0 = true;
                     Err("failure".into())
@@ -1795,7 +2199,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.0.cancel();
                 Ok(DiffusionStepOutcome::Executed)
             }
@@ -1825,7 +2229,10 @@ mod tests {
     }
 
     impl DiffusionExecutor for CleanupRecorder {
-        fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        fn execute_step(
+            &mut self,
+            _step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
             Ok(DiffusionStepOutcome::Executed)
         }
 
@@ -1921,7 +2328,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.token.cancel();
                 Ok(DiffusionStepOutcome::Executed)
             }
@@ -1966,7 +2373,10 @@ mod tests {
         ended: Vec<DiffusionSessionState>,
     }
     impl DiffusionExecutor for Panicking {
-        fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        fn execute_step(
+            &mut self,
+            _step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
             panic!("synthetic adapter panic");
         }
         fn adapter_instance_id(&self) -> AdapterInstanceId {
@@ -2044,7 +2454,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.calls.push(step);
                 Ok(DiffusionStepOutcome::Executed)
             }
@@ -2113,7 +2523,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.steps += 1;
                 Ok(DiffusionStepOutcome::Executed)
             }
@@ -2182,7 +2592,7 @@ mod tests {
     fn pre_step_cancellation_counts_every_cancelled_step() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -2203,7 +2613,7 @@ mod tests {
     fn boundary_cancellation_after_a_step_counts_all_remaining_steps() {
         let token = CancellationToken::new();
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), token.clone(), TaskPriority::Normal, key)
@@ -2232,7 +2642,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 if !self.0 {
                     self.0 = true;
                     Err("synthetic failure".into())
@@ -2244,7 +2654,7 @@ mod tests {
                 self.1
             }
         }
-        let idle = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let idle = Recorder(Vec::new(), AdapterInstanceId::new());
         let mut failing = FailOnce(false, AdapterInstanceId::new());
         let key_a = orchestrator.register_executor(&idle).unwrap();
         let key_b = orchestrator.register_executor(&failing).unwrap();
@@ -2355,7 +2765,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 if self.stopped {
                     return Ok(DiffusionStepOutcome::Skipped);
                 }
@@ -2413,7 +2823,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 Ok(DiffusionStepOutcome::Executed)
             }
             fn adapter_instance_id(&self) -> AdapterInstanceId {
@@ -2515,11 +2925,11 @@ mod tests {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut foreign_orchestrator =
             DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let foreign_adapter = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let foreign_adapter = Recorder(Vec::new(), AdapterInstanceId::new());
         let foreign = foreign_orchestrator
             .register_executor(&foreign_adapter)
             .unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         assert!(matches!(
             orchestrator.run_one(foreign, &mut recorder),
             Err(DiffusionError::UnknownExecutor(_))
@@ -2584,7 +2994,7 @@ mod tests {
     #[test]
     fn diffusion_task_ids_are_typed_and_distinct_per_step() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
-        let mut recorder = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
         let key = orchestrator.register_executor(&recorder).unwrap();
         orchestrator
             .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
@@ -2603,5 +3013,53 @@ mod tests {
             other => panic!("unexpected outcome: {other:?}"),
         };
         assert_ne!(task_id, again);
+    }
+
+    /// Issue #38: admission rollback must leave no trace. Scheduler tasks
+    /// admitted before a mid-chain failure must be purged from the shared
+    /// graph entirely — not left `Cancelled` snapshots that keep growing it —
+    /// and the graph, the task index, the session map and the metrics all
+    /// return to their pre-`submit` state, with the rolled-back raw ids
+    /// claiming no session ownership.
+    #[test]
+    fn admission_rollback_purges_the_partial_chain_from_the_graph() {
+        let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
+        let mut recorder = Recorder(Vec::new(), AdapterInstanceId::new());
+        let key = orchestrator.register_executor(&recorder).unwrap();
+        // Inject a scheduler-side failure on the third task of the chain: the
+        // first two tasks have been admitted and rollback must make them
+        // fully disappear.
+        orchestrator.fail_admission_after(2);
+        let error = orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap_err();
+        assert!(matches!(error, DiffusionError::Scheduler(_)), "{error}");
+        // No visible session, no index entry (so no rolled-back raw id can
+        // claim session ownership), no metric spent.
+        assert_eq!(orchestrator.retained_sessions(), 0);
+        assert_eq!(orchestrator.retained_tasks(), 0);
+        assert_eq!(orchestrator.metrics().sessions_submitted, 0);
+        assert_eq!(orchestrator.metrics().blocks_submitted, 0);
+        // The partial chain is gone from the shared graph, not parked in
+        // `Cancelled` terminal state where it would keep growing the graph and
+        // leak through every host's cancellation-event cursor. A plain
+        // `cancel` rollback would leave both admitted tasks here; a real purge
+        // removes them from the terminal archive, the reverse edges and the
+        // cancellation-event log at once.
+        let leaked = orchestrator.scheduler().cancelled_task_ids();
+        assert!(
+            leaked.is_empty(),
+            "rollback left cancelled tasks in the shared graph: {leaked:?}"
+        );
+        // The executor key survived the rollback and is reusable: a failed
+        // admission never marks the adapter busy.
+        orchestrator
+            .submit(plan(), CancellationToken::new(), TaskPriority::Normal, key)
+            .unwrap();
+        assert_eq!(orchestrator.retained_tasks(), 9);
+        assert!(matches!(
+            orchestrator.run_one(key, &mut recorder).unwrap(),
+            DiffusionRunOutcome::StepCompleted { .. }
+        ));
     }
 }

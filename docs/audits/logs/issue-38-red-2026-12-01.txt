@@ -1,0 +1,20 @@
+     Running unittests src/lib.rs (target/debug/build/claymore-runtime/9d24593c5ba927b1/out/claymore_runtime-9d24593c5ba927b1)
+
+running 1 test
+test diffusion::tests::admission_rollback_purges_the_partial_chain_from_the_graph ... FAILED
+
+failures:
+
+---- diffusion::tests::admission_rollback_purges_the_partial_chain_from_the_graph stdout ----
+
+thread 'diffusion::tests::admission_rollback_purges_the_partial_chain_from_the_graph' (703835) panicked at crates/claymore-runtime/src/diffusion.rs:3040:9:
+rollback left cancelled tasks in the shared graph: [TaskId(1), TaskId(2)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    diffusion::tests::admission_rollback_purges_the_partial_chain_from_the_graph
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 62 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p claymore-runtime --lib`

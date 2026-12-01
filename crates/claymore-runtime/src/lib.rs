@@ -660,6 +660,7 @@ pub mod diffusion;
 pub use diffusion::{
     AdapterInstanceId, BlockId, DiffusionError, DiffusionExecutor, DiffusionExecutorKey,
     DiffusionMetrics, DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport,
-    DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionReclaim, DiffusionSessionSnapshot,
-    DiffusionSessionState, DiffusionStep, DiffusionStepOutcome, DiffusionTaskId,
+    DiffusionRetryPolicy, DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionReclaim,
+    DiffusionSessionSnapshot, DiffusionSessionState, DiffusionStep, DiffusionStepError,
+    DiffusionStepOutcome, DiffusionTaskId,
 };

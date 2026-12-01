@@ -1,0 +1,51 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running `target/debug/examples/diffusion_synthetic`
+== 1. register adapter instances (one live key per instance) ==
+== 2. submit three sessions (whole step chain admitted up-front) ==
+  admitted chains: clean=10 steps, flaky=10 steps, doomed=10 steps (all known at submit)
+== 3. drive the fair rotation, one bounded step per call ==
+      exec #1  prepare
+      exec #1  prepare
+      exec #1  prepare
+      exec #2  denoise
+  → Retryable failure: replay granted on the same task, 0 left
+      exec #2  denoise
+      exec #3  denoise
+      exec #3  denoise
+      exec #4  validate
+      exec #4  validate
+      exec #5  commit
+      exec #5  commit
+      exec #6  prepare
+  → cancellation requested for the doomed session
+  → session Cancelled
+      exec #7  denoise
+      exec #8  denoise
+      exec #9  validate
+      exec #10 commit
+  → session Completed
+      exec #3  denoise
+      exec #4  denoise
+      exec #5  validate
+      exec #6  commit
+      exec #7  prepare
+      exec #8  denoise
+      exec #9  denoise
+      exec #10 validate
+      exec #11 commit
+  → session Completed
+== 4. terminal states ==
+  clean : Completed (10/10)
+  flaky : Completed (10/10)
+  doomed: Cancelled (5/10)
+== 5. metrics (exact, no double counting) ==
+  sessions   : submitted=3 completed=2 failed=0 cancelled=1
+  steps      : started=26 completed=25 failed=0 cancelled=5 skipped=0 retried=1
+  blocks     : submitted=6 completed=5 pending=0 rejected=0
+  executor ns: prepare=8650 denoise=12980 validate=6390 commit=6350 (sum=34370)
+  cleanups_failed=0
+== 6. bounded retention ==
+  retained before reclaim: sessions=3 tasks=30
+  reclaimed: [DiffusionSessionId(1), DiffusionSessionId(2), DiffusionSessionId(3)]
+  retained after reclaim: sessions=0 tasks=0 (deferred: [])
+== done: 27 rotation-driven calls, all invariants asserted ==

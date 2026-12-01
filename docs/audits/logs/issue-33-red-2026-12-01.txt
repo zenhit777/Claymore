@@ -1,0 +1,110 @@
+   Compiling claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+error[E0599]: no method named `ready_steps` found for mutable reference `&mut DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:111:10
+    |
+110 |     let head = *orchestrator
+111 |         .ready_steps()
+    |          ^^^^^^^^^^^ method not found in `&mut DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:145:54
+    |
+145 |     let initial: Vec<DiffusionTaskId> = orchestrator.ready_steps();
+    |                                                      ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:159:22
+    |
+159 |         orchestrator.ready_steps(),
+    |                      ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:182:26
+    |
+182 |     assert!(orchestrator.ready_steps().is_empty());
+    |                          ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0308]: mismatched types
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:211:23
+    |
+211 |             if done < steps {
+    |                ----   ^^^^^ expected `u64`, found `u32`
+    |                |
+    |                expected because this is `u64`
+    |
+help: you can convert a `u32` to a `u64`
+    |
+211 |             if done < steps.into() {
+    |                            +++++++
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:231:26
+    |
+231 |     assert!(orchestrator.ready_steps().is_empty());
+    |                          ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:244:22
+    |
+244 |         orchestrator.ready_steps(),
+    |                      ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:253:22
+    |
+253 |         orchestrator.ready_steps(),
+    |                      ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:262:22
+    |
+262 |         orchestrator.ready_steps(),
+    |                      ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:299:22
+    |
+299 |         orchestrator.ready_steps(),
+    |                      ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:309:26
+    |
+309 |     assert!(orchestrator.ready_steps().is_empty());
+    |                          ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:329:34
+    |
+329 |     let remaining = orchestrator.ready_steps();
+    |                                  ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:349:26
+    |
+349 |     assert!(orchestrator.ready_steps().is_empty());
+    |                          ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:373:30
+    |
+373 |         assert!(orchestrator.ready_steps().contains(&idle.tasks[0]));
+    |                              ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:408:29
+    |
+408 |     assert_eq!(orchestrator.ready_steps()[0], b.tasks[0]);
+    |                             ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0599]: no method named `ready_steps` found for struct `DiffusionOrchestrator` in the current scope
+   --> crates/claymore-runtime/tests/issue_33_fair_round_robin.rs:414:29
+    |
+414 |     assert_eq!(orchestrator.ready_steps()[0], b.tasks[0]);
+    |                             ^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+Some errors have detailed explanations: E0308, E0599.
+For more information about an error, try `rustc --explain E0308`.
+error: could not compile `claymore-runtime` (test "issue_33_fair_round_robin") due to 16 previous errors

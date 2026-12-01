@@ -18,10 +18,10 @@ use thiserror::Error;
 
 use crate::{
     CancellationToken, DiffusionError, DiffusionExecutor, DiffusionExecutorKey, DiffusionMetrics,
-    DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport, DiffusionRunOutcome,
-    DiffusionSessionId, DiffusionSessionReclaim, DiffusionSessionSnapshot, DiffusionSessionState,
-    DiffusionTaskId, ExecutionReport, GenerationStrategy, HardwareProfile, HardwareProfileError,
-    RequestInput, RequestState, Runtime, RuntimeConfig, RuntimeError,
+    DiffusionOrchestrator, DiffusionPlan, DiffusionReclaimReport, DiffusionRetryPolicy,
+    DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionReclaim, DiffusionSessionSnapshot,
+    DiffusionSessionState, DiffusionTaskId, ExecutionReport, GenerationStrategy, HardwareProfile,
+    HardwareProfileError, RequestInput, RequestState, Runtime, RuntimeConfig, RuntimeError,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -242,12 +242,34 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
 
     /// Execute at most one ready diffusion step of the session owned by
     /// `executor`, on the adapter instance the key was registered with.
+    /// A granted step replay (issue #34) resumes before any new selection:
+    /// the next call on the same key re-runs the failed step, never other
+    /// work.
     pub fn run_diffusion_one<E: DiffusionExecutor + ?Sized>(
         &mut self,
         executor: DiffusionExecutorKey,
         adapter: &mut E,
     ) -> Result<DiffusionRunOutcome, ScheduledRuntimeError> {
         Ok(self.diffusion.run_one(executor, adapter)?)
+    }
+
+    /// The replay budget applied to diffusion sessions submitted from now on
+    /// (issue #34); already-admitted sessions keep the policy captured at
+    /// their `submit`.
+    pub fn diffusion_retry_policy(&self) -> DiffusionRetryPolicy {
+        self.diffusion.retry_policy()
+    }
+
+    /// Set the replay budget for future diffusion submissions (issue #34).
+    pub fn set_diffusion_retry_policy(&mut self, policy: DiffusionRetryPolicy) {
+        self.diffusion.set_retry_policy(policy);
+    }
+
+    /// The diffusion orchestrator's ready steps in scheduler selection order
+    /// (issue #33 fairness rotation), with foreign request/transfer work
+    /// excluded.
+    pub fn ready_diffusion_steps(&self) -> Vec<DiffusionTaskId> {
+        self.diffusion.ready_steps()
     }
 
     pub fn diffusion_session(
@@ -902,7 +924,7 @@ mod tests {
     fn scheduled_runtime_facade_drives_diffusion_sessions() {
         use crate::{
             AdapterInstanceId, BlockId, DiffusionExecutor, DiffusionPlan, DiffusionRunOutcome,
-            DiffusionStep, DiffusionStepOutcome,
+            DiffusionStep, DiffusionStepError, DiffusionStepOutcome,
         };
 
         struct StepCounter(Cell<usize>, AdapterInstanceId);
@@ -910,7 +932,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 self.0.set(self.0.get() + 1);
                 Ok(DiffusionStepOutcome::Executed)
             }
@@ -961,7 +983,7 @@ mod tests {
     fn diffusion_and_request_task_identifier_spaces_cannot_be_confused() {
         use crate::{
             AdapterInstanceId, BlockId, DiffusionExecutor, DiffusionPlan, DiffusionRunOutcome,
-            DiffusionStep, DiffusionStepOutcome,
+            DiffusionStep, DiffusionStepError, DiffusionStepOutcome,
         };
 
         struct Nop(AdapterInstanceId);
@@ -969,7 +991,7 @@ mod tests {
             fn execute_step(
                 &mut self,
                 _step: DiffusionStep,
-            ) -> Result<DiffusionStepOutcome, String> {
+            ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
                 Ok(DiffusionStepOutcome::Executed)
             }
             fn adapter_instance_id(&self) -> AdapterInstanceId {

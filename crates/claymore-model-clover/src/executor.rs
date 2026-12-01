@@ -6,7 +6,7 @@
 
 use claymore_runtime::diffusion::{
     AdapterInstanceId, BlockId, DiffusionExecutor, DiffusionSessionId, DiffusionSessionState,
-    DiffusionStep, DiffusionStepOutcome,
+    DiffusionStep, DiffusionStepError, DiffusionStepOutcome,
 };
 use thiserror::Error;
 
@@ -453,9 +453,17 @@ impl<B: CloverGraphBackend> CloverDiffusionExecutor<B> {
 }
 
 impl<B: CloverGraphBackend> DiffusionExecutor for CloverDiffusionExecutor<B> {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
+        // Every Clover step mutates request-local model state (generated
+        // tokens, penalty state, canvas position), so no failed step is ever
+        // replay-safe: internal failures are classified `Fatal`, never
+        // `Retryable` (issue #34). A rejected block is decided inside
+        // `execute_step_inner`'s confidence gate, not by the strategy layer.
         self.execute_step_inner(step)
-            .map_err(|error| error.to_string())
+            .map_err(|error| DiffusionStepError::Fatal(error.to_string()))
     }
 
     fn adapter_instance_id(&self) -> AdapterInstanceId {

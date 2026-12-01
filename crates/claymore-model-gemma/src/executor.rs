@@ -12,7 +12,7 @@
 //! backend state stay inside this adapter.
 
 use claymore_runtime::diffusion::{
-    AdapterInstanceId, DiffusionExecutor, DiffusionStep, DiffusionStepOutcome,
+    AdapterInstanceId, DiffusionExecutor, DiffusionStep, DiffusionStepError, DiffusionStepOutcome,
 };
 use claymore_runtime::CancellationToken;
 use thiserror::Error;
@@ -422,11 +422,20 @@ impl<B: DiffusionGemmaBackend> GemmaDiffusionExecutor<B> {
 }
 
 impl<B: DiffusionGemmaBackend> DiffusionExecutor for GemmaDiffusionExecutor<B> {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
+        // Gemma steps mutate canvas and denoiser state, so a failed attempt
+        // is never replay-safe: internal failures classify as `Fatal`
+        // (issue #34). Validation outcomes that invalidate a block stay
+        // `Fatal` here — this adapter has no replay-safe rejection evidence
+        // yet, and misclassifying a canvas-affecting failure as replayable
+        // would be exactly the corruption the contract forbids.
         if self.cancellation.is_cancelled() {
             let error = GemmaExecutorError::Cancelled;
             self.last_error = Some(GemmaExecutorError::Cancelled);
-            return Err(error.to_string());
+            return Err(DiffusionStepError::Fatal(error.to_string()));
         }
         let outcome = match step {
             DiffusionStep::PrepareBlock { block } => self.prepare(block),
@@ -439,7 +448,7 @@ impl<B: DiffusionGemmaBackend> DiffusionExecutor for GemmaDiffusionExecutor<B> {
             Err(error) => {
                 let message = error.to_string();
                 self.last_error = Some(error);
-                Err(message)
+                Err(DiffusionStepError::Fatal(message))
             }
         }
     }
@@ -631,7 +640,7 @@ mod tests {
                 iteration: 0,
             })
             .unwrap_err();
-        assert!(error.contains("not prepared"), "{error}");
+        assert!(error.to_string().contains("not prepared"), "{error}");
 
         executor
             .execute_step(DiffusionStep::PrepareBlock { block })
@@ -642,7 +651,10 @@ mod tests {
                 iteration: 3,
             })
             .unwrap_err();
-        assert!(error.contains("expected denoising iteration 0"), "{error}");
+        assert!(
+            error.to_string().contains("expected denoising iteration 0"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -660,7 +672,7 @@ mod tests {
                 iteration: 0,
             })
             .unwrap_err();
-        assert!(error.contains("backend failure"), "{error}");
+        assert!(error.to_string().contains("backend failure"), "{error}");
         assert!(matches!(
             executor.last_error(),
             Some(GemmaExecutorError::Backend(_))
@@ -675,7 +687,7 @@ mod tests {
         let error = executor
             .execute_step(DiffusionStep::PrepareBlock { block: BlockId(0) })
             .unwrap_err();
-        assert!(error.contains("cancelled"), "{error}");
+        assert!(error.to_string().contains("cancelled"), "{error}");
     }
 
     #[test]

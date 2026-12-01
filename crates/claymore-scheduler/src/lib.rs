@@ -302,10 +302,58 @@ impl Scheduler {
     }
 
     /// Start the highest-priority ready task from one queue. Equal-priority
-    /// tasks retain submission order. Returns None when no task is ready or
-    /// when the concurrent prefetch limit has been reached.
+    /// tasks retain their ready-queue arrival order (submission order, or the
+    /// time of a [`Self::requeue_ready_last`]). Returns None when no task is
+    /// ready or when the concurrent prefetch limit has been reached.
     pub fn start_next(&mut self, kind: TaskKind) -> Option<TaskId> {
         self.start_next_where(kind, |_| true)
+    }
+
+    /// The ready tasks of one queue in selection order (priority-descending,
+    /// FIFO within a priority): exactly the order [`Self::start_next`] would
+    /// consume them, including entries a filtered [`Self::start_next_where`]
+    /// would defer. Observation only — no state changes.
+    pub fn ready_tasks(&self, kind: TaskKind) -> Vec<TaskId> {
+        self.ready[queue_index(kind)]
+            .iter()
+            .map(|(_, _, task_id)| *task_id)
+            .collect()
+    }
+
+    /// Move a `Ready` task to the tail of its own priority band within its
+    /// queue: it stays behind every higher-priority ready task and behind all
+    /// equal-priority ones, so the next equal-priority selection prefers work
+    /// that has been waiting longer. Returns `Ok(true)` when the task was
+    /// requeued, `Ok(false)` when it is not `Ready` (nothing moves; blocked,
+    /// running and terminal tasks are untouched), and `UnknownTask` only for
+    /// an id the graph never held.
+    ///
+    /// This is the fairness lever for orchestration layers that pre-admit a
+    /// chained plan (issue #33): after a step completes, its successor is
+    /// requeued so equal-priority sessions alternate. The queue contract —
+    /// priority-descending, FIFO within a priority by ready-queue arrival —
+    /// is unchanged: the requeued task simply re-arrives.
+    pub fn requeue_ready_last(&mut self, id: TaskId) -> Result<bool, SchedulerError> {
+        let Some(task) = self.tasks.get_mut(&id) else {
+            if self.terminal.contains_key(&id) {
+                return Ok(false);
+            }
+            return Err(SchedulerError::UnknownTask(id));
+        };
+        if task.state != TaskState::Ready {
+            return Ok(false);
+        }
+        self.remove_ready(id);
+        let task = self.tasks.get_mut(&id).expect("active task exists");
+        let sequence = self.next_sequence;
+        let next_sequence = self
+            .next_sequence
+            .checked_add(1)
+            .ok_or(SchedulerError::TaskIdExhausted)?;
+        task.sequence = sequence;
+        self.next_sequence = next_sequence;
+        self.insert_ready(id);
+        Ok(true)
     }
 
     /// Like [`Scheduler::start_next`], but only considers tasks accepted by
@@ -866,6 +914,96 @@ mod tests {
         assert_eq!(
             Scheduler::new(config).err(),
             Some(SchedulerError::InvalidConfig)
+        );
+    }
+
+    // ---- issue #33 fairness primitives -------------------------------------
+
+    #[test]
+    fn ready_tasks_expose_selection_order() {
+        let mut scheduler = Scheduler::new(SchedulerConfig::default()).unwrap();
+        let low = scheduler
+            .submit(TaskSpec::new(TaskKind::Compute).with_priority(TaskPriority::Low))
+            .unwrap();
+        let high = scheduler
+            .submit(TaskSpec::new(TaskKind::Compute).with_priority(TaskPriority::High))
+            .unwrap();
+        let normal_first = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+        let normal_second = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+        assert_eq!(
+            scheduler.ready_tasks(TaskKind::Compute),
+            vec![high, normal_first, normal_second, low]
+        );
+        // Observation only: nothing was started.
+        assert_eq!(scheduler.ready_count(TaskKind::Compute), 4);
+    }
+
+    #[test]
+    fn requeue_ready_last_rotates_equal_priority_tasks() {
+        let mut scheduler = Scheduler::new(SchedulerConfig::default()).unwrap();
+        let first = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+        let second = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+
+        assert!(scheduler.requeue_ready_last(first).unwrap());
+        assert_eq!(
+            scheduler.ready_tasks(TaskKind::Compute),
+            vec![second, first],
+            "the requeued task moves behind every equal-priority ready task"
+        );
+        // Determinism: a second requeue is a stable rotation step.
+        assert!(scheduler.requeue_ready_last(second).unwrap());
+        assert_eq!(
+            scheduler.ready_tasks(TaskKind::Compute),
+            vec![first, second]
+        );
+    }
+
+    #[test]
+    fn requeue_ready_last_respects_priority_bands() {
+        let mut scheduler = Scheduler::new(SchedulerConfig::default()).unwrap();
+        let high = scheduler
+            .submit(TaskSpec::new(TaskKind::Compute).with_priority(TaskPriority::High))
+            .unwrap();
+        let normal_a = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+        let normal_b = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+
+        // Requeueing a High task keeps it ahead of every Normal task, and
+        // requeueing a Normal task never lifts it into the High band.
+        assert!(scheduler.requeue_ready_last(high).unwrap());
+        assert_eq!(
+            scheduler.ready_tasks(TaskKind::Compute),
+            vec![high, normal_a, normal_b]
+        );
+        assert!(scheduler.requeue_ready_last(normal_a).unwrap());
+        assert_eq!(
+            scheduler.ready_tasks(TaskKind::Compute),
+            vec![high, normal_b, normal_a]
+        );
+    }
+
+    #[test]
+    fn requeue_ready_last_is_inert_for_non_ready_and_unknown_tasks() {
+        let mut scheduler = Scheduler::new(SchedulerConfig::default()).unwrap();
+        let dependency = scheduler.submit(TaskSpec::new(TaskKind::Transfer)).unwrap();
+        let blocked = scheduler
+            .submit(TaskSpec::new(TaskKind::Compute).depends_on(dependency))
+            .unwrap();
+        let running = scheduler.submit(TaskSpec::new(TaskKind::Compute)).unwrap();
+        scheduler.start_next(TaskKind::Compute).unwrap();
+
+        // Blocked and Running tasks are untouched, no error.
+        assert!(!scheduler.requeue_ready_last(blocked).unwrap());
+        assert!(!scheduler.requeue_ready_last(running).unwrap());
+        assert_eq!(scheduler.task(blocked).unwrap().state, TaskState::Blocked);
+        assert_eq!(scheduler.task(running).unwrap().state, TaskState::Running);
+
+        // A compacted terminal id is inert; a never-minted id is UnknownTask.
+        scheduler.start_next(TaskKind::Transfer).unwrap();
+        scheduler.complete(dependency).unwrap();
+        assert!(!scheduler.requeue_ready_last(dependency).unwrap());
+        assert_eq!(
+            scheduler.requeue_ready_last(TaskId(999)),
+            Err(SchedulerError::UnknownTask(TaskId(999)))
         );
     }
 }
