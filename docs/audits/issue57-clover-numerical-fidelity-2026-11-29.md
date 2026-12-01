@@ -1319,3 +1319,98 @@ les projections sont sous `relL2 = 3,4e-5` (leur plus haut observé), portes et 
 sous leurs bornes propres. La divergence portée par `gdn_ssm_state` est donc intégralement
 **reçue en amont du bloc GDN** — résidu d'entrée, pas calcul du bloc. Le bloc GDN est
 amplificateur, jamais source.
+
+## R. G7.5 exécuté : union physique, décision commitée, rejeu SdpaBf16 (2026-12-01, CPU, zéro VRAM)
+
+**Décision appliquée :** celle de l'architecte du 2026-12-01 (`#issuecomment-7297401994`),
+option A, intégrale et sans réinterprétation. Aucune borne n'est modifiée, aucune métrique
+requalifiée, aucune tolérance primitive touchée, aucun GPU utilisé.
+
+### R.1 Union régénérée sur les seules paires physiquement pertinentes
+
+`tools/m11/g7_union_envelope.py` gagne `physical_union(artifact, layer_types)` et un argument
+CLI `--config` obligatoire : les couches conservées viennent de `layer_types` de
+`docs/audits/fixtures/clover-config.json`, jamais d'indices écrits en dur. La restriction
+supprime les 80 paires fantômes (`upstream_fp32: null`), ne modifie aucune valeur conservée,
+refuse une paire physique sans mesure amont, et consigne la provenance
+(`provenance.superseded_union.sha256 = 95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98`,
+vérifiée : l'union 40×4 continue de se re-dériver octet pour octet des entrées commitées).
+
+| invariant | contenu | verdict |
+|---|---|---|
+| I1 | 30 `linear_attention` pour `gdn_conv_state`/`gdn_ssm_state`, 10 `full_attention` pour `kv_key`/`kv_value`, depuis `clover-config.json` | acquis |
+| I2 | `envelope_union`/`g3`/`upstream_fp32`/`source` identiques à l'union `95b507e7…` pour toute paire conservée | acquis |
+| I3 | aucune paire conservée avec `upstream_fp32: null` | acquis |
+| I4 | candidats 0.5839099185610239 (L28) / 0.7240191247557651 (L35) ; escalades 2.6707336646182718 (L33) / 1.3709930183681083 (L35) | inchangés |
+| I5 | `coverage` 30/30/10/10 ; empreinte d'origine consignée | acquis |
+
+Nouvelle empreinte de la fixture régénérée :
+`b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`
+(`g7_union_envelope.py --check` : re-dérivation conforme, sortie 6 pour les deux escalades).
+
+### R.2 Fichier de décision G7.5
+
+`docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`, reprisant verbatim
+les quatre décisions du commentaire architectural, avec `source_union_sha256` neuf.
+`validate_approval` passe sur l'union régénérée ; il refuse l'ancienne empreinte
+(`95b507e7…`) et refuse `gdn_conv_state`/`kv_key` abaissés d'un cheveu sous l'enveloppe.
+
+### R.3 Rejeu naturel `SdpaBf16` — mesure de gate
+
+Test ignoré `natural_routing_matches_upstream_with_attention_sdpa_bf16`
+(`crates/claymore-model-clover/tests/m11_4_upstream_differential.rs`) : même checkpoint
+authentique, même prompt épinglé, routage naturel (aucun routage injecté), le dtype
+d'attention est sélectionné **dans le test uniquement** via
+`CloverCpuBackendOptions.attention_dtype` (`CloverAttentionDtype`, défaut `F32` ; aucun
+chemin de production ne le modifie). Journal commité
+`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`,
+sha256 `6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`, couverture
+30/30/10/10 sur les deux passes, ligne de provenance `attention_dtype=sdpa_bf16`.
+
+**Résultat de la comparaison (`g7_state_compare.py`, fixture
+`issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json`) : 16 cas
+`outside_approved_bound`** — 4 de plus que le F32.
+
+| métrique | passe | couches hors borne (valeur) | borne | max |
+|---|---|---|---|---|
+| `gdn_conv_state` | prefill | L24 (0,8526389) · L26 (0,6801857) · L30 (0,8033311) · L33 (0,6379364) | 0,5839099 | 0,8526389 |
+| `gdn_conv_state` | continuation | L25 (0,5942056) · L28 (0,6130836) · L30 (0,6679836) · L33 (0,5985949) | 0,5839099 | 0,6679836 |
+| `kv_key` | prefill | L27 (0,9475811) · L31 (0,8002063) · L35 (0,8377646) · L39 (0,8347500) | 0,7240191 | 0,9475811 |
+| `kv_key` | continuation | L27 (0,9475811) · L31 (0,8002063) · L35 (0,8377646) · L39 (0,8347500) | 0,7240191 | 0,9475811 |
+
+Métriques escaladées, informatif : `gdn_ssm_state` max 5,154995 (continuation L22) —
+au-dessus de l'enveloppe union 2,6707, ce qui est une observation diagnostique, jamais
+un gate ; `kv_value` max 1,150179 (continuation L23), sous son enveloppe 1,3710.
+Profondeur des flips d'ensemble identique au F32 (preview L06, prefill L01,
+continuation L03) — la trajectoire naturelle reste dans le régime de bruit G3 ; la
+sensibilité du chemin complet aux moindres bits, déjà actée, est ce qui déplace les
+couches hors borne d'un dtype à l'autre.
+
+**Aucune borne n'est touchée, aucune métrique requalifiée.** Conformément à §3 de la
+décision, les dépassements sont publiés et soumis à un arbitrage écrit distinct. Le code
+retour 1 de la comparaison n'est branché sur **aucune** CI.
+
+### R.4 Rejeu informatif F32 et reproduçibilité
+
+Le journal F32 existant (`0e157570…`) rejoué avec la même union et la même approbation :
+12 cas hors borne (conv : prefill L24/L30, continuation L28/L33 ; `kv_key` : L27/L31/L35/L39
+aux deux passes), fixture `issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json`.
+Il **ne gate rien** et n'est branché sur aucune CI.
+
+Le rejeu naturel F32 sur le code courant reproduit **octet pour octet** les 530 lignes
+`diff,natural.*` / `routing natural/*` du journal commité (les sondes du journal
+d'origine portaient l'artefact d'index corrigé depuis par `01ff634`). Le défaut `F32`
+n'a donc changé aucun comportement de production : le nouveau champ d'options est épinglé
+à `F32` sur les douze sites de construction existants, et `grep` confirme qu'un seul test
+au monde référence `SdpaBf16` dans le chemin naturel.
+
+### R.5 Validation
+
+`python3 -m unittest discover tools/m11` : **79 passés** (dont 25 `test_g7_union_envelope`,
+18 `test_g7_state_compare` — I1–I5, validation/rejet d'empreinte, rejet de borne sous
+enveloppe, couverture 30/30/10/10 sur les deux journaux commités, refus de mesure fictive
+hors union, re-dérivation des deux fixtures de comparaison). `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace
+--all-targets --locked` : verts. `issue_57_gdn_causal_stage_isolation` : 5 passés, 1 ignoré.
+Rejeu `pinned_upstream_routing_matches_the_full_numeric_chain` revérifié sur le chemin
+défaut pendant la même session (sortie inchangée).

@@ -287,26 +287,39 @@ tool exits non-zero (code 6) — the same contract as `g5_bounds.py`. The §1 de
 replaced the rounding that manufactured vacuous `1.0` bounds; it did not authorise
 bounding past 1.0, where a deviation is as large as the reference norm.
 
-Measured on the committed artefacts (sha256 of the emitted fixture
-`95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98`): `gdn_conv_state`
-0.5839 at L28 and `kv_key` 0.7240 at L35 get envelope-as-bound candidates;
-`gdn_ssm_state` 2.6707 at L33 and `kv_value` 1.3710 at L35 are **escalated** — both
-driven by the upstream FP32 branch, i.e. by the reference itself moving when only the
-attention branch changes. All four stay unapproved: the architect decides (G7.5).
+Measured on the committed artefacts: `gdn_conv_state` 0.5839 at L28 and `kv_key`
+0.7240 at L35 get envelope-as-bound candidates; `gdn_ssm_state` 2.6707 at L33 and
+`kv_value` 1.3710 at L35 are **escalated** — both driven by the upstream FP32
+branch, i.e. by the reference itself moving when only the attention branch
+changes. The bounds themselves stay unapproved in this file: the architect
+decides through the separate G7.5 decision file (see `g7_state_compare.py`).
 
-The `per_layer` table spans every layer of every metric, including the
-`(metric, layer)` pairs whose state the layer type does not own; those rows carry
-the `0.0` the G3 fixture records when there is no tensor to compare. They cannot
-set an envelope — the maximum over a set of zeros is zero — which is why the
-bounds above are unaffected, but they do inflate the coverage the G7.5 comparator
-demands from the natural log (see `g7_state_compare.py`).
+**G7.5 coverage decision (2026-12-01, option A).** The 40x4 union carried `0.0`
+rows for `(metric, layer)` pairs whose state the layer type does not own — the
+G3 fixture records `0.0` when there is no tensor to compare. Those phantom pairs
+are absence of measurement, not measurement; the architect therefore restricted
+the contract to physically existing pairs: `gdn_conv_state`/`gdn_ssm_state` on
+the 30 `linear_attention` layers, `kv_key`/`kv_value` on the 10
+`full_attention` layers, taken from `clover-config.json` (`layer_types`, never
+hard-coded). `physical_union` removes only phantom pairs, alters no retained
+`envelope_union`/`g3`/`upstream_fp32`/`source` value, refuses a retained pair
+whose `upstream_fp32` is `null` (a coverage hole cannot enter the contract),
+re-derives bounds/escalations/coverage from the retained rows (invariants I1–I5
+in `test_g7_union_envelope.py`), and records provenance: the superseded 40x4
+union's sha256 `95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98`
+— which still re-derives byte-for-byte from the same committed inputs — under
+`provenance.superseded_union`. The committed physical union carries coverage
+30/30/10/10 at sha256
+`b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`, the
+fingerprint the G7.5 decision file pins.
 
 ```console
 python3 tools/m11/g7_union_envelope.py \
   --g3-report docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json \
   --g4-attribution docs/audits/fixtures/issue57-g4-dtype-attribution-2026-11-30.json \
+  --config docs/audits/fixtures/clover-config.json \
   --out docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json
-python3 tools/m11/test_g7_union_envelope.py   # 15 cases
+python3 tools/m11/test_g7_union_envelope.py   # 25 cases
 ```
 
 
@@ -319,21 +332,28 @@ Every state metric must be explicitly classified as either `approved_bound`
 or `diagnostic_only`; missing decisions, stale union digests, missing layers,
 and incomplete prefill/continuation passes fail closed.
 
-**Open coverage conflict (G7.5 blocker, 2026-11-30).** The union and the natural
-log do not cover the same `(metric, layer)` pairs, and the gap is architectural
-rather than missing data: a state metric only exists on the layer type that owns
-it — `gdn_conv_state` and `gdn_ssm_state` on the 30 `linear_attention` layers,
-`kv_key` and `kv_value` on the 10 `full_attention` layers — and the upstream
-reference and the natural log measure exactly those pairs (30, 30, 10, 10 per
-pass). The union carries 40 rows per metric because the G3 fixture records
-`0.0` for the pairs whose tensor the layer does not own. `build` therefore
-refuses the committed natural log: it asks for measurements of states that do
-not exist at those layers. No envelope, candidate bound or escalation moves —
-every union maximum sits on a measured layer and every absent pair is exactly
-`0.0` — so the correction belongs to the union's coverage (drop the pairs that
-physically do not exist), which regenerates the union and therefore its
-`source_union_sha256`. That is a scope decision on the state contract, not a
-coverage rule to relax silently inside the comparator.
+**Coverage conflict resolved (architect G7.5 decision of 2026-12-01, option A).**
+The 40x4 union and the natural log did not cover the same `(metric, layer)`
+pairs: a state metric only exists on the layer type that owns it, and the
+upstream reference and the natural log measure exactly those pairs (30, 30,
+10, 10 per pass). The union therefore carries only the physically existing
+pairs (see `g7_union_envelope.py`), the comparator matches the natural log
+pair-for-pair, and the decision file below is tied to the regenerated union's
+fingerprint `b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`.
+A natural measurement at a layer the union does not own is refused
+(`unmeasured union layer`): no fictitious state on a layer that owns no tensor.
+
+The written decision is committed at
+`docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`
+(`gdn_conv_state` `approved_bound` 0.5839099185610239; `kv_key`
+`approved_bound` 0.7240191247557651; `gdn_ssm_state` and `kv_value`
+`diagnostic_only`). The gate is judged on the **SdpaBf16 natural journal**
+(`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`,
+sha256 `6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`),
+replayed by `m11_4_upstream_differential` with the attention dtype selected in
+the test only; the production default remains `F32`. The pre-existing F32
+journal is replayed **informative only** and its exit code is wired to no CI —
+the architect rules on the published out-of-bound cases separately.
 
 The decision file is separate from the generated union. Its schema is:
 
@@ -370,14 +390,37 @@ reads, and a file written to it is refused. The comparator requires `issue`,
 `approved_bound` in any form, `null` included; `notes` and `natural_log` are not
 read. Ask the architect in the terms above, not in the terms of that comment.
 
-After the architect has decided all four metrics, run:
+The architect has decided all four metrics (2026-12-01). Gating run (SdpaBf16
+journal; exit 1 means at least one approved-bound violation — currently true,
+published pending the architect's separate ruling; CI pins reproducibility and
+coverage in `test_g7_state_compare.py`, not the verdict):
 
 ```console
 python3 tools/m11/g7_state_compare.py \
   --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
-  --approval /path/to/architect-g7.5-decision.json \
+  --approval docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json \
+  --natural-log docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt \
+  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json
+```
+
+Informative replay (the committed F32 journal; **its exit code is not wired to
+any CI**, per the G7.5 decision):
+
+```console
+python3 tools/m11/g7_state_compare.py \
+  --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
+  --approval docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json \
   --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
-  --out /tmp/issue57-g7-natural-comparison.json
+  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json
+```
+
+The SdpaBf16 journal itself is replayed on the authentic checkpoint (CPU only)
+by:
+
+```console
+CLAYMORE_M11_CHECKPOINT=/path/to/Clover-35B-A3B-Preview-4b0402b \
+  cargo test --release --locked -p claymore-model-clover --test m11_4_upstream_differential \
+    -- --ignored --nocapture natural_routing_matches_upstream_with_attention_sdpa_bf16
 ```
 
 Use `--check` to re-derive the output. Exit 1 means at least one natural
