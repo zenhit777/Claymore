@@ -1,0 +1,91 @@
+use claymore_api::{ApiError, GeneratedText, InferenceBackend, ModelDescriptor, NormalizedRequest};
+use claymore_api::server::{LocalHttpConfig, LocalHttpServer, ServerError};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+struct Backend;
+
+impl InferenceBackend for Backend {
+    fn available_models(&self) -> Vec<ModelDescriptor> {
+        vec![ModelDescriptor { id: "clover-local".into(), owned_by: "claymore".into() }]
+    }
+
+    fn generate(&mut self, _: &NormalizedRequest) -> Result<GeneratedText, ApiError> {
+        Ok(GeneratedText { text: "local answer".into(), input_tokens: 2, output_tokens: 2 })
+    }
+}
+
+fn server(key: Option<&str>, max_body: usize) -> LocalHttpServer<Backend> {
+    let mut config = LocalHttpConfig::default();
+    config.bind_addr = "127.0.0.1:0".parse::<SocketAddr>().unwrap();
+    config.api_key = key.map(str::to_owned);
+    config.max_request_bytes = max_body;
+    config.read_timeout = Duration::from_secs(2);
+    LocalHttpServer::bind(config, Backend).unwrap()
+}
+
+fn exchange(server: &mut LocalHttpServer<Backend>, request: &str) -> String {
+    let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+    client.write_all(request.as_bytes()).unwrap();
+    server.serve_one().unwrap();
+    let mut response = String::new();
+    client.read_to_string(&mut response).unwrap();
+    response
+}
+
+#[test]
+fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
+    let mut config = LocalHttpConfig::default();
+    config.bind_addr = "0.0.0.0:0".parse().unwrap();
+    assert!(matches!(LocalHttpServer::bind(config.clone(), Backend), Err(ServerError::RemoteBindNotAllowed)));
+
+    config.allow_remote = true;
+    assert!(matches!(LocalHttpServer::bind(config.clone(), Backend), Err(ServerError::RemoteBindRequiresApiKey)));
+
+    config.api_key = Some("local-secret".into());
+    assert!(LocalHttpServer::bind(config, Backend).is_ok());
+}
+
+#[test]
+fn models_endpoint_requires_authentication_and_lists_loaded_models() {
+    let mut server = server(Some("local-secret"), 1024);
+    let unauthorized = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assert!(unauthorized.starts_with("HTTP/1.1 401"));
+
+    let authorized = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer local-secret\r\nConnection: close\r\n\r\n");
+    assert!(authorized.starts_with("HTTP/1.1 200"));
+    assert!(authorized.contains("clover-local"));
+}
+
+#[test]
+fn chat_completions_route_returns_real_backend_output() {
+    let mut server = server(None, 1024);
+    let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert!(response.contains("local answer"));
+}
+
+#[test]
+fn request_body_limit_is_enforced_before_json_parsing() {
+    let mut server = server(None, 16);
+    let body = r#"{"this":"body is too large"}"#;
+    let request = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 413"));
+}
+
+#[test]
+fn server_can_be_stopped_and_rejects_further_polls() {
+    let mut server = server(None, 1024);
+    server.shutdown();
+    assert!(matches!(server.serve_one(), Err(ServerError::Stopped)));
+}
