@@ -1183,7 +1183,6 @@ fn residual_add_rounds_once_in_f32_like_the_graph() {
     assert_eq!(widened(&sum), vec![1.5, 0.75]);
 }
 
-
 #[test]
 fn kv_metric_operands_keep_claymore_values_as_actual_and_upstream_as_reference() {
     // Upstream is head-major; Claymore cache is already token-major.
