@@ -69,6 +69,24 @@ fn max_tokens(value: &Value) -> Result<u32, ApiError> {
     Ok(count)
 }
 
+fn reject_unknown_fields(value: &Value, allowed: &[&str]) -> Result<(), ApiError> {
+    let object = value.as_object().ok_or(ApiError::InvalidField("body"))?;
+    if object.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err(ApiError::InvalidField("unknown"));
+    }
+    Ok(())
+}
+
+fn reject_unknown_message_fields(messages: &[Value]) -> Result<(), ApiError> {
+    for message in messages {
+        let object = message.as_object().ok_or(ApiError::InvalidField("messages"))?;
+        if object.keys().any(|key| !["role", "content"].contains(&key.as_str())) {
+            return Err(ApiError::InvalidField("unknown"));
+        }
+    }
+    Ok(())
+}
+
 fn reject_unsupported(value: &Value, fields: &[(&'static str, bool)]) -> Result<(), ApiError> {
     for (field, false_is_supported) in fields {
         if let Some(setting) = value.get(field) {
@@ -131,7 +149,7 @@ pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
     let model = required_string(value, "model")?.to_owned();
     let messages = value.get("messages").and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
-    let prompt = normalize_messages(None, messages)?;
+    reject_unknown_message_fields(messages)?;\n    let prompt = normalize_messages(None, messages)?;
     Ok(NormalizedRequest { model, prompt, max_new_tokens: max_tokens(value)? })
 }
 
