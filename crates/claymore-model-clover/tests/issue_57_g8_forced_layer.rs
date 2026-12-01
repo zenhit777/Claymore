@@ -2288,7 +2288,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                             && row["attention"] == attention_label
                             && row["subpass"] == subpass
                     })
-                    .and_then(|row| row["worst_rel_l2_including_logits"].as_f64())
+                    .and_then(|row| row["worst_rel_l2_including_states_and_logits"].as_f64())
             };
             if let (Some(natural), Some(injected)) = (pull("natural"), pull("injected")) {
                 println!(
@@ -2309,6 +2309,25 @@ fn g8_5_full_graph_natural_vs_injected() {
     document.insert("section".to_owned(), Value::from("G8.5"));
     document.insert("kind".to_owned(), Value::from("full_graph_pinned"));
     document.insert("pass".to_owned(), Value::from(pass_id.as_str()));
+    document.insert("g3_variant_count".to_owned(), Value::from(12));
+    document.insert(
+        "g3_variant_labels".to_owned(),
+        Value::Array(
+            G85Variant::all()
+                .into_iter()
+                .skip(1)
+                .map(|variant| Value::from(variant.label()))
+                .collect(),
+        ),
+    );
+    document.insert(
+        "g3_variants_routing".to_owned(),
+        Value::from("upstream_injected_at_every_layer"),
+    );
+    document.insert(
+        "variant_delta_reference".to_owned(),
+        Value::from("same-prompt SdpaBf16 injected baseline"),
+    );
     document.insert(
         "protocol_sha".to_owned(),
         Value::from(
