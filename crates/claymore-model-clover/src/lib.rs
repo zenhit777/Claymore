@@ -22,7 +22,7 @@ pub use config::{
     CloverConfig, CloverConfigError, LayerType, CONFIG_REVISION, CONFIG_SHA256, INDEX_SHA256,
     MODEL_ID,
 };
-pub use cpu_backend::{CloverCpuBackend, CloverCpuBackendOptions};
+pub use cpu_backend::{CloverAttentionDtype, CloverCpuBackend, CloverCpuBackendOptions};
 pub use executor::{CloverDiffusionExecutor, CloverExecutorError, CloverGenerationOutput};
 pub use generation::{
     CloverGenerationError, CloverGenerationOptions, CloverGenerationPlan, CloverInvalidTokenPolicy,

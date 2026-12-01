@@ -55,11 +55,33 @@ fn router_tensor(layer: usize) -> String {
     format!("model.layers.{layer}.mlp.gate.weight")
 }
 
+/// Explicit attention-dtype selection for a backend instance (issue #57, G7.5).
+///
+/// The production default is [`CloverAttentionDtype::F32`]: the field is part
+/// of [`CloverCpuBackendOptions`], and no Clover production or kernel path
+/// selects anything else. `SdpaBf16` exists for one purpose — replaying the
+/// natural upstream differential through the upstream SDPA branch (G7.5
+/// measurement gate) — and selecting it anywhere else requires a written
+/// architect decision, exactly like the internal variant it maps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CloverAttentionDtype {
+    /// Runtime contract: FP32 attention chain and FP32 KV state.
+    #[default]
+    F32,
+    /// Upstream `attention_backend == "sdpa"` branch: BF16 KV state, FP32
+    /// accumulation of scores / softmax / `probs @ v`, output rounded to BF16
+    /// before the BF16 output gate. Explicit, additive, never the default.
+    SdpaBf16,
+}
+
 #[derive(Debug, Clone)]
 pub struct CloverCpuBackendOptions {
     pub expert_budgets: MemoryBudgets,
     pub eviction: EvictionPolicy,
     pub cancellation: Option<CancellationToken>,
+    /// Attention dtype of the full-attention stages. `F32` unless the caller
+    /// names otherwise; see [`CloverAttentionDtype`] for who may.
+    pub attention_dtype: CloverAttentionDtype,
 }
 
 struct GdnLayerState {
@@ -105,6 +127,7 @@ pub struct CloverCpuBackend<D: Device = CpuDevice> {
     resident: std::collections::BTreeSet<(usize, usize)>,
     resident_shared: std::collections::BTreeSet<usize>,
     expert_hard_bytes: u64,
+    attention_dtype: AttentionDType,
 }
 
 impl<D: Device> CloverCpuBackend<D> {
@@ -222,6 +245,7 @@ impl<D: Device> CloverCpuBackend<D> {
             resident: std::collections::BTreeSet::new(),
             resident_shared: std::collections::BTreeSet::new(),
             expert_hard_bytes: options.expert_budgets.vram_hard_bytes,
+            attention_dtype: AttentionDType::from_selection(options.attention_dtype),
         })
     }
 
@@ -558,7 +582,7 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
         }
         let stage = attention_stage(
             &self.device,
-            AttentionDType::F32,
+            self.attention_dtype,
             &q_proj_out,
             &k_proj_out,
             &v_proj_out,
@@ -1052,17 +1076,26 @@ pub(crate) enum AttentionDType {
     /// by the fixture-parity test.
     #[allow(dead_code)]
     Bf16,
-    /// Runtime contract: the single call site in [`CloverCpuBackend`] still
-    /// selects this, and G7.1 does not change that.
+    /// Runtime contract: the default of [`CloverAttentionDtype`], and what
+    /// every production and kernel-facing path keeps selecting.
     F32,
     /// Upstream SDPA branch, additive and explicit: BF16 KV state, FP32
     /// accumulation of scores / softmax / `probs @ v`, and the attention output
     /// rounded to BF16 **before** the BF16 output gate — the rounding `F32`
-    /// never performs. Not a default: only the G7.1 differential test
-    /// (`attention_stage_sdpa_bf16_matches_upstream_sdpa_at_real_dims`) builds
-    /// it, and no Clover path selects it until the architect lifts G7.1.
-    #[allow(dead_code)]
+    /// never performs. Not a default: only the G7.1 stage test
+    /// (`attention_stage_sdpa_bf16_matches_upstream_sdpa_at_real_dims`) and
+    /// the G7.5 natural differential replay build it, and no Clover default
+    /// selects it until the architect lifts G7.1.
     SdpaBf16,
+}
+
+impl AttentionDType {
+    fn from_selection(selection: CloverAttentionDtype) -> Self {
+        match selection {
+            CloverAttentionDtype::F32 => AttentionDType::F32,
+            CloverAttentionDtype::SdpaBf16 => AttentionDType::SdpaBf16,
+        }
+    }
 }
 
 pub(crate) struct AttentionStageOutput {
@@ -1371,6 +1404,7 @@ mod tests {
                 expert_budgets: budgets(budget_experts, expert_bytes as u64, shared_bytes as u64),
                 eviction: EvictionPolicy::Lru,
                 cancellation: Some(cancellation),
+                attention_dtype: CloverAttentionDtype::F32,
             },
         )
         .unwrap()
@@ -2268,6 +2302,7 @@ mod tests {
                 expert_budgets: budgets(8, expert_bytes, shared_bytes),
                 eviction: EvictionPolicy::Lru,
                 cancellation: Some(token.clone()),
+                attention_dtype: CloverAttentionDtype::F32,
             },
         )
         .unwrap();
@@ -2400,6 +2435,7 @@ mod tests {
                 expert_budgets: budgets(16, expert_bytes, shared_bytes),
                 eviction: EvictionPolicy::Lru,
                 cancellation: None,
+                attention_dtype: CloverAttentionDtype::F32,
             },
             FailOnceReleaseDevice::new(),
         )
