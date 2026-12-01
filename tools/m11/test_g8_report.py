@@ -92,6 +92,69 @@ def journal(pass_id, rows, matrix_block):
     return {"pass_ids": [pass_id], "rows": rows, "g8_4_matrix": matrix_block}
 
 
+class PreregisteredGateContract(unittest.TestCase):
+    def _two_complete_passes(self):
+        m = matrix(subpasses=("preview", "prefill", "continuation",
+                              "g3_p8", "g3_p16", "g3_p31"),
+                   gdn_layers=tuple(range(30)),
+                   attn_layers=tuple(range(30, 40)),
+                   all_layers=tuple(range(40)))
+        rows = []
+        for pass_id in ("run-a", "run-b"):
+            for subpass in m["subpasses"]:
+                for layer in m["all_layers"]:
+                    rows.append(gated_row(pass_id, subpass, "layer_output", layer))
+                for layer in m["gdn_layers"]:
+                    rows.append(gated_row(pass_id, subpass, "gdn_conv_state", layer))
+                    rows.append(gated_row(pass_id, subpass, "gdn_ssm_state", layer))
+                if subpass != "preview":
+                    for layer in m["attention_layers"]:
+                        rows.append(gated_row(pass_id, subpass, "kv_key", layer))
+                        rows.append(gated_row(pass_id, subpass, "kv_value", layer))
+        return m, rows
+
+    def test_exactly_two_passes_required_by_verdict(self):
+        m, rows = self._two_complete_passes()
+        with self.assertRaisesRegex(ValueError, "exactly two"):
+            tool.verdict([r for r in rows if r["pass"] == "run-a"], m)
+
+    def test_canonical_six_subpasses_required(self):
+        m, _ = self._two_complete_passes()
+        m["subpasses"] = ["preview", "prefill", "continuation", "g3_p8", "g3_p16"]
+        with self.assertRaisesRegex(ValueError, "canonical"):
+            tool.expected_gated(m)
+
+    def test_canonical_layer_partition_required(self):
+        m, _ = self._two_complete_passes()
+        m["all_layers"] = list(range(39))
+        with self.assertRaisesRegex(ValueError, "40 layers"):
+            tool.expected_gated(m)
+
+    def test_exactly_two_journals_required(self):
+        m, rows = self._two_complete_passes()
+        one = [r for r in rows if r["pass"] == "run-a"]
+        with self.assertRaisesRegex(ValueError, "exactly two"):
+            tool.assemble([journal("run-a", one, m)])
+
+    def test_rows_must_match_journal_pass_identity(self):
+        m, rows = self._two_complete_passes()
+        a = [dict(r) for r in rows if r["pass"] == "run-a"]
+        b = [dict(r) for r in rows if r["pass"] == "run-b"]
+        b[0]["pass"] = "run-c"
+        with self.assertRaisesRegex(ValueError, "journal pass"):
+            tool.assemble([journal("run-a", a, m), journal("run-b", b, m)])
+
+    def test_manifest_drift_is_fatal(self):
+        left = {"files": [{"file": "a", "sha256": "x"}]}
+        right = {"files": [{"file": "a", "sha256": "y"}]}
+        with self.assertRaisesRegex(ValueError, "manifest drift"):
+            tool.require_identical_manifests(left, right)
+
+    def test_complete_preregistered_matrix_is_1400_pairs(self):
+        m, rows = self._two_complete_passes()
+        summary = tool.verdict(rows, m)
+        self.assertEqual(summary["gated_pairs"], 1400)
+        self.assertEqual(summary["verdict"], "G8.4 satisfied")
 
 
 if __name__ == "__main__":
