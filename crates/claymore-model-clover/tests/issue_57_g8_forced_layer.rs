@@ -1790,7 +1790,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                 "{name}: router weight shape"
             );
             router_store
-                .read_bf16(&name, config.num_experts * config.hidden_size)
+                .read_bf16(&name, 0, config.num_experts * config.hidden_size)
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
         })
         .collect();
