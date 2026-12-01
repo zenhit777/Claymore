@@ -134,7 +134,7 @@ fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String
 /// Supported: text-only messages and max_tokens (or max_completion_tokens).
 /// Streaming and sampling/tool/structured-output controls are rejected.
 pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
-    reject_unknown_fields(value, &["model", "messages", "max_tokens", "max_completion_tokens", "stream"])?;
+    reject_unknown_fields(value, &["model", "messages", "max_tokens", "max_completion_tokens", "stream", "tools", "tool_choice", "temperature", "top_p", "stop", "n", "response_format", "logprobs", "logit_bias", "seed", "stream_options", "parallel_tool_calls", "functions", "function_call", "presence_penalty", "frequency_penalty"])?;
     reject_unsupported(value, &[
         ("tools", false), ("tool_choice", false), ("temperature", false),
         ("top_p", false), ("stop", false), ("n", false),
@@ -158,7 +158,7 @@ pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
 /// Validate an Anthropic Messages request. Tool use, streaming, multimodal
 /// blocks and sampling controls are not silently discarded.
 pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiError> {
-    reject_unknown_fields(value, &["model", "messages", "max_tokens", "system", "stream"])?;
+    reject_unknown_fields(value, &["model", "messages", "max_tokens", "system", "stream", "tools", "tool_choice", "temperature", "top_p", "top_k", "stop_sequences", "metadata", "thinking"])?;
     reject_unsupported(value, &[
         ("tools", false), ("tool_choice", false), ("temperature", false),
         ("top_p", false), ("top_k", false), ("stop_sequences", false),
