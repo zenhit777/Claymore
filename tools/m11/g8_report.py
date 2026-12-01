@@ -92,6 +92,48 @@ def assemble(journals: list[dict]) -> tuple[list[dict], dict]:
     return rows, matrix
 
 
+def verdict(rows: list[dict], matrix: dict) -> dict:
+    expected_pairs = expected_gated(matrix)
+    gated = [record for record in rows
+             if record.get("gating") and record.get("attention") == "sdpa_bf16"]
+    if not gated:
+        raise ValueError("the gated G8.4 set is empty; a run without gated pairs is not evidence")
+    seen = set()
+    for record in gated:
+        key = (record["pass"], record["subpass"], record["metric"], record["layer"])
+        if key in seen:
+            raise IncompleteGateError(f"duplicate gated pair: {key}")
+        seen.add(key)
+        if as_float(record["bound"]) != 2 ** -7:
+            raise IncompleteGateError(f"gated row uses an unregistered bound: {key}")
+    passes = sorted({key[0] for key in seen})
+    if len(passes) != 2:
+        raise ValueError(f"G8.4 requires exactly two independent passes, got {passes}")
+    expected = {(pass_id, subpass, metric, layer)
+                for pass_id in passes
+                for (subpass, metric, layer) in expected_pairs}
+    missing = expected - seen
+    unexpected = seen - expected
+    if missing:
+        raise IncompleteGateError(f"missing {len(missing)} gated pair(s), e.g. {sorted(missing)[:5]}")
+    if unexpected:
+        raise IncompleteGateError(f"unexpected gated pair(s), e.g. {sorted(unexpected)[:5]}")
+    outside = 0
+    worst = 0.0
+    for record in gated:
+        rel = as_float(record["rel_l2"])
+        worst = max(worst, rel)
+        if not (rel <= 2 ** -7) or int(record.get("non_finite", 0)) != 0:
+            outside += 1
+    return {
+        "gated_pairs": len(gated),
+        "outside_bound": outside,
+        "worst_rel_l2": worst,
+        "missing_pairs": 0,
+        "verdict": "G8.4 satisfied" if outside == 0 else "G8.4 NOT satisfied",
+    }
+
+
 def per_layer_table(rows: list[dict]) -> dict:
     """Merge passes/dtypes: for each (sub-pass, metric, layer) keep the worst row."""
     table: dict[str, dict[str, dict[int, dict]]] = {}
