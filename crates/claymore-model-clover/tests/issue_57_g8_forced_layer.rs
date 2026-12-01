@@ -419,6 +419,30 @@ fn kv_token_major(values: &[f32], tokens: usize, heads: usize, head_dim: usize) 
     out
 }
 
+/// Build KV comparison operands in the canonical (Claymore, upstream) order.
+fn kv_metric_operands(
+    actual_keys: &[f32],
+    actual_values: &[f32],
+    upstream_keys: &[f32],
+    upstream_values: &[f32],
+    tokens: usize,
+    heads: usize,
+    head_dim: usize,
+) -> [(&'static str, Vec<f32>, Vec<f32>); 2] {
+    [
+        (
+            "kv_key",
+            actual_keys.to_vec(),
+            kv_token_major(upstream_keys, tokens, heads, head_dim),
+        ),
+        (
+            "kv_value",
+            actual_values.to_vec(),
+            kv_token_major(upstream_values, tokens, heads, head_dim),
+        ),
+    ]
+}
+
 /// Group dumped ids/weights per token and sort each row by ascending expert
 /// id: upstream's accumulation order (`CloverExperts.forward` iterates
 /// `ids.unique()`, ascending). Same contract as `m11_4_upstream_differential`.
@@ -805,18 +829,23 @@ fn run_arm(
                         post_tokens * config.num_key_value_heads * config.head_dim,
                         "L{layer}: cached KV length vs dump post"
                     );
-                    required.push((
-                        "kv_key",
-                        keys.to_vec(),
-                        kv_token_major(&keys_reference, post_tokens, heads, head_dim),
-                        "committed cache after the forced block",
-                    ));
-                    required.push((
-                        "kv_value",
-                        kv_token_major(&values_reference, post_tokens, heads, head_dim),
-                        values.to_vec(),
-                        "committed cache after the forced block",
-                    ));
+                    let kv_pairs = kv_metric_operands(
+                        keys,
+                        values,
+                        &keys_reference,
+                        &values_reference,
+                        post_tokens,
+                        heads,
+                        head_dim,
+                    );
+                    required.extend(kv_pairs.into_iter().map(|(metric, actual, reference)| {
+                        (
+                            metric,
+                            actual,
+                            reference,
+                            "committed cache after the forced block",
+                        )
+                    }));
                 }
                 required
             };
