@@ -2043,8 +2043,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                 }
                 let logits = g85_lm_head_from_final_hidden(&mut backend, &final_hidden)
                     .expect("lm_head from final-normalized graph output");
-                let layer_outputs =
-                    g85_layer_outputs(&hidden_before, &final_hidden_before_norm);
+                let layer_outputs = g85_layer_outputs(&hidden_before, &final_hidden_before_norm);
                 let state = g85_snapshot(&backend, layers);
                 let mut worst = 0.0f64;
                 let mut worst_state = 0.0f64;
@@ -2417,12 +2416,8 @@ mod g85_tests {
             hidden: 4,
             final_norm_calls: 0,
         };
-        let raw_hidden = CloverActivation::new(
-            1,
-            4,
-            vec![Bf16::from_f32(3.0); 4],
-        )
-        .expect("raw residual hidden");
+        let raw_hidden =
+            CloverActivation::new(1, 4, vec![Bf16::from_f32(3.0); 4]).expect("raw residual hidden");
         let captured = {
             let mut recorder = FullGraphRecorder::new(&mut backend, None);
             recorder.final_norm(&raw_hidden).expect("final norm");
@@ -2735,7 +2730,7 @@ mod g85_tests {
                 seen: Vec::new(),
                 tokens: 2,
                 hidden: 4,
-            final_norm_calls: 0,
+                final_norm_calls: 0,
             };
             let (_hidden_before, _final_hidden_before_norm, swapped) = {
                 let mut recorder = FullGraphRecorder::with_variant(
