@@ -1,0 +1,1710 @@
+{
+  "comparisons": [
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 0,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 2.48644e-39,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 1,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.002507759,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 2,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.004446896,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 4,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.02511888,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 5,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.02437452,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 6,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.03841076,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 8,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.07231455,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 9,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.045727,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 10,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.038696,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 12,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.164774,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 13,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.1942534,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 14,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2221543,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 16,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.3927332,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 17,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.304657,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 18,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.3956615,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 20,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.385506,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 21,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2311218,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 22,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.1658916,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 24,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.501552,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 25,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.5942056,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 26,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.57291,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 28,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6130836,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 29,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4320259,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 30,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6679836,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 32,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.3488928,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 33,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.5985949,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 34,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2832765,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 36,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.362378,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 37,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2652187,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 38,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2060896,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 3,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.02594948,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 7,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.08033304,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 11,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.2704739,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 15,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.5353549,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 19,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.7124636,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 23,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.5316771,
+      "pass": "continuation",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 27,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.9475811,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 31,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8002063,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 35,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8377646,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 39,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.83475,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 0,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 2.096744e-39,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 1,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.00181954,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 2,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.00442756,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 4,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.01727254,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 5,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.01893347,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 6,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.02888317,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 8,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.07270177,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 9,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.03850304,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 10,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.03900178,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 12,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.1084177,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 13,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.1693965,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 14,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2490018,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 16,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4914926,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 17,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2294066,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 18,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4116056,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 20,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2577616,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 21,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2075512,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 22,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.1977621,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 24,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.8526389,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 25,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.563519,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 26,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6801857,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 28,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.5602193,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 29,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4073538,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 30,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.8033311,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 32,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2873399,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 33,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6379364,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 34,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4850099,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 36,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4726785,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 37,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.4149876,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 38,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.2084138,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 3,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.02594948,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 7,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.08033304,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 11,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.2704739,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 15,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.5353549,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 19,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.7124636,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 23,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.5143323,
+      "pass": "prefill",
+      "reason": "natural relative L2 is within the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "inside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 27,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.9475811,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 31,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8002063,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 35,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8377646,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 39,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.83475,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    }
+  ],
+  "decision": {
+    "date": "2026-12-01",
+    "reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7297401994"
+  },
+  "diagnostic_cases": [
+    {
+      "layer": 0,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 9.725426e-05,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 1,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.0009239924,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 2,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.007770095,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 4,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.05195297,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 5,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.08223014,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 6,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1649631,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 8,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.154937,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 9,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.0906541,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 10,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.2197328,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 12,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3458831,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 13,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1413914,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 14,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.2112755,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 16,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3982367,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 17,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3781017,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 18,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.7102172,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 20,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.4924834,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 21,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.9227898,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 22,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 5.154995,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 24,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.9391485,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 25,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.7960483,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 26,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.8931514,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 28,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.9415035,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 29,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3701128,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 30,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.6547867,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 32,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3951329,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 33,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.8573318,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 34,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.9317237,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 36,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.4496157,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 37,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.2257129,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 38,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.6669765,
+      "pass": "continuation",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 3,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.0328256,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 7,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.04639319,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 11,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.2451401,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 15,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.4081299,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 19,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.5841571,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 23,
+      "metric": "kv_value",
+      "natural_rel_l2": 1.150179,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 27,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.8181578,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 31,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.70596,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 35,
+      "metric": "kv_value",
+      "natural_rel_l2": 1.081456,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 39,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.4867267,
+      "pass": "continuation",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 0,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 9.158889e-05,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 1,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.005098647,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 2,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.01152942,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 4,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.04763573,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 5,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.04717036,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 6,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1616198,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 8,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1564111,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 9,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1378288,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 10,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1226941,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 12,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3705314,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 13,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1170515,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 14,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.1773859,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 16,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3984037,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 17,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.5077632,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 18,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.8815609,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 20,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.4141723,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 21,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.7000264,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 22,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 1.417265,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 24,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.9285713,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 25,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 2.430271,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 26,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.9920055,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 28,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.8881224,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 29,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3711794,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 30,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.6921304,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 32,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.8769787,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 33,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 1.692272,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 34,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.8682091,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 36,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.4936133,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 37,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 0.3640873,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 38,
+      "metric": "gdn_ssm_state",
+      "natural_rel_l2": 1.12114,
+      "pass": "prefill",
+      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 2.6707336646182718,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 3,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.0328256,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 7,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.03473993,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 11,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.2451401,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 15,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.4081299,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 19,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.4160025,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 23,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.6832709,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 27,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.8181578,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 31,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.70596,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 35,
+      "metric": "kv_value",
+      "natural_rel_l2": 1.081456,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    },
+    {
+      "layer": 39,
+      "metric": "kv_value",
+      "natural_rel_l2": 0.4867267,
+      "pass": "prefill",
+      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5).",
+      "union_envelope": 1.3709930183681083,
+      "verdict": "diagnostic_only"
+    }
+  ],
+  "gate": "G7.5",
+  "issue": 57,
+  "note": "This is a measurement against the architect's explicit G7.5 decision, not an automatic approval or issue closure. Diagnostic-only metrics are reported but never used as acceptance gates. No primitive tolerance is changed.",
+  "outside_approved_bounds_cases": [
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 25,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.5942056,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 28,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6130836,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 30,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6679836,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 33,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.5985949,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 27,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.9475811,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 31,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8002063,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 35,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8377646,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 39,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.83475,
+      "pass": "continuation",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 24,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.8526389,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 26,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6801857,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 30,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.8033311,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.5839099185610239,
+      "layer": 33,
+      "metric": "gdn_conv_state",
+      "natural_rel_l2": 0.6379364,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.5839099185610239,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 27,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.9475811,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 31,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8002063,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 35,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.8377646,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    },
+    {
+      "approved_bound": 0.7240191247557651,
+      "layer": 39,
+      "metric": "kv_key",
+      "natural_rel_l2": 0.83475,
+      "pass": "prefill",
+      "reason": "natural relative L2 exceeds the architect-approved bound",
+      "union_envelope": 0.7240191247557651,
+      "verdict": "outside_approved_bound"
+    }
+  ],
+  "schema_version": 1,
+  "source_natural_log": {
+    "sha256": "6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea"
+  },
+  "source_union": {
+    "sha256": "b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd"
+  },
+  "status": "outside_approved_bounds",
+  "summary": {
+    "approved_cases": 80,
+    "diagnostic_only_cases": 80,
+    "inside_approved_bounds": 64,
+    "not_comparable": 0,
+    "outside_approved_bounds": 16
+  }
+}

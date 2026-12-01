@@ -35,6 +35,14 @@
 //!   (GDN, attention, MoE, norms, residuals, caches, final norm, logits) over
 //!   every one of the 40 layers.
 //!
+//! A third entry point, `natural_routing_matches_upstream_with_attention_sdpa_bf16`,
+//! replays the *natural* pass set with `AttentionDType::SdpaBf16` selected
+//! explicitly on the backend (G7.5, issue #57, architect decision 2026-12-01):
+//! same authentic checkpoint, same pinned prompt, CPU only, no injected
+//! routing. That journal — not the F32 one — is what the approved state bounds
+//! gate on; the production default stays `F32` and the F32 journal is reported
+//! as informative only.
+//!
 //! Tolerance policy, measured rather than assumed and scoped to the stages
 //! that can honour it:
 //!   * elementwise, `2^-4` relative to the reference row's absolute maximum,
@@ -67,9 +75,9 @@ use std::path::PathBuf;
 
 use claymore_checkpoint::strict_json::Json;
 use claymore_model_clover::{
-    CloverActivation, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
-    CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverGraphOutput, CloverNormKind,
-    CloverRoutingPlan, LayerType, TokenRoute, CONFIG_SHA256, INDEX_SHA256,
+    CloverActivation, CloverAttentionDtype, CloverCheckpointInventory, CloverConfig,
+    CloverCpuBackend, CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverGraphOutput,
+    CloverNormKind, CloverRoutingPlan, LayerType, TokenRoute, CONFIG_SHA256, INDEX_SHA256,
 };
 use claymore_runtime::CancellationToken;
 use claymore_tensor::Bf16;
@@ -936,7 +944,7 @@ fn checkpoint_root() -> Option<PathBuf> {
     env::var_os("CLAYMORE_M11_CHECKPOINT").map(PathBuf::from)
 }
 
-fn replay(pinned: bool) {
+fn replay(pinned: bool, attention: CloverAttentionDtype) {
     let mode = if pinned { "pinned" } else { "natural" };
     let root = checkpoint_root().expect("CLAYMORE_M11_CHECKPOINT must point at the release dir");
     let fixture = Json::parse(FIXTURE_JSON.as_bytes()).expect("upstream fixture must parse");
@@ -1004,7 +1012,17 @@ fn replay(pinned: bool) {
         expert_budgets: budgets,
         eviction: claymore_memory::EvictionPolicy::Lru,
         cancellation: Some(CancellationToken::new()),
+        attention_dtype: attention,
     };
+    // The committed F32 journal must keep replaying byte-for-byte, so the
+    // provenance line is emitted only when the selection leaves the default.
+    match attention {
+        CloverAttentionDtype::F32 => {}
+        CloverAttentionDtype::SdpaBf16 => eprintln!(
+            "attention_dtype=sdpa_bf16 explicitly selected for the G7.5 gating replay \
+             (issue #57); the production default remains f32; no injected routing"
+        ),
+    }
     let mut backend = CloverCpuBackend::new(&config, inventory, options).unwrap();
     let graph = CloverGraph::new_pinned(config.clone()).unwrap();
     let layers = config.layer_types.len();
@@ -1299,13 +1317,25 @@ fn replay(pinned: bool) {
 #[test]
 #[ignore = "requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)"]
 fn natural_routing_matches_upstream_to_the_routing_frontier() {
-    replay(false);
+    replay(false, CloverAttentionDtype::F32);
 }
 
 #[test]
 #[ignore = "requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)"]
 fn pinned_upstream_routing_matches_the_full_numeric_chain() {
-    replay(true);
+    replay(true, CloverAttentionDtype::F32);
+}
+
+/// G7.5 gating measurement (issue #57, architect decision of 2026-12-01): the
+/// same natural differential — same authentic checkpoint, same pinned prompt,
+/// CPU only, natural routing (nothing injected) — with the upstream SDPA branch
+/// selected explicitly. This is the measurement the approved state bounds are
+/// judged against; the production default stays `F32`, and the F32 journal is
+/// reported as informative only.
+#[test]
+#[ignore = "requires the authentic pinned Clover checkpoint (set CLAYMORE_M11_CHECKPOINT)"]
+fn natural_routing_matches_upstream_with_attention_sdpa_bf16() {
+    replay(false, CloverAttentionDtype::SdpaBf16);
 }
 
 #[test]

@@ -497,7 +497,7 @@ n'est modifié, aucune tolérance n'est déplacée.
 | `docs/audits/fixtures/issue57-g3-prompts.json` | jeu de prompts **commité**, régénérable, avec SHA-256 par prompt et empreintes des sources |
 | `crates/claymore-model-clover/tests/issue_57_g2_real_dims.rs` | différentiel d'étages à dimensions réelles (ignoré, `CLAYMORE_M11_G2_DIR` + `CLAYMORE_M11_CHECKPOINT`) |
 | `crates/claymore-model-clover/tests/issue_57_g3_noise_floor.rs` | campagne du plancher de bruit (ignorée, `CLAYMORE_M11_CHECKPOINT`) + les gardes CI de la machinerie |
-| `tools/m11/g5_bounds.py` | **dérivation** des bornes candidates depuis le rapport G3 (puissance de deux supérieure, relative seulement, `proposed_unapproved`) |
+| `tools/m11/g5_bounds.py` | **dérivation** des bornes candidates depuis le rapport G3 (relative seulement ; puissance de deux supérieure **seulement tant qu'elle reste strictement inférieure à 1,0**, sinon l'enveloppe mesurée elle-même, sans marge ; statut par métrique, cf. §Q.5 bis) |
 
 Le dump G2 reste **hors git** (quelques MiB d'activations ; les poids ne sont pas
 dumps, le harnais les relit dans les shards épinglés). Le manifeste lie le dump à
@@ -1133,6 +1133,63 @@ l'encadre partout, et c'est `issue57-g5-bounds-combined-2026-11-30.json`
 (sha256 `dbbbd5f7776ae33c4e31053e44281cca7cc8978f65f59a57f3b5f6304aead445`) qui
 fonde le dossier G6.
 
+### Q.5 bis — décision G6 du 2026-11-30 : règle d'arrondi corrigée et statuts
+
+L'architecte a statué ([`#57` commentaire `7278141224`](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224)) :
+la règle « arrondir à la puissance de deux supérieure » est **défectueuse** sur des
+métriques qui sont des proportions bornées par 1 — elle transforme 0,75, 0,65 et
+0,70 en 1,0, et une borne à 1,0 est vide. Les cinq bornes à **2⁻⁰** du tableau
+ci-dessus venaient de là, pas de la mesure. Le tableau de §Q.5 reste le témoignage
+de la dérivation telle qu'elle a été soumise à l'époque ; il n'est plus la règle.
+
+Nouvelle règle, implémentée dans `tools/m11/g5_bounds.py` avec son test
+(`test_g5_bounds.py`, cas du plafond à 1,0) : **arrondir à la puissance de deux
+supérieure uniquement si le résultat reste strictement inférieur à 1,0, sinon
+conserver l'enveloppe mesurée, sans marge.**
+
+La dérivée régénérée sous cette règle (déterministe, `--check` à 0) donne :
+
+| métrique | enveloppe (fusion) | borne | statut |
+|---|---|---|---|
+| `expert_set_divergence` | 0,346613 | **0,5** (2⁻¹) | `approved_architect_2026-11-30` |
+| `terminal_top1_disagreement` | 0,750000 | **0,75** (enveloppe) | `approved_architect_2026-11-30` |
+| `terminal_top10_disagreement` | 0,650000 | **0,65** (enveloppe) | `approved_architect_2026-11-30` |
+| `routing_layer_disagreement` | 0,695482 | **0,6954822954822955** (enveloppe) | `approved_architect_2026-11-30` |
+| `max_state_rel_l2` | 0,703320 | 0,703320 (enveloppe) | `proposed_unapproved` |
+| `per_layer_state_rel_l2` | 0,703320 | 0,703320 (enveloppe) | `proposed_unapproved` |
+
+Le fichier porte désormais `status: partially_approved_architect_2026-11-30`, un
+bloc `architect_decision` (date, référence, portée) et un `status` par métrique.
+**Empreinte du fichier courant : `e7af92801f72ba1edb1d55fdc86db483722b72aba56c27f021df61fdac9e228a`**
+(lignée : `dbbbd5f7…`, dérivation sous la règle abrogée ; `f6943a3a…`, enregistrement
+sous la règle corrigée avant l'erratum ; `e7af9280…`, après l'erratum ci-dessous).
+
+**Point signalé, tranché par l'architecte (erratum du 2026-11-30,
+[`#57` commentaire `7284920880`](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7284920880))** :
+le tableau de la décision écrivait `routing_layer_disagreement` comme l'enveloppe
+mesurée tronquée à six décimales (valeur machine complète
+`0.6954822954822955`). La troncature était une **troncature d'affichage**, sans
+valeur normative ; la valeur normative est **la valeur machine exacte de
+l'enveloppe dans le rapport G3 fusionné commité, comparée en double précision
+avec `≤`**. Le champ `approved_bound_as_written`, qui conservait le littéral en
+attente, a donc été retiré de l'outil et du JSON régénéré ; l'`approval_note` du
+fichier porte la référence de l'erratum. Les affichages décimaux des tableaux de
+ce dossier et du dossier G6 restent indicatifs.
+
+Règle de précédence désormais permanente, rappelée ici car c'est elle qui régit
+ce fichier : la valeur machine du rapport commité l'emporte sur tout nombre écrit
+dans un commentaire ou un dossier ; un arrondi d'affichage ne peut jamais abaisser
+une borne ; **une borne `< enveloppe` est une erreur de dérivation** —
+`g5_bounds.py` (écriture comme `--check`) la refuse désormais (code de sortie 6),
+et `test_g5_bounds.py` le reproduit sur le cas exact
+`0.695482 < 0.6954822954822955`, identiques à six décimales d'affichage près.
+
+Les primitives `2⁻⁷`, `1e-6`, `2e-6` et `relL2 ≤ 1.0` restent inchangées, et
+**aucun test ne consomme une borne** : vérifié, aucun code Rust ne lit le fichier de
+bornes (seuls des commentaires de tests le mentionnent en prose). La ligne L3
+« zéro flip en couche 0 » est retirée du contrat par la décision, elle n'est donc
+pas réintroduite ici.
+
 La réserve à ne pas perdre dans l'approbation : `max_state_rel_l2` et
 `per_layer_state_rel_l2` dérivent du plancher de bruit, et Q.2 montre que la
 divergence naturelle des états les franchit au-delà de la couche 18 (`ssm_state`
@@ -1143,3 +1200,328 @@ l'axe dtype, absence de borne au-delà de la concordance d'entrée, couches ≥ 
 borne opposable en naturel, et la décision `AttentionDType` qui seule permettrait de
 mesurer le résiduel sans hypothèse) sont détaillés au §6 du dossier G6, qui est la
 demande d'approbation écrite visée par G6.
+
+## Q.6 G7.3 : localisation par sous-étages sur L01 et L02, opérandes authentiques (2026-11-30, CPU, zéro VRAM)
+
+Q.2 et §Q.5 posaient la question sans la trancher : la divergence portée par
+`gdn_ssm_state` à L01 (`5,098647e-3`) et L02 (`1,152942e-2`) est-elle **produite**
+par les primitives GDN de Clover, ou **reçue** par elles ? Le fixture M11.4 ne
+répondait pas : sa sérialisation ne déroulait `conv_mixed` et `per_token_stages`
+que pour la couche 0 (`PER_TOKEN_FULL_LAYERS = (0,)`), donc L01/L02 n'avaient
+aucune référence de sortie intermédiaire.
+
+Le générateur épinglé a reçu une option additive `--per-token-layers` (aucune
+valeur par défaut modifiée) pour dérouler ces deux références sur les couches
+demandées, et le rejeu a été rejoué sur le prompt épinglé :
+
+```console
+/usr/bin/time -v env CUDA_VISIBLE_DEVICES="" python3 tools/m11/gen_issue57_stage_reference.py \
+  --checkpoint /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  --reference docs/audits/fixtures/m114-upstream-reference.json \
+  --out docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json \
+  --per-token-layers 1,2 --threads 8 --noise-threads 1                             # exit 0
+```
+
+1 min 37 s, `Maximum resident set size 17 638 940 KiB` = **16,86 GiB de RAM**,
+`cuda_used=False` : la VRAM n'est jamais allouée, contrairement aux quatre tentatives
+précédentes, toutes tuées par `SIGKILL` sous pression RAM (18 Go disponibles pour
+16,8 Go de pic) et non par une limite de harnais.
+
+`docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json`
+(4 866 760 o, sha256 `cf3b5944dbe31bf4f1246a85ed16498710eabca04fa1520f3732201daf65b6e8`)
+porte pour L01 et L02 `in_proj_qkv`, `conv_mixed` (8192×4, motifs BF16), `in_proj_a`,
+`in_proj_b`, quatre `per_token_stages` et les poids `conv1d.weight` / `A_log` /
+`dt_bias` : chaque primitive reçoit exactement les opérandes que l'amont a consommées
+et est comparée à la sortie que l'amont a produite.
+
+`cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation g73_substage_localization -- --nocapture` :
+
+| sous-étage | couche | relL2 | écart maximal | critère épinglé | verdict |
+|---|---|---|---|---|---|
+| `causal_conv_silu` | L01 | 0,000e0 | 0 élément divergent / 32 768 | identique bit à bit | OK |
+| portes → `exp(g)·état` | L01 | 8,415e-9 | `abs 2,328e-10`, `rel 5,189e-7` | `rel ≤ 2⁻⁷` | OK |
+| `recurrent_commit` état | L01 | 8,712e-8 | `abs 3,725e-9` | `abs ≤ 2e-6` | OK |
+| `recurrent_commit` lecture `y` | L01 | 2,649e-7 | `rel 1,063e-4` | `rel ≤ 2⁻⁷` | OK |
+| `causal_conv_silu` | L02 | 0,000e0 | 0 élément divergent / 32 768 | identique bit à bit | OK |
+| portes → `exp(g)·état` | L02 | 2,621e-8 | `abs 2,328e-10`, `rel 3,097e-7` | `rel ≤ 2⁻⁷` | OK |
+| `recurrent_commit` état | L02 | 9,942e-8 | `abs 9,313e-10` | `abs ≤ 2e-6` | OK |
+| `recurrent_commit` lecture `y` | L02 | 1,323e-7 | `rel 3,271e-5` | `rel ≤ 2⁻⁷` | OK |
+
+**Conclusion.** Aucun sous-étage du bloc GDN de L01 ou L02 ne produit la divergence :
+tous reproduisent l'amont dans les bornes épinglées, la convolution à l'identique bit
+près. La divergence observée sur `gdn_ssm_state` est donc **reçue par le bloc GDN depuis
+l'entrée de couche**, ce qui recoupe `dtype_only_rel_l2 = 0,0` exact sur L00–L02 (Q.2) et
+le fait que la première couche divergente soit L00 : le GDN est mis en cause comme
+amplificateur, pas comme source.
+
+**Résultat négatif consigné.** Une première version de la mesure comparait la sortie de
+`causal_conv_silu` à sa propre entrée `conv_mixed` et affichait `relL2 ≈ 9,04e-1` : ce
+nombre ne comparait rien d'amont à du Clover et ne mesurait aucune divergence. Il a été
+supprimé avant tout commit, et le test réécrit pour envoyer `in_proj_qkv` en entrée et
+`conv_mixed` en référence. Aucun `relL2` de 0,9 ne doit donc être lu comme un écart.
+
+**Complément — les cinq sous-étages de §4.3 (30 novembre 2026).** La condition de
+l'architecte nomme cinq sous-étages : « norme d'entrée, projections, convolution, portes,
+récurrence ». Le tableau ci-dessus ne couvrait que les trois derniers ; la norme d'entrée
+et les projections sont le côté *entrée de bloc*, précisément là où la conclusion ci-dessus
+place la divergence. Elles ont donc été mesurées à leur tour.
+
+Le générateur a été étendu de deux clés (`layer_input`, `attention_norm_in`, en motifs
+BF16 complets pour les couches de `--per-token-layers`), et le rejeu relancé avec la même
+commande et le même point de sortie :
+
+```console
+1 min 05 s 54, Maximum resident set size 17 643 188 KiB = 16,83 GiB, exit 0, cuda_used=False
+docs/audits/fixtures/issue57-g73-substage-reference-2026-11-30.json
+  → 5 112 976 o, sha256 aaa11a7d0326953ea90e5ab3d07e955b116981590a89751ada36205bb31fa232
+```
+
+L'échelle de la norme (2048 valeurs) tient dans le JSON, mais pas les matrices de
+projection (2048 et 8192 × 2048 : ~100 Mo d'hexadécimal, hors sujet dans un dépôt). Ces
+deux sous-étages sont donc mesurés par le **code de production sur le dépôt épinglé** —
+les appels `rms_norm_zero_centered` et `linear` exacts que `CloverCpuBackend` émet
+(`crates/claymore-model-clover/src/weights.rs:176` et `:249`), alimentés par
+l'opérande enregistré, comparés à la sortie enregistrée — dans un test `#[ignore]`, comme
+G2 et G3 :
+
+```console
+CLAYMORE_M11_CHECKPOINT=/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b \
+  cargo test -p claymore-model-clover --test issue_57_gdn_causal_stage_isolation \
+  g73_input_side_substages -- --nocapture --ignored                             # exit 0, 4,20 s
+```
+
+| sous-étage | couche | relL2 | divergents / éléments | écart maximal | critère épinglé | verdict |
+|---|---|---|---|---|---|---|
+| norme d'entrée | L01 | 4,105e-5 | 1 / 8 192 | `abs 3,906e-3`, `rel 5,917e-3` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_qkv` | L01 | 3,384e-5 | 483 / 32 768 | `abs 7,812e-3`, `rel 3,000e0` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_z` | L01 | 5,023e-6 | 5 / 16 384 | `abs 9,766e-4`, `rel 8,000e-3` | `relL2 ≤ 1,0` | OK |
+| norme d'entrée | L02 | 1,021e-4 | 4 / 8 192 | `abs 7,812e-3`, `rel 6,098e-3` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_qkv` | L02 | 8,487e-6 | 257 / 32 768 | `abs 1,953e-3`, `rel 2,038e-1` | `relL2 ≤ 1,0` | OK |
+| projections `in_proj_z` | L02 | 5,338e-6 | 3 / 16 384 | `abs 9,766e-4`, `rel 6,024e-3` | `relL2 ≤ 1,0` | OK |
+
+Le critère de ces deux lignes est `relL2 ≤ 1,0`, la borne **déjà épinglée** par le
+différentiel d'étages à dimensions réelles de G2 (`issue_57_g2_real_dims.rs::REL_L2_BOUND`) :
+aucun nombre nouveau. Le `rel ≤ 2⁻⁷` par élément des trois premiers sous-étages est le
+contrat de primitives bit à bit dont les entrées sont les mêmes motifs de bits ; une
+projection de production légitime n'accumule pas dans le même ordre que `F.linear` de
+l'amont. C'est ce que disent les diagnostics : les dénominateurs des éléments divergents
+de `in_proj_qkv` s'étendent sur `[0,0 ; 1,719]` à L01 et `[6,612e-38 ; 2,734e-1]` à L02 —
+un `max_rel` de 3,0 sur un dénominateur dénormal, avec `relL2` à `3,4e-5` et un
+`max_abs` de 7,8e-3, est un effet d'annulation sur sortie quasi nulle, pas un écart
+d'amplitude. La norme d'entrée, elle, reste sous `2⁻⁷` **au sens par élément**
+(`5,917e-3` et `6,098e-3` contre `7,813e-3`).
+
+**Conclusion, cinq sous-étages.** Sur L01 et L02, à opérandes authentiques, **aucun** des
+cinq sous-étages nommés par §4.3 — norme d'entrée, projections, convolution, portes,
+récurrence — ne produit la divergence : la convolution est identique bit près, la norme
+d'entrée ne diffère que d'un à quatre éléments par couche, et reste sous `2⁻⁷` par élément ;
+les projections sont sous `relL2 = 3,4e-5` (leur plus haut observé), portes et récurrence
+sous leurs bornes propres. La divergence portée par `gdn_ssm_state` est donc intégralement
+**reçue en amont du bloc GDN** — résidu d'entrée, pas calcul du bloc. Le bloc GDN est
+amplificateur, jamais source.
+
+## R. G7.5 exécuté : union physique, décision commitée, rejeu SdpaBf16 (2026-12-01, CPU, zéro VRAM)
+
+**Décision appliquée :** celle de l'architecte du 2026-12-01 (`#issuecomment-7297401994`),
+option A, intégrale et sans réinterprétation. Aucune borne n'est modifiée, aucune métrique
+requalifiée, aucune tolérance primitive touchée, aucun GPU utilisé.
+
+**Constat de gate : G7.5 non satisfait — 16 cas hors borne en `SdpaBf16` et 12 en `F32`.**
+Ces nombres sont des constats de comparaison ; ils n'entraînent ni relèvement de borne,
+ni requalification de métrique, ni changement de statut.
+
+### R.1 Union régénérée sur les seules paires physiquement pertinentes
+
+`tools/m11/g7_union_envelope.py` gagne `physical_union(artifact, layer_types)` et un argument
+CLI `--config` obligatoire : les couches conservées viennent de `layer_types` de
+`docs/audits/fixtures/clover-config.json`, jamais d'indices écrits en dur. La restriction
+supprime les 80 paires fantômes (`upstream_fp32: null`), ne modifie aucune valeur conservée,
+refuse une paire physique sans mesure amont, et consigne la provenance
+(`provenance.superseded_union.sha256 = 95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98`,
+vérifiée : l'union 40×4 continue de se re-dériver octet pour octet des entrées commitées).
+
+| invariant | contenu | verdict |
+|---|---|---|
+| I1 | 30 `linear_attention` pour `gdn_conv_state`/`gdn_ssm_state`, 10 `full_attention` pour `kv_key`/`kv_value`, depuis `clover-config.json` | acquis |
+| I2 | `envelope_union`/`g3`/`upstream_fp32`/`source` identiques à l'union `95b507e7…` pour toute paire conservée | acquis |
+| I3 | aucune paire conservée avec `upstream_fp32: null` | acquis |
+| I4 | candidats 0.5839099185610239 (L28) / 0.7240191247557651 (L35) ; escalades 2.6707336646182718 (L33) / 1.3709930183681083 (L35) | inchangés |
+| I5 | `coverage` 30/30/10/10 ; empreinte d'origine consignée | acquis |
+
+Nouvelle empreinte de la fixture régénérée :
+`b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`
+(`g7_union_envelope.py --check` : re-dérivation conforme, sortie 6 pour les deux escalades).
+
+### R.2 Fichier de décision G7.5
+
+`docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`, reprisant verbatim
+les quatre décisions du commentaire architectural, avec `source_union_sha256` neuf.
+`validate_approval` passe sur l'union régénérée ; il refuse l'ancienne empreinte
+(`95b507e7…`) et refuse `gdn_conv_state`/`kv_key` abaissés d'un cheveu sous l'enveloppe.
+
+### R.3 Rejeu naturel `SdpaBf16` — mesure de gate
+
+Test ignoré `natural_routing_matches_upstream_with_attention_sdpa_bf16`
+(`crates/claymore-model-clover/tests/m11_4_upstream_differential.rs`) : même checkpoint
+authentique, même prompt épinglé, routage naturel (aucun routage injecté), le dtype
+d'attention est sélectionné **dans le test uniquement** via
+`CloverCpuBackendOptions.attention_dtype` (`CloverAttentionDtype`, défaut `F32` ; aucun
+chemin de production ne le modifie). Journal commité
+`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`,
+sha256 `6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`, couverture
+30/30/10/10 sur les deux passes, ligne de provenance `attention_dtype=sdpa_bf16`.
+
+**Résultat de la comparaison (`g7_state_compare.py`, fixture
+`issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json`) : 16 cas
+`outside_approved_bound`** — 4 de plus que le F32.
+
+| métrique | passe | couches hors borne (valeur) | borne | max |
+|---|---|---|---|---|
+| `gdn_conv_state` | prefill | L24 (0,8526389) · L26 (0,6801857) · L30 (0,8033311) · L33 (0,6379364) | 0,5839099 | 0,8526389 |
+| `gdn_conv_state` | continuation | L25 (0,5942056) · L28 (0,6130836) · L30 (0,6679836) · L33 (0,5985949) | 0,5839099 | 0,6679836 |
+| `kv_key` | prefill | L27 (0,9475811) · L31 (0,8002063) · L35 (0,8377646) · L39 (0,8347500) | 0,7240191 | 0,9475811 |
+| `kv_key` | continuation | L27 (0,9475811) · L31 (0,8002063) · L35 (0,8377646) · L39 (0,8347500) | 0,7240191 | 0,9475811 |
+
+Métriques escaladées, informatif : `gdn_ssm_state` max 5,154995 (continuation L22) —
+au-dessus de l'enveloppe union 2,6707, ce qui est une observation diagnostique, jamais
+un gate ; `kv_value` max 1,150179 (continuation L23), sous son enveloppe 1,3710.
+Profondeur des flips d'ensemble identique au F32 (preview L06, prefill L01,
+continuation L03). Ces mesures ne permettent pas d'attribuer les déplacements de couches
+hors borne à la sensibilité du dtype. Le plancher G3 n'est pas considéré comme adapté à
+l'évaluation des états profonds. Leur interprétation et leur traitement relèvent des
+constats et dispositions de la décision G7.5b, puis du protocole G8 ; aucune conclusion
+causale supplémentaire n'est tirée ici.
+
+### R.3 bis Comparaison informative de chaque valeur naturelle à l'**enveloppe par couche** de l'union (jamais un gate)
+
+Exigence du §2 de la décision G7.5 : colonne `g4_compare`, informative, non gating. Valeurs du journal SdpaBf16 ; enveloppe = `envelope_union` de la paire de couche dans la fixture régénérée ; les dépassements de la borne approuvée sont en gras (ils sont aussi dans la fixture de comparaison, qui n'affiche que l'enveloppe-max par métrique).
+
+### gdn_conv_state — borne approuvée 0.5839099185610239
+
+| couche | enveloppe union | SdpaBf16 prefill | SdpaBf16 continuation |
+|---:|---:|---:|---:|
+| L00 | 0.0024998 | 0.0000000 | 0.0000000 |
+| L01 | 0.0331324 | 0.0018195 | 0.0025078 |
+| L02 | 0.0447044 | 0.0044276 | 0.0044469 |
+| L04 | 0.0753102 | 0.0172725 | 0.0251189 |
+| L05 | 0.0939196 | 0.0189335 | 0.0243745 |
+| L06 | 0.0915279 | 0.0288832 | 0.0384108 |
+| L08 | 0.1294560 | 0.0727018 | 0.0723146 |
+| L09 | 0.1327290 | 0.0385030 | 0.0457270 |
+| L10 | 0.1527113 | 0.0390018 | 0.0386960 |
+| L12 | 0.1665651 | 0.1084177 | 0.1647740 |
+| L13 | 0.1807061 | 0.1693965 | 0.1942534 |
+| L14 | 0.2062584 | 0.2490018 | 0.2221543 |
+| L16 | 0.2430328 | 0.4914926 | 0.3927332 |
+| L17 | 0.2232086 | 0.2294066 | 0.3046570 |
+| L18 | 0.2650270 | 0.4116056 | 0.3956615 |
+| L20 | 0.2551389 | 0.2577616 | 0.3855060 |
+| L21 | 0.2638045 | 0.2075512 | 0.2311218 |
+| L22 | 0.2699247 | 0.1977621 | 0.1658916 |
+| L24 | 0.4169592 | **0.8526389** | 0.5015520 |
+| L25 | 0.4005293 | 0.5635190 | **0.5942056** |
+| L26 | 0.3776845 | **0.6801857** | 0.5729100 |
+| L28 | 0.5839099 | 0.5602193 | **0.6130836** |
+| L29 | 0.3853767 | 0.4073538 | 0.4320259 |
+| L30 | 0.4830244 | **0.8033311** | **0.6679836** |
+| L32 | 0.4169706 | 0.2873399 | 0.3488928 |
+| L33 | 0.4211742 | **0.6379364** | **0.5985949** |
+| L34 | 0.4179109 | 0.4850099 | 0.2832765 |
+| L36 | 0.3841913 | 0.4726785 | 0.3623780 |
+| L37 | 0.3165652 | 0.4149876 | 0.2652187 |
+| L38 | 0.2698710 | 0.2084138 | 0.2060896 |
+
+### kv_key — borne approuvée 0.7240191247557651
+
+| couche | enveloppe union | SdpaBf16 prefill | SdpaBf16 continuation |
+|---:|---:|---:|---:|
+| L03 | 0.0425835 | 0.0259495 | 0.0259495 |
+| L07 | 0.1119638 | 0.0803330 | 0.0803330 |
+| L11 | 0.1843235 | 0.2704739 | 0.2704739 |
+| L15 | 0.2850366 | 0.5353549 | 0.5353549 |
+| L19 | 0.5315807 | 0.7124636 | 0.7124636 |
+| L23 | 0.3723308 | 0.5143323 | 0.5316771 |
+| L27 | 0.5838920 | **0.9475811** | **0.9475811** |
+| L31 | 0.6993816 | **0.8002063** | **0.8002063** |
+| L35 | 0.7240191 | **0.8377646** | **0.8377646** |
+| L39 | 0.4525094 | **0.8347500** | **0.8347500** |
+
+### gdn_ssm_state — diagnostic_only (enveloppe union, jamais un gate)
+
+| couche | enveloppe union | SdpaBf16 prefill | SdpaBf16 continuation |
+|---:|---:|---:|---:|
+| L00 | 0.0043700 | 0.0000916 | 0.0000973 |
+| L01 | 0.0270858 | 0.0050986 | 0.0009240 |
+| L02 | 0.0427529 | 0.0115294 | 0.0077701 |
+| L04 | 0.0640774 | 0.0476357 | 0.0519530 |
+| L05 | 0.0737004 | 0.0471704 | 0.0822301 |
+| L06 | 0.0827130 | 0.1616198 | 0.1649631 |
+| L08 | 0.1401946 | 0.1564111 | 0.1549370 |
+| L09 | 0.1756728 | 0.1378288 | 0.0906541 |
+| L10 | 0.2213923 | 0.1226941 | 0.2197328 |
+| L12 | 0.1596573 | 0.3705314 | 0.3458831 |
+| L13 | 0.2076208 | 0.1170515 | 0.1413914 |
+| L14 | 0.2380218 | 0.1773859 | 0.2112755 |
+| L16 | 0.2284102 | 0.3984037 | 0.3982367 |
+| L17 | 0.3103513 | 0.5077632 | 0.3781017 |
+| L18 | 0.3122469 | 0.8815609 | 0.7102172 |
+| L20 | 0.3564328 | 0.4141723 | 0.4924834 |
+| L21 | 0.4294251 | 0.7000264 | 0.9227898 |
+| L22 | 1.3413308 | 1.4172650 | 5.1549950 |
+| L24 | 0.7526098 | 0.9285713 | 0.9391485 |
+| L25 | 0.5511492 | 2.4302710 | 0.7960483 |
+| L26 | 0.7033199 | 0.9920055 | 0.8931514 |
+| L28 | 0.4867238 | 0.8881224 | 0.9415035 |
+| L29 | 0.4960304 | 0.3711794 | 0.3701128 |
+| L30 | 0.6362106 | 0.6921304 | 0.6547867 |
+| L32 | 0.6608224 | 0.8769787 | 0.3951329 |
+| L33 | 2.6707337 | 1.6922720 | 0.8573318 |
+| L34 | 0.5369884 | 0.8682091 | 0.9317237 |
+| L36 | 0.4792009 | 0.4936133 | 0.4496157 |
+| L37 | 0.5051467 | 0.3640873 | 0.2257129 |
+| L38 | 0.6681658 | 1.1211400 | 0.6669765 |
+
+### kv_value — diagnostic_only (enveloppe union, jamais un gate)
+
+| couche | enveloppe union | SdpaBf16 prefill | SdpaBf16 continuation |
+|---:|---:|---:|---:|
+| L03 | 0.0560527 | 0.0328256 | 0.0328256 |
+| L07 | 0.1376096 | 0.0347399 | 0.0463932 |
+| L11 | 0.2687295 | 0.2451401 | 0.2451401 |
+| L15 | 0.4759455 | 0.4081299 | 0.4081299 |
+| L19 | 0.3555775 | 0.4160025 | 0.5841571 |
+| L23 | 0.8627813 | 0.6832709 | 1.1501790 |
+| L27 | 0.9770892 | 0.8181578 | 0.8181578 |
+| L31 | 0.9107808 | 0.7059600 | 0.7059600 |
+| L35 | 1.3709930 | 1.0814560 | 1.0814560 |
+| L39 | 0.2289033 | 0.4867267 | 0.4867267 |
+
+
+**Aucune borne n'est touchée, aucune métrique requalifiée.** Conformément à §3 de la
+décision, les dépassements sont publiés et soumis à un arbitrage écrit distinct. Le code
+retour 1 de la comparaison n'est branché sur **aucune** CI.
+
+### R.4 Rejeu informatif F32 et reproduçibilité
+
+Le journal F32 existant (`0e157570…`) rejoué avec la même union et la même approbation :
+12 cas hors borne (conv : prefill L24/L30, continuation L28/L33 ; `kv_key` : L27/L31/L35/L39
+aux deux passes), fixture `issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json`.
+Il **ne gate rien** et n'est branché sur aucune CI.
+
+Le rejeu naturel F32 sur le code courant reproduit **octet pour octet** les 530 lignes
+`diff,natural.*` / `routing natural/*` du journal commité (les sondes du journal
+d'origine portaient l'artefact d'index corrigé depuis par `01ff634`). Le défaut `F32`
+n'a donc changé aucun comportement de production : le nouveau champ d'options est épinglé
+à `F32` sur les douze sites de construction existants, et `grep` confirme qu'un seul test
+au monde référence `SdpaBf16` dans le chemin naturel.
+
+### R.5 Validation
+
+`python3 -m unittest discover tools/m11` : **79 passés** (dont 25 `test_g7_union_envelope`,
+18 `test_g7_state_compare` — I1–I5, validation/rejet d'empreinte, rejet de borne sous
+enveloppe, couverture 30/30/10/10 sur les deux journaux commités, refus de mesure fictive
+hors union, re-dérivation des deux fixtures de comparaison). `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace
+--all-targets --locked` : verts. `issue_57_gdn_causal_stage_isolation` : 5 passés, 1 ignoré.
+Rejeu `pinned_upstream_routing_matches_the_full_numeric_chain` revérifié sur le chemin
+défaut pendant la même session (sortie inchangée).

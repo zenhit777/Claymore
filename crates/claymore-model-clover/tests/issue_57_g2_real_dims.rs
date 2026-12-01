@@ -52,8 +52,9 @@ use std::path::{Path, PathBuf};
 
 use claymore_checkpoint::sha256::sha256_file;
 use claymore_model_clover::{
-    CloverActivation, CloverConfig, CloverCpuBackend, CloverCpuBackendOptions, CloverGraphBackend,
-    CloverNormKind, CloverRoutingPlan, LayerType, TokenRoute, CONFIG_SHA256, INDEX_SHA256,
+    CloverActivation, CloverAttentionDtype, CloverConfig, CloverCpuBackend,
+    CloverCpuBackendOptions, CloverGraphBackend, CloverNormKind, CloverRoutingPlan, LayerType,
+    TokenRoute, CONFIG_SHA256, INDEX_SHA256,
 };
 use claymore_tensor::Bf16;
 use serde_json::{Map, Value};
@@ -462,6 +463,7 @@ fn backend_for(config: &CloverConfig, root: &Path) -> CloverCpuBackend<claymore_
             expert_budgets: budgets,
             eviction: claymore_memory::EvictionPolicy::Lru,
             cancellation: None,
+            attention_dtype: CloverAttentionDtype::F32,
         },
     )
     .expect("Clover CPU backend creation failed")

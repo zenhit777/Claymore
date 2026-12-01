@@ -33,9 +33,9 @@ use std::path::PathBuf;
 
 use claymore_checkpoint::strict_json::Json;
 use claymore_model_clover::{
-    CloverActivation, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
-    CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverNormKind, CloverRoutingPlan,
-    TokenRoute,
+    CloverActivation, CloverAttentionDtype, CloverCheckpointInventory, CloverConfig,
+    CloverCpuBackend, CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverNormKind,
+    CloverRoutingPlan, TokenRoute,
 };
 use claymore_runtime::CancellationToken;
 
@@ -290,6 +290,7 @@ fn preview_logit_ranking_forensics_on_the_pinned_checkpoint() {
         expert_budgets: budgets,
         eviction: claymore_memory::EvictionPolicy::Lru,
         cancellation: Some(CancellationToken::new()),
+        attention_dtype: CloverAttentionDtype::F32,
     };
     let mut backend = CloverCpuBackend::new(&config, inventory, options).unwrap();
     let graph = CloverGraph::new_pinned(config.clone()).unwrap();
