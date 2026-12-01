@@ -33,84 +33,63 @@ def as_float(value):
 
 
 def expected_gated(matrix: dict) -> set:
-    """The exact gated (sub-pass, metric, layer) set the harness promised."""
-    if not isinstance(matrix, dict) or not all(
-        key in matrix
-        for key in ("subpasses", "gdn_layers", "attention_layers", "all_layers",
-                    "kv_preview_excluded")
-    ):
+    """Validate the immutable G8.4 matrix before deriving expected pairs."""
+    required = ("subpasses", "gdn_layers", "attention_layers", "all_layers",
+                "kv_preview_excluded")
+    if not isinstance(matrix, dict) or not all(key in matrix for key in required):
         raise ValueError("journal must carry a complete g8_4_matrix metadata block")
+    canonical = ["preview", "prefill", "continuation", "g3_p8", "g3_p16", "g3_p31"]
+    if matrix["subpasses"] != canonical:
+        raise ValueError("G8.4 matrix must contain the canonical six sub-passes")
+    if matrix["all_layers"] != list(range(40)):
+        raise ValueError("G8.4 matrix must cover exactly 40 layers (L00-L39)")
+    gdn, attention = matrix["gdn_layers"], matrix["attention_layers"]
+    if (len(gdn) != 30 or len(set(gdn)) != 30 or len(attention) != 10
+            or len(set(attention)) != 10 or set(gdn) & set(attention)
+            or set(gdn) | set(attention) != set(range(40))):
+        raise ValueError("G8.4 matrix must partition 40 layers into 30 GDN and 10 attention layers")
+    if matrix["kv_preview_excluded"] != ["preview"]:
+        raise ValueError("G8.4 KV exclusion must be exactly preview")
     expected = set()
-    for subpass in matrix["subpasses"]:
-        for layer in matrix["all_layers"]:
+    for subpass in canonical:
+        for layer in range(40):
             expected.add((subpass, "layer_output", layer))
-        for layer in matrix["gdn_layers"]:
+        for layer in gdn:
             expected.add((subpass, "gdn_conv_state", layer))
             expected.add((subpass, "gdn_ssm_state", layer))
-        if subpass not in matrix["kv_preview_excluded"]:
-            for layer in matrix["attention_layers"]:
+        if subpass != "preview":
+            for layer in attention:
                 expected.add((subpass, "kv_key", layer))
                 expected.add((subpass, "kv_value", layer))
+    if len(expected) != 700:
+        raise ValueError(f"internal G8.4 matrix error: expected 700 pairs, got {len(expected)}")
     return expected
 
 
 def assemble(journals: list[dict]) -> tuple[list[dict], dict]:
-    """Merge pass journals, enforcing distinct pass IDs and one shared matrix."""
+    """Merge exactly two independent pass journals and validate their identity."""
+    if len(journals) != 2:
+        raise ValueError("exactly two independent pass journals are required")
     pass_ids = []
     for document in journals:
-        pass_ids.extend(str(pass_id).strip() for pass_id in document.get("pass_ids", []))
-    if len(pass_ids) != len(set(pass_ids)):
+        ids = [str(value).strip() for value in document.get("pass_ids", [])]
+        if len(ids) != 1 or not ids[0]:
+            raise ValueError("each journal must identify exactly one pass")
+        pass_ids.extend(ids)
+    if len(set(pass_ids)) != 2:
         raise ValueError(f"pass IDs must be distinct across journals, got {pass_ids}")
-    matrices = {json.dumps(document.get("g8_4_matrix"), sort_keys=True)
-                for document in journals}
+    matrices = {json.dumps(document.get("g8_4_matrix"), sort_keys=True) for document in journals}
     if len(matrices) != 1:
         raise ValueError("journals disagree on the g8_4_matrix; passes are not comparable")
     matrix = journals[0].get("g8_4_matrix")
-    if matrix is None:
-        raise ValueError("journal must carry a g8_4_matrix metadata block")
-    rows = [row for document in journals for row in document.get("rows", [])]
+    expected_gated(matrix)
+    rows = []
+    for document, pass_id in zip(journals, pass_ids):
+        document_rows = document.get("rows", [])
+        if not document_rows or any(row.get("pass") != pass_id for row in document_rows):
+            raise ValueError(f"journal pass identity mismatch for {pass_id}")
+        rows.extend(document_rows)
     return rows, matrix
-
-
-def verdict(rows: list[dict], matrix: dict) -> dict:
-    if matrix is None:
-        raise ValueError("journal must carry a g8_4_matrix metadata block")
-    gated = [r for r in rows if r.get("gating") and r.get("attention") == "sdpa_bf16"]
-    if not gated:
-        raise ValueError("the gated G8.4 set is empty; a run without gated pairs is not evidence")
-    seen: set = set()
-    duplicates = []
-    for record in gated:
-        key = (record["pass"], record["subpass"], record["metric"], record["layer"])
-        if key in seen:
-            duplicates.append(key)
-        seen.add(key)
-    if duplicates:
-        raise IncompleteGateError(
-            f"duplicate gated pairs: {sorted(set(duplicates))[:5]}")
-    passes = sorted({key[0] for key in seen})
-    expected = {(pass_id, subpass, metric, layer)
-                for pass_id in passes
-                for (subpass, metric, layer) in expected_gated(matrix)}
-    missing = expected - seen
-    if missing:
-        sample = sorted(missing)[:5]
-        raise IncompleteGateError(
-            f"missing {len(missing)} gated pair(s), e.g. {sample}")
-    outside = 0
-    worst = 0.0
-    for record in gated:
-        rel = as_float(record["rel_l2"])
-        worst = max(worst, rel)
-        if not (rel <= as_float(record["bound"])):
-            outside += 1
-    return {
-        "gated_pairs": len(gated),
-        "outside_bound": outside,
-        "worst_rel_l2": worst,
-        "missing_pairs": 0,
-        "verdict": "G8.4 satisfied" if outside == 0 else "G8.4 NOT satisfied",
-    }
 
 
 def per_layer_table(rows: list[dict]) -> dict:
@@ -164,6 +143,23 @@ def manifest_diff(first: dict, second: dict) -> dict:
             "drift": drift[:20]}
 
 
+def require_identical_manifests(first: dict, second: dict) -> dict:
+    """Fail closed if either manifest is malformed, duplicated, or differs."""
+    for label, manifest in (("first", first), ("second", second)):
+        files = manifest.get("files")
+        if not isinstance(files, list):
+            raise ValueError(f"{label} manifest has no files list")
+        names = [entry.get("file") for entry in files]
+        if any(not isinstance(name, str) or not name for name in names):
+            raise ValueError(f"{label} manifest contains an invalid file name")
+        if len(names) != len(set(names)):
+            raise ValueError(f"{label} manifest contains duplicate file entries")
+    result = manifest_diff(first, second)
+    if result["status"] != "identical":
+        raise ValueError(f"manifest drift: {result['drift']}")
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--journal", required=True, action="append", type=Path,
@@ -181,7 +177,13 @@ def main() -> int:
     if len(args.manifest) != 2:
         print("exactly two pass manifests are required", file=sys.stderr)
         return 2
-    summaries = manifest_diff(*(json.loads(p.read_text(encoding="utf-8")) for p in args.manifest[:2]))
+    try:
+        summaries = require_identical_manifests(
+            *(json.loads(p.read_text(encoding="utf-8")) for p in args.manifest)
+        )
+    except (ValueError, KeyError, TypeError) as error:
+        print(f"G8.4 manifest check refused: {error}", file=sys.stderr)
+        return 2
 
     try:
         rows, matrix = assemble(journals)
