@@ -61,6 +61,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use claymore_checkpoint::sha256::sha256_file;
+use claymore_model_clover::weights::CloverCpuWeightStore;
 use claymore_model_clover::{
     CloverActivation, CloverAttentionDtype, CloverCheckpointInventory, CloverConfig,
     CloverCpuBackend, CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverNormKind,
@@ -1370,6 +1371,211 @@ impl Dump {
             (widened(&values), shape)
         }
     }
+}
+
+/// The G3 perturbation campaign, applied while upstream routing stays pinned.
+/// Baseline plus the twelve admissible perturbations from the two G3 injection
+/// families. The route plan is never re-derived for a G8.5 variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum G85Order {
+    Blocked64,
+    Blocked256,
+    Pairwise,
+    Reverse,
+}
+
+impl G85Order {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Blocked64 => "blocked_64",
+            Self::Blocked256 => "blocked_256",
+            Self::Pairwise => "pairwise",
+            Self::Reverse => "reverse",
+        }
+    }
+
+    fn all() -> [Self; 4] {
+        [Self::Blocked64, Self::Blocked256, Self::Pairwise, Self::Reverse]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum G85Variant {
+    Baseline,
+    RouterLogitsUlp { seed: u64, up: bool },
+    RouterOrder(G85Order),
+    LayerZeroInputUlp { seed: u64, up: bool },
+}
+
+impl G85Variant {
+    /// Baseline plus the same twelve perturbation labels admitted by G3.
+    fn all() -> Vec<Self> {
+        let mut variants = vec![Self::Baseline];
+        for seed in [1u64, 2] {
+            for up in [true, false] {
+                variants.push(Self::RouterLogitsUlp { seed, up });
+            }
+        }
+        variants.extend(G85Order::all().map(Self::RouterOrder));
+        for seed in [1u64, 2] {
+            for up in [true, false] {
+                variants.push(Self::LayerZeroInputUlp { seed, up });
+            }
+        }
+        variants
+    }
+
+    fn label(self) -> String {
+        match self {
+            Self::Baseline => "baseline".to_owned(),
+            Self::RouterLogitsUlp { seed, up } => format!(
+                "router_logits_ulp_{}_s{}",
+                if up { "up" } else { "down" },
+                seed
+            ),
+            Self::RouterOrder(order) => format!("router_order_{}", order.label()),
+            Self::LayerZeroInputUlp { seed, up } => format!(
+                "layer0_input_ulp_{}_s{}",
+                if up { "up" } else { "down" },
+                seed
+            ),
+        }
+    }
+}
+
+const G85_PERTURB_EVERY: u64 = 8;
+
+const fn g85_mix(index: usize, seed: u64) -> u64 {
+    (index as u64)
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(seed.wrapping_mul(0xBF58_476D_1CE4_E5B9))
+}
+
+fn g85_bf16_ulp(value: f32, up: bool) -> f32 {
+    if !value.is_finite() || value == 0.0 {
+        return value;
+    }
+    let stored = Bf16::from_f32(value);
+    assert_eq!(
+        stored.to_f32(),
+        value,
+        "a G8.5 ULP perturbation requires a BF16-representable operand"
+    );
+    let step = if value.is_sign_negative() { -1 } else { 1 };
+    let delta = if up { step } else { -step };
+    let bits = i32::from(stored.to_bits()) + delta;
+    Bf16::from_bits(u16::try_from(bits).expect("ULP step escapes the BF16 range")).to_f32()
+}
+
+fn g85_apply_router_ulp_perturbation(
+    logits: &mut [f32],
+    layer: usize,
+    seed: u64,
+    up: bool,
+) -> bool {
+    if layer != 0 {
+        return false;
+    }
+    let mut changed = false;
+    for (index, value) in logits.iter_mut().enumerate() {
+        if g85_mix(index, seed) % G85_PERTURB_EVERY == 0 {
+            let perturbed = g85_bf16_ulp(*value, up);
+            changed |= perturbed != *value;
+            *value = perturbed;
+        }
+    }
+    changed
+}
+
+fn g85_apply_layer_zero_input_perturbation(
+    input: &CloverActivation,
+    seed: u64,
+    up: bool,
+) -> Option<CloverActivation> {
+    let mut values = input.values().to_vec();
+    let mut changed = false;
+    for (index, value) in values.iter_mut().enumerate() {
+        if g85_mix(index, seed) % G85_PERTURB_EVERY == 0 {
+            let original = value.to_f32();
+            let perturbed = g85_bf16_ulp(original, up);
+            changed |= perturbed != original;
+            *value = Bf16::from_f32(perturbed);
+        }
+    }
+    if changed {
+        Some(
+            CloverActivation::new(input.tokens(), input.hidden_size(), values)
+                .expect("G8.5 perturbation preserves activation shape"),
+        )
+    } else {
+        None
+    }
+}
+
+fn g85_dot_blocked(input: &[Bf16], weights: &[Bf16], chunk: usize) -> f32 {
+    let mut partials = Vec::with_capacity(input.len().div_ceil(chunk));
+    for offset in (0..input.len()).step_by(chunk) {
+        let end = (offset + chunk).min(input.len());
+        let mut partial = 0.0f32;
+        for index in offset..end {
+            partial += input[index].to_f32() * weights[index].to_f32();
+        }
+        partials.push(partial);
+    }
+    partials.into_iter().fold(0.0f32, |sum, part| sum + part)
+}
+
+fn g85_dot_pairwise(input: &[Bf16], weights: &[Bf16]) -> f32 {
+    let mut level: Vec<f32> = input
+        .iter()
+        .zip(weights)
+        .map(|(left, right)| left.to_f32() * right.to_f32())
+        .collect();
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut index = 0;
+        while index < level.len() {
+            if index + 1 < level.len() {
+                next.push(level[index] + level[index + 1]);
+                index += 2;
+            } else {
+                next.push(level[index]);
+                index += 1;
+            }
+        }
+        level = next;
+    }
+    level.into_iter().next().unwrap_or(0.0)
+}
+
+fn g85_project_router_logits_ordered(
+    input: &[Bf16],
+    tokens: usize,
+    hidden_size: usize,
+    num_experts: usize,
+    router_weight: &[Bf16],
+    order: G85Order,
+) -> Vec<f32> {
+    assert_eq!(input.len(), tokens * hidden_size);
+    assert_eq!(router_weight.len(), num_experts * hidden_size);
+    let mut logits = Vec::with_capacity(tokens * num_experts);
+    for token in 0..tokens {
+        let row = &input[token * hidden_size..(token + 1) * hidden_size];
+        for expert in 0..num_experts {
+            let weights = &router_weight[expert * hidden_size..(expert + 1) * hidden_size];
+            let sum = match order {
+                G85Order::Blocked64 => g85_dot_blocked(row, weights, 64),
+                G85Order::Blocked256 => g85_dot_blocked(row, weights, 256),
+                G85Order::Pairwise => g85_dot_pairwise(row, weights),
+                G85Order::Reverse => row.iter().zip(weights).rev().fold(
+                    0.0f32,
+                    |sum, (left, right)| sum + left.to_f32() * right.to_f32(),
+                ),
+            };
+            logits.push(Bf16::from_f32(sum).to_f32());
+        }
+    }
+    logits
 }
 
 /// Backend decorator that injects upstream's routing plan at every layer and
