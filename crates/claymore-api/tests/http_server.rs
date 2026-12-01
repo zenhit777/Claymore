@@ -89,3 +89,16 @@ fn server_can_be_stopped_and_rejects_further_polls() {
     server.shutdown();
     assert!(matches!(server.serve_one(), Err(ServerError::Stopped)));
 }
+
+#[test]
+fn configured_rate_limit_returns_429_after_the_allowance() {
+    let mut config = LocalHttpConfig::default();
+    config.bind_addr = "127.0.0.1:0".parse().unwrap();
+    config.rate_limit_per_minute = 1;
+    let mut server = LocalHttpServer::bind(config, Backend).unwrap();
+
+    let first = exchange(&mut server, "GET /v1/models HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n");
+    assert!(first.starts_with("HTTP/1.1 200"));
+    let second = exchange(&mut server, "GET /v1/models HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n");
+    assert!(second.starts_with("HTTP/1.1 429"));
+}
