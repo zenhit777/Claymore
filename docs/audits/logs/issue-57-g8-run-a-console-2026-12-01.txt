@@ -1,8 +1,9 @@
-    Finished `release` profile [optimized] target(s) in 0.01s
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+    Finished `release` profile [optimized] target(s) in 3.24s
      Running tests/issue_57_g8_forced_layer.rs (target/release/build/claymore-model-clover/9ed73c7d680a53a3/out/issue_57_g8_forced_layer-9ed73c7d680a53a3)
 
 running 1 test
-test g8_forced_layer_differential ... [issue-57][G8] pass=run-a attention=sdpa_bf16 gating=true manifest_sha256=eeff9f764c1d0cdfb30afa4b13cedc304ef59dc4d96875c3c5a1182c6eec8d21 torch=2.12.0+cu130 cuda_used=false
+test g8_forced_layer_differential ... [issue-57][G8] pass=run-a attention=sdpa_bf16 gating=true manifest_sha256=13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70 torch=2.12.0+cu130 cuda_used=false
 g8,run-a,sdpa_bf16,preview,0,layer_output,8192,1.845066e-3,0.999953,4.882812e-4,inside
 g8,run-a,sdpa_bf16,preview,0,gdn_conv_state,24576,0.000000e0,null,0.000000e0,inside
 g8,run-a,sdpa_bf16,preview,0,gdn_ssm_state,524288,0.000000e0,null,0.000000e0,inside
@@ -114,7 +115,7 @@ g8,run-a,sdpa_bf16,prefill,2,gdn_conv_state,24576,4.800770e-4,1.000011,3.125000e
 g8,run-a,sdpa_bf16,prefill,2,gdn_ssm_state,524288,1.019815e-3,1.000001,7.512212e-3,inside
 g8,run-a,sdpa_bf16,prefill,3,layer_output,8192,1.839661e-3,0.999909,1.953125e-3,inside
 g8,run-a,sdpa_bf16,prefill,3,kv_key,2048,4.440725e-5,1.000000,1.953125e-3,inside
-g8,run-a,sdpa_bf16,prefill,3,kv_value,2048,1.913732e-4,0.999997,3.906250e-3,inside
+g8,run-a,sdpa_bf16,prefill,3,kv_value,2048,1.913738e-4,1.000003,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,4,layer_output,8192,1.661304e-3,0.999985,9.765625e-4,inside
 g8,run-a,sdpa_bf16,prefill,4,gdn_conv_state,24576,2.075124e-4,0.999999,1.562500e-2,inside
 g8,run-a,sdpa_bf16,prefill,4,gdn_ssm_state,524288,2.029744e-4,1.000000,9.694621e-4,inside
@@ -126,7 +127,7 @@ g8,run-a,sdpa_bf16,prefill,6,gdn_conv_state,24576,3.231537e-4,1.000005,7.812500e
 g8,run-a,sdpa_bf16,prefill,6,gdn_ssm_state,524288,3.821087e-4,0.999999,1.002088e-3,inside
 g8,run-a,sdpa_bf16,prefill,7,layer_output,8192,1.513298e-3,1.000004,1.953125e-3,inside
 g8,run-a,sdpa_bf16,prefill,7,kv_key,2048,5.259766e-4,0.999989,1.562500e-2,inside
-g8,run-a,sdpa_bf16,prefill,7,kv_value,2048,3.524610e-4,1.000009,3.906250e-3,inside
+g8,run-a,sdpa_bf16,prefill,7,kv_value,2048,3.524579e-4,0.999991,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,8,layer_output,8192,2.355805e-3,1.000058,1.953125e-3,inside
 g8,run-a,sdpa_bf16,prefill,8,gdn_conv_state,24576,2.769854e-4,0.999995,3.125000e-2,inside
 g8,run-a,sdpa_bf16,prefill,8,gdn_ssm_state,524288,5.831140e-4,0.999955,1.858622e-3,inside
@@ -138,7 +139,7 @@ g8,run-a,sdpa_bf16,prefill,10,gdn_conv_state,24576,1.255720e-6,1.000000,2.441406
 g8,run-a,sdpa_bf16,prefill,10,gdn_ssm_state,524288,9.267936e-5,1.000000,1.085289e-4,inside
 g8,run-a,sdpa_bf16,prefill,11,layer_output,8192,1.596367e-3,0.999992,7.812500e-3,inside
 g8,run-a,sdpa_bf16,prefill,11,kv_key,2048,3.402577e-4,1.000005,1.562500e-2,inside
-g8,run-a,sdpa_bf16,prefill,11,kv_value,2048,2.801627e-4,0.999996,3.906250e-3,inside
+g8,run-a,sdpa_bf16,prefill,11,kv_value,2048,2.801638e-4,1.000004,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,12,layer_output,8192,4.897933e-4,1.000006,1.953125e-3,inside
 g8,run-a,sdpa_bf16,prefill,12,gdn_conv_state,24576,4.666079e-4,1.000001,3.125000e-2,inside
 g8,run-a,sdpa_bf16,prefill,12,gdn_ssm_state,524288,5.244678e-4,1.000002,1.499265e-3,inside
@@ -174,7 +175,7 @@ g8,run-a,sdpa_bf16,prefill,22,gdn_conv_state,24576,1.058845e-5,1.000000,1.953125
 g8,run-a,sdpa_bf16,prefill,22,gdn_ssm_state,524288,6.121742e-5,1.000000,1.403503e-4,inside
 g8,run-a,sdpa_bf16,prefill,23,layer_output,8192,1.007580e-3,1.000070,7.812500e-3,inside
 g8,run-a,sdpa_bf16,prefill,23,kv_key,2048,5.393255e-4,1.000012,1.562500e-2,inside
-g8,run-a,sdpa_bf16,prefill,23,kv_value,2048,5.583624e-4,1.000022,3.906250e-3,inside
+g8,run-a,sdpa_bf16,prefill,23,kv_value,2048,5.583500e-4,0.999978,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,24,layer_output,8192,5.408048e-4,1.000001,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,24,gdn_conv_state,24576,8.846165e-5,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,prefill,24,gdn_ssm_state,524288,6.081803e-5,1.000000,1.121368e-4,inside
@@ -186,7 +187,7 @@ g8,run-a,sdpa_bf16,prefill,26,gdn_conv_state,24576,9.600745e-5,1.000000,7.812500
 g8,run-a,sdpa_bf16,prefill,26,gdn_ssm_state,524288,1.337267e-5,1.000000,3.059814e-5,inside
 g8,run-a,sdpa_bf16,prefill,27,layer_output,8192,1.158646e-3,0.999984,1.562500e-2,inside
 g8,run-a,sdpa_bf16,prefill,27,kv_key,2048,4.599661e-4,0.999993,1.562500e-2,inside
-g8,run-a,sdpa_bf16,prefill,27,kv_value,2048,3.134008e-4,0.999998,1.953125e-3,inside
+g8,run-a,sdpa_bf16,prefill,27,kv_value,2048,3.134013e-4,1.000002,1.953125e-3,inside
 g8,run-a,sdpa_bf16,prefill,28,layer_output,8192,3.842633e-4,0.999999,9.765625e-4,inside
 g8,run-a,sdpa_bf16,prefill,28,gdn_conv_state,24576,4.879172e-4,0.999994,3.125000e-2,inside
 g8,run-a,sdpa_bf16,prefill,28,gdn_ssm_state,524288,3.274344e-4,0.999990,1.150835e-4,inside
@@ -198,7 +199,7 @@ g8,run-a,sdpa_bf16,prefill,30,gdn_conv_state,24576,1.310596e-4,1.000001,1.562500
 g8,run-a,sdpa_bf16,prefill,30,gdn_ssm_state,524288,1.526379e-4,1.000007,1.848787e-4,inside
 g8,run-a,sdpa_bf16,prefill,31,layer_output,8192,6.778961e-4,0.999991,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,31,kv_key,2048,7.775157e-5,0.999999,3.906250e-3,inside
-g8,run-a,sdpa_bf16,prefill,31,kv_value,2048,1.350574e-4,1.000002,1.953125e-3,inside
+g8,run-a,sdpa_bf16,prefill,31,kv_value,2048,1.350571e-4,0.999998,1.953125e-3,inside
 g8,run-a,sdpa_bf16,prefill,32,layer_output,8192,6.070259e-4,1.000017,7.812500e-3,inside
 g8,run-a,sdpa_bf16,prefill,32,gdn_conv_state,24576,3.938792e-4,1.000002,1.562500e-2,inside
 g8,run-a,sdpa_bf16,prefill,32,gdn_ssm_state,524288,4.748256e-4,1.000000,1.101435e-3,inside
@@ -210,7 +211,7 @@ g8,run-a,sdpa_bf16,prefill,34,gdn_conv_state,24576,2.020274e-5,1.000000,3.906250
 g8,run-a,sdpa_bf16,prefill,34,gdn_ssm_state,524288,1.368788e-5,1.000000,3.628246e-5,inside
 g8,run-a,sdpa_bf16,prefill,35,layer_output,8192,8.987907e-4,1.000007,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,35,kv_key,2048,2.323192e-4,1.000003,7.812500e-3,inside
-g8,run-a,sdpa_bf16,prefill,35,kv_value,2048,3.585664e-4,0.999995,7.812500e-3,inside
+g8,run-a,sdpa_bf16,prefill,35,kv_value,2048,3.585683e-4,1.000005,7.812500e-3,inside
 g8,run-a,sdpa_bf16,prefill,36,layer_output,8192,5.808671e-4,0.999995,3.906250e-3,inside
 g8,run-a,sdpa_bf16,prefill,36,gdn_conv_state,24576,2.286949e-4,1.000001,3.125000e-2,inside
 g8,run-a,sdpa_bf16,prefill,36,gdn_ssm_state,524288,6.798585e-4,0.999922,3.067911e-3,inside
@@ -246,7 +247,7 @@ g8,run-a,sdpa_bf16,continuation,6,gdn_conv_state,24576,8.929091e-5,1.000001,1.56
 g8,run-a,sdpa_bf16,continuation,6,gdn_ssm_state,524288,6.496918e-8,1.000000,1.192093e-7,inside
 g8,run-a,sdpa_bf16,continuation,7,layer_output,2048,3.196674e-3,0.999608,3.906250e-3,inside
 g8,run-a,sdpa_bf16,continuation,7,kv_key,2560,2.148832e-4,0.999994,7.812500e-3,inside
-g8,run-a,sdpa_bf16,continuation,7,kv_value,2560,1.061401e-4,1.000000,1.953125e-3,inside
+g8,run-a,sdpa_bf16,continuation,7,kv_value,2560,1.061400e-4,1.000000,1.953125e-3,inside
 g8,run-a,sdpa_bf16,continuation,8,layer_output,2048,1.359057e-3,0.999982,9.765625e-4,inside
 g8,run-a,sdpa_bf16,continuation,8,gdn_conv_state,24576,2.345525e-9,1.000000,4.768372e-7,inside
 g8,run-a,sdpa_bf16,continuation,8,gdn_ssm_state,524288,1.148162e-7,1.000000,4.768372e-7,inside
@@ -282,7 +283,7 @@ g8,run-a,sdpa_bf16,continuation,18,gdn_conv_state,24576,2.583002e-4,0.999997,1.5
 g8,run-a,sdpa_bf16,continuation,18,gdn_ssm_state,524288,1.154537e-4,0.999999,2.114810e-4,inside
 g8,run-a,sdpa_bf16,continuation,19,layer_output,2048,2.751038e-3,0.999990,9.765625e-4,inside
 g8,run-a,sdpa_bf16,continuation,19,kv_key,2560,1.580194e-4,0.999999,7.812500e-3,inside
-g8,run-a,sdpa_bf16,continuation,19,kv_value,2560,3.081331e-4,1.000000,3.906250e-3,inside
+g8,run-a,sdpa_bf16,continuation,19,kv_value,2560,3.081330e-4,1.000000,3.906250e-3,inside
 g8,run-a,sdpa_bf16,continuation,20,layer_output,2048,1.863498e-3,1.000102,9.765625e-4,inside
 g8,run-a,sdpa_bf16,continuation,20,gdn_conv_state,24576,2.414130e-4,0.999998,1.562500e-2,inside
 g8,run-a,sdpa_bf16,continuation,20,gdn_ssm_state,524288,1.504714e-4,1.000000,5.982444e-4,inside
@@ -366,7 +367,7 @@ g8,run-a,sdpa_bf16,g3_p8,6,gdn_conv_state,24576,7.743782e-5,1.000000,7.812500e-3
 g8,run-a,sdpa_bf16,g3_p8,6,gdn_ssm_state,524288,2.319907e-4,1.000003,7.619262e-4,inside
 g8,run-a,sdpa_bf16,g3_p8,7,layer_output,16384,1.732759e-3,0.999983,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,7,kv_key,4096,5.038787e-4,0.999997,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p8,7,kv_value,4096,3.439186e-4,1.000006,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,7,kv_value,4096,3.439164e-4,0.999994,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,8,layer_output,16384,2.573106e-3,0.999939,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,8,gdn_conv_state,24576,3.749412e-4,0.999995,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,8,gdn_ssm_state,524288,4.453067e-4,0.999979,2.202809e-3,inside
@@ -378,7 +379,7 @@ g8,run-a,sdpa_bf16,g3_p8,10,gdn_conv_state,24576,3.590087e-4,1.000006,3.125000e-
 g8,run-a,sdpa_bf16,g3_p8,10,gdn_ssm_state,524288,1.476815e-4,0.999997,2.154522e-4,inside
 g8,run-a,sdpa_bf16,g3_p8,11,layer_output,16384,1.656122e-3,0.999973,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,11,kv_key,4096,4.881237e-4,1.000000,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p8,11,kv_value,4096,4.376947e-4,1.000003,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,11,kv_value,4096,4.376936e-4,0.999997,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,12,layer_output,16384,6.655709e-4,1.000001,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,12,gdn_conv_state,24576,1.973452e-4,1.000003,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,12,gdn_ssm_state,524288,2.562568e-4,0.999995,7.033274e-4,inside
@@ -390,7 +391,7 @@ g8,run-a,sdpa_bf16,g3_p8,14,gdn_conv_state,24576,1.997588e-4,1.000001,1.562500e-
 g8,run-a,sdpa_bf16,g3_p8,14,gdn_ssm_state,524288,2.801194e-4,0.999992,4.641637e-4,inside
 g8,run-a,sdpa_bf16,g3_p8,15,layer_output,16384,1.118511e-3,0.999953,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,15,kv_key,4096,6.568350e-4,1.000013,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p8,15,kv_value,4096,2.838875e-4,0.999998,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,15,kv_value,4096,2.838881e-4,1.000002,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,16,layer_output,16384,8.011252e-4,1.000042,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,16,gdn_conv_state,24576,4.965917e-4,0.999989,6.250000e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,16,gdn_ssm_state,524288,4.295176e-4,0.999969,7.424653e-4,inside
@@ -402,7 +403,7 @@ g8,run-a,sdpa_bf16,g3_p8,18,gdn_conv_state,24576,2.781710e-4,0.999999,1.562500e-
 g8,run-a,sdpa_bf16,g3_p8,18,gdn_ssm_state,524288,2.683114e-4,1.000005,6.110370e-4,inside
 g8,run-a,sdpa_bf16,g3_p8,19,layer_output,16384,1.064499e-3,1.000004,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,19,kv_key,4096,2.412075e-4,1.000004,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p8,19,kv_value,4096,1.945883e-4,0.999998,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,19,kv_value,4096,1.945888e-4,1.000002,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,20,layer_output,16384,8.180844e-4,0.999995,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,20,gdn_conv_state,24576,3.495332e-4,0.999997,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,20,gdn_ssm_state,524288,2.872294e-4,1.000009,1.918256e-3,inside
@@ -426,7 +427,7 @@ g8,run-a,sdpa_bf16,g3_p8,26,gdn_conv_state,24576,2.198811e-4,0.999999,1.562500e-
 g8,run-a,sdpa_bf16,g3_p8,26,gdn_ssm_state,524288,2.520212e-4,1.000002,8.435398e-4,inside
 g8,run-a,sdpa_bf16,g3_p8,27,layer_output,16384,1.266837e-3,1.000020,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,27,kv_key,4096,3.664208e-4,1.000002,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p8,27,kv_value,4096,3.688530e-4,0.999998,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,27,kv_value,4096,3.688537e-4,1.000002,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,28,layer_output,16384,3.429222e-4,0.999998,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,28,gdn_conv_state,24576,1.153185e-5,1.000000,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,28,gdn_ssm_state,524288,7.890387e-7,1.000000,6.922055e-7,inside
@@ -438,7 +439,7 @@ g8,run-a,sdpa_bf16,g3_p8,30,gdn_conv_state,24576,1.022971e-4,0.999999,1.562500e-
 g8,run-a,sdpa_bf16,g3_p8,30,gdn_ssm_state,524288,1.100729e-4,1.000000,1.947302e-4,inside
 g8,run-a,sdpa_bf16,g3_p8,31,layer_output,16384,1.120262e-3,0.999958,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,31,kv_key,4096,6.645271e-5,1.000000,3.906250e-3,inside
-g8,run-a,sdpa_bf16,g3_p8,31,kv_value,4096,3.766421e-4,0.999992,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,31,kv_value,4096,3.766451e-4,1.000008,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,32,layer_output,16384,7.287324e-4,1.000019,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,32,gdn_conv_state,24576,5.387641e-4,0.999987,6.250000e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,32,gdn_ssm_state,524288,5.437100e-4,0.999985,1.811594e-3,inside
@@ -450,7 +451,7 @@ g8,run-a,sdpa_bf16,g3_p8,34,gdn_conv_state,24576,2.765394e-4,1.000000,1.562500e-
 g8,run-a,sdpa_bf16,g3_p8,34,gdn_ssm_state,524288,7.250897e-4,1.000000,1.549616e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,35,layer_output,16384,1.420328e-3,0.999997,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,35,kv_key,4096,3.214981e-4,1.000006,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p8,35,kv_value,4096,1.811929e-4,0.999996,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p8,35,kv_value,4096,1.811936e-4,1.000004,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,36,layer_output,16384,4.592049e-4,1.000001,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p8,36,gdn_conv_state,24576,5.789429e-5,0.999999,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p8,36,gdn_ssm_state,524288,1.448193e-5,1.000000,1.360923e-4,inside
@@ -474,7 +475,7 @@ g8,run-a,sdpa_bf16,g3_p16,2,gdn_conv_state,24576,4.931484e-4,1.000012,1.562500e-
 g8,run-a,sdpa_bf16,g3_p16,2,gdn_ssm_state,524288,3.303951e-4,1.000001,2.019957e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,3,layer_output,32768,1.977866e-3,0.999989,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,3,kv_key,8192,1.059293e-4,0.999999,7.812500e-3,inside
-g8,run-a,sdpa_bf16,g3_p16,3,kv_value,8192,1.069852e-4,0.999999,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,3,kv_value,8192,1.069853e-4,1.000001,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,4,layer_output,32768,1.930861e-3,1.000008,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,4,gdn_conv_state,24576,1.261224e-4,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,4,gdn_ssm_state,524288,1.698480e-4,0.999995,7.518344e-4,inside
@@ -486,7 +487,7 @@ g8,run-a,sdpa_bf16,g3_p16,6,gdn_conv_state,24576,2.362523e-4,0.999997,3.125000e-
 g8,run-a,sdpa_bf16,g3_p16,6,gdn_ssm_state,524288,6.616667e-5,1.000001,1.296997e-4,inside
 g8,run-a,sdpa_bf16,g3_p16,7,layer_output,32768,2.062249e-3,1.000039,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,7,kv_key,8192,5.645587e-4,1.000001,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,7,kv_value,8192,4.177548e-4,1.000006,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,7,kv_value,8192,4.177522e-4,0.999994,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,8,layer_output,32768,2.349374e-3,1.000023,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,8,gdn_conv_state,24576,1.799562e-5,1.000000,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,8,gdn_ssm_state,524288,2.452059e-4,1.000000,1.424879e-3,inside
@@ -498,7 +499,7 @@ g8,run-a,sdpa_bf16,g3_p16,10,gdn_conv_state,24576,3.259038e-4,1.000000,1.562500e
 g8,run-a,sdpa_bf16,g3_p16,10,gdn_ssm_state,524288,4.074661e-4,0.999985,6.709695e-4,inside
 g8,run-a,sdpa_bf16,g3_p16,11,layer_output,32768,1.859430e-3,0.999979,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,11,kv_key,8192,2.088967e-4,0.999998,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,11,kv_value,8192,2.858566e-4,1.000005,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,11,kv_value,8192,2.858551e-4,0.999995,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,12,layer_output,32768,9.176593e-4,0.999994,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,12,gdn_conv_state,24576,9.158307e-5,1.000000,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,12,gdn_ssm_state,524288,2.314222e-4,0.999999,8.548051e-4,inside
@@ -510,7 +511,7 @@ g8,run-a,sdpa_bf16,g3_p16,14,gdn_conv_state,24576,3.394898e-4,1.000012,6.250000e
 g8,run-a,sdpa_bf16,g3_p16,14,gdn_ssm_state,524288,3.905202e-4,1.000043,1.218170e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,15,layer_output,32768,1.527214e-3,0.999986,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,15,kv_key,8192,7.046923e-4,1.000001,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,15,kv_value,8192,5.446491e-4,1.000002,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,15,kv_value,8192,5.446478e-4,0.999998,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,16,layer_output,32768,8.007779e-4,0.999989,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,16,gdn_conv_state,24576,4.447145e-5,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,16,gdn_ssm_state,524288,8.115340e-5,1.000001,1.235474e-4,inside
@@ -522,7 +523,7 @@ g8,run-a,sdpa_bf16,g3_p16,18,gdn_conv_state,24576,4.222558e-5,1.000000,7.812500e
 g8,run-a,sdpa_bf16,g3_p16,18,gdn_ssm_state,524288,6.973369e-4,1.000075,1.075208e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,19,layer_output,32768,1.433627e-3,0.999986,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,19,kv_key,8192,2.874348e-4,0.999996,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,19,kv_value,8192,2.537564e-4,1.000001,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,19,kv_value,8192,2.537562e-4,0.999999,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,20,layer_output,32768,8.548448e-4,0.999996,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,20,gdn_conv_state,24576,4.132163e-4,1.000021,6.250000e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,20,gdn_ssm_state,524288,1.200723e-4,1.000000,9.132326e-4,inside
@@ -534,7 +535,7 @@ g8,run-a,sdpa_bf16,g3_p16,22,gdn_conv_state,24576,3.076368e-4,1.000004,1.562500e
 g8,run-a,sdpa_bf16,g3_p16,22,gdn_ssm_state,524288,3.644266e-4,0.999987,1.274124e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,23,layer_output,32768,1.645230e-3,1.000003,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,23,kv_key,8192,4.391957e-4,1.000002,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,23,kv_value,8192,3.492273e-4,0.999998,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,23,kv_value,8192,3.492281e-4,1.000002,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,24,layer_output,32768,1.120258e-3,0.999970,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,24,gdn_conv_state,24576,4.936120e-4,0.999986,6.250000e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,24,gdn_ssm_state,524288,2.641802e-4,1.000006,6.786734e-4,inside
@@ -546,7 +547,7 @@ g8,run-a,sdpa_bf16,g3_p16,26,gdn_conv_state,24576,3.793355e-4,1.000018,6.250000e
 g8,run-a,sdpa_bf16,g3_p16,26,gdn_ssm_state,524288,4.947731e-4,0.999894,1.196772e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,27,layer_output,32768,1.656843e-3,1.000056,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,27,kv_key,8192,3.176862e-4,1.000000,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,27,kv_value,8192,2.821786e-4,0.999998,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,27,kv_value,8192,2.821792e-4,1.000002,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,28,layer_output,32768,7.316929e-4,1.000005,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,28,gdn_conv_state,24576,4.209789e-4,0.999996,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,28,gdn_ssm_state,524288,2.762860e-4,1.000002,1.749545e-4,inside
@@ -570,7 +571,7 @@ g8,run-a,sdpa_bf16,g3_p16,34,gdn_conv_state,24576,7.793966e-5,1.000000,7.812500e
 g8,run-a,sdpa_bf16,g3_p16,34,gdn_ssm_state,524288,7.917686e-4,0.999850,1.929522e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,35,layer_output,32768,2.131242e-3,1.000075,3.125000e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,35,kv_key,8192,5.001648e-4,0.999990,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p16,35,kv_value,8192,4.884078e-4,0.999980,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,35,kv_value,8192,4.884174e-4,1.000020,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,36,layer_output,32768,1.212977e-3,0.999989,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,36,gdn_conv_state,24576,1.517343e-4,1.000002,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,36,gdn_ssm_state,524288,4.570715e-4,0.999978,2.035171e-3,inside
@@ -582,7 +583,7 @@ g8,run-a,sdpa_bf16,g3_p16,38,gdn_conv_state,24576,3.433937e-4,1.000015,1.250000e
 g8,run-a,sdpa_bf16,g3_p16,38,gdn_ssm_state,524288,3.568963e-4,1.000001,2.257347e-3,inside
 g8,run-a,sdpa_bf16,g3_p16,39,layer_output,32768,2.815160e-3,1.000012,3.125000e-2,inside
 g8,run-a,sdpa_bf16,g3_p16,39,kv_key,8192,2.016075e-4,1.000001,7.812500e-3,inside
-g8,run-a,sdpa_bf16,g3_p16,39,kv_value,8192,4.012893e-5,1.000000,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p16,39,kv_value,8192,4.012892e-5,1.000000,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,0,layer_output,63488,2.231834e-3,1.000035,1.953125e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,0,gdn_conv_state,24576,3.053740e-4,0.999993,3.125000e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,0,gdn_ssm_state,524288,3.376839e-4,0.999997,1.359594e-2,inside
@@ -594,7 +595,7 @@ g8,run-a,sdpa_bf16,g3_p31,2,gdn_conv_state,24576,5.809136e-5,1.000000,3.906250e-
 g8,run-a,sdpa_bf16,g3_p31,2,gdn_ssm_state,524288,1.062456e-4,0.999999,5.424768e-4,inside
 g8,run-a,sdpa_bf16,g3_p31,3,layer_output,63488,2.110676e-3,1.000001,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,3,kv_key,15872,3.176349e-4,1.000007,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,3,kv_value,15872,2.045241e-4,0.999997,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,3,kv_value,15872,2.045247e-4,1.000003,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,4,layer_output,63488,1.811479e-3,1.000038,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,4,gdn_conv_state,24576,1.825354e-4,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,4,gdn_ssm_state,524288,2.248148e-4,1.000005,7.497519e-4,inside
@@ -606,7 +607,7 @@ g8,run-a,sdpa_bf16,g3_p31,6,gdn_conv_state,24576,4.816513e-5,1.000000,7.812500e-
 g8,run-a,sdpa_bf16,g3_p31,6,gdn_ssm_state,524288,2.723396e-4,0.999995,4.613101e-4,inside
 g8,run-a,sdpa_bf16,g3_p31,7,layer_output,63488,2.324494e-3,0.999997,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,7,kv_key,15872,4.375978e-4,0.999998,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,7,kv_value,15872,3.436410e-4,0.999994,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,7,kv_value,15872,3.436430e-4,1.000006,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,8,layer_output,63488,2.211098e-3,1.000026,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,8,gdn_conv_state,24576,7.758374e-5,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,8,gdn_ssm_state,524288,3.835021e-4,1.000003,3.173202e-3,inside
@@ -618,7 +619,7 @@ g8,run-a,sdpa_bf16,g3_p31,10,gdn_conv_state,24576,5.740679e-5,1.000000,7.812500e
 g8,run-a,sdpa_bf16,g3_p31,10,gdn_ssm_state,524288,3.897619e-4,1.000020,1.229420e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,11,layer_output,63488,1.860927e-3,0.999986,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,11,kv_key,15872,3.879381e-4,1.000000,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,11,kv_value,15872,3.584010e-4,0.999998,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,11,kv_value,15872,3.584015e-4,1.000002,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,12,layer_output,63488,1.143443e-3,1.000008,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,12,gdn_conv_state,24576,4.763513e-4,0.999976,6.250000e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,12,gdn_ssm_state,524288,2.622912e-4,1.000000,8.480549e-4,inside
@@ -630,7 +631,7 @@ g8,run-a,sdpa_bf16,g3_p31,14,gdn_conv_state,24576,2.009396e-4,1.000001,1.562500e
 g8,run-a,sdpa_bf16,g3_p31,14,gdn_ssm_state,524288,4.491965e-4,1.000017,3.256083e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,15,layer_output,63488,1.776398e-3,1.000020,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,15,kv_key,15872,5.230175e-4,1.000000,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,15,kv_value,15872,3.401869e-4,0.999998,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,15,kv_value,15872,3.401877e-4,1.000002,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,16,layer_output,63488,1.233162e-3,0.999991,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,16,gdn_conv_state,24576,1.038172e-4,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,16,gdn_ssm_state,524288,5.032478e-4,0.999983,1.282603e-3,inside
@@ -642,7 +643,7 @@ g8,run-a,sdpa_bf16,g3_p31,18,gdn_conv_state,24576,1.543199e-4,0.999999,7.812500e
 g8,run-a,sdpa_bf16,g3_p31,18,gdn_ssm_state,524288,6.026317e-4,1.000024,6.659031e-4,inside
 g8,run-a,sdpa_bf16,g3_p31,19,layer_output,63488,1.964059e-3,0.999926,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,19,kv_key,15872,4.368847e-4,0.999999,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,19,kv_value,15872,3.443306e-4,1.000001,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,19,kv_value,15872,3.443301e-4,0.999999,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,20,layer_output,63488,1.362443e-3,1.000006,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,20,gdn_conv_state,24576,1.844941e-5,1.000000,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,20,gdn_ssm_state,524288,6.592166e-4,1.000026,3.162622e-3,inside
@@ -654,7 +655,7 @@ g8,run-a,sdpa_bf16,g3_p31,22,gdn_conv_state,24576,1.763329e-8,1.000000,3.814697e
 g8,run-a,sdpa_bf16,g3_p31,22,gdn_ssm_state,524288,9.874686e-5,0.999998,2.200156e-4,inside
 g8,run-a,sdpa_bf16,g3_p31,23,layer_output,63488,2.171396e-3,0.999941,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,23,kv_key,15872,4.486465e-4,0.999992,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,23,kv_value,15872,3.862930e-4,0.999994,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,23,kv_value,15872,3.862953e-4,1.000006,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,24,layer_output,63488,1.380760e-3,1.000006,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,24,gdn_conv_state,24576,2.822310e-4,1.000000,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,24,gdn_ssm_state,524288,2.518344e-4,1.000010,7.146895e-4,inside
@@ -666,7 +667,7 @@ g8,run-a,sdpa_bf16,g3_p31,26,gdn_conv_state,24576,2.179681e-4,0.999999,3.125000e
 g8,run-a,sdpa_bf16,g3_p31,26,gdn_ssm_state,524288,3.084345e-4,1.000003,1.395091e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,27,layer_output,63488,2.192316e-3,0.999925,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,27,kv_key,15872,2.406426e-4,0.999999,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,27,kv_value,15872,1.988540e-4,0.999998,3.906250e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,27,kv_value,15872,1.988543e-4,1.000002,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,28,layer_output,63488,1.242759e-3,0.999975,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,28,gdn_conv_state,24576,2.886766e-5,1.000000,3.906250e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,28,gdn_ssm_state,524288,3.806845e-4,0.999982,5.743876e-4,inside
@@ -678,7 +679,7 @@ g8,run-a,sdpa_bf16,g3_p31,30,gdn_conv_state,24576,3.926648e-4,1.000003,3.125000e
 g8,run-a,sdpa_bf16,g3_p31,30,gdn_ssm_state,524288,8.463878e-4,0.999948,1.135185e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,31,layer_output,63488,2.129451e-3,0.999967,3.125000e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,31,kv_key,15872,2.609152e-4,1.000003,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,31,kv_value,15872,2.492533e-4,1.000003,7.812500e-3,inside
+g8,run-a,sdpa_bf16,g3_p31,31,kv_value,15872,2.492525e-4,0.999997,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,32,layer_output,63488,1.329234e-3,0.999986,7.812500e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,32,gdn_conv_state,24576,1.195163e-4,0.999999,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,32,gdn_ssm_state,524288,2.317973e-4,0.999999,5.666576e-4,inside
@@ -690,7 +691,7 @@ g8,run-a,sdpa_bf16,g3_p31,34,gdn_conv_state,24576,2.213043e-4,1.000000,1.562500e
 g8,run-a,sdpa_bf16,g3_p31,34,gdn_ssm_state,524288,1.883121e-4,1.000001,3.425479e-4,inside
 g8,run-a,sdpa_bf16,g3_p31,35,layer_output,63488,2.487741e-3,0.999956,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,35,kv_key,15872,2.721592e-4,1.000005,1.562500e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,35,kv_value,15872,2.360013e-4,0.999998,1.562500e-2,inside
+g8,run-a,sdpa_bf16,g3_p31,35,kv_value,15872,2.360017e-4,1.000002,1.562500e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,36,layer_output,63488,1.579820e-3,1.000025,3.125000e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,36,gdn_conv_state,24576,2.338231e-4,1.000000,3.125000e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,36,gdn_ssm_state,524288,4.438164e-4,1.000013,2.540559e-3,inside
@@ -702,8 +703,8 @@ g8,run-a,sdpa_bf16,g3_p31,38,gdn_conv_state,24576,1.513390e-4,1.000000,1.562500e
 g8,run-a,sdpa_bf16,g3_p31,38,gdn_ssm_state,524288,4.059731e-4,0.999993,1.514666e-3,inside
 g8,run-a,sdpa_bf16,g3_p31,39,layer_output,63488,3.212328e-3,0.999993,6.250000e-2,inside
 g8,run-a,sdpa_bf16,g3_p31,39,kv_key,15872,3.397113e-4,0.999996,3.125000e-2,inside
-g8,run-a,sdpa_bf16,g3_p31,39,kv_value,15872,1.341917e-4,0.999999,1.562500e-2,inside
-[issue-57][G8] pass=run-a attention=f32 gating=false manifest_sha256=eeff9f764c1d0cdfb30afa4b13cedc304ef59dc4d96875c3c5a1182c6eec8d21 torch=2.12.0+cu130 cuda_used=false
+g8,run-a,sdpa_bf16,g3_p31,39,kv_value,15872,1.341918e-4,1.000001,1.562500e-2,inside
+[issue-57][G8] pass=run-a attention=f32 gating=false manifest_sha256=13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70 torch=2.12.0+cu130 cuda_used=false
 g8,run-a,f32,preview,0,layer_output,8192,1.845066e-3,0.999953,4.882812e-4,inside
 g8,run-a,f32,preview,0,gdn_conv_state,24576,0.000000e0,null,0.000000e0,inside
 g8,run-a,f32,preview,0,gdn_ssm_state,524288,0.000000e0,null,0.000000e0,inside
@@ -815,7 +816,7 @@ g8,run-a,f32,prefill,2,gdn_conv_state,24576,4.800770e-4,1.000011,3.125000e-2,ins
 g8,run-a,f32,prefill,2,gdn_ssm_state,524288,1.019815e-3,1.000001,7.512212e-3,inside
 g8,run-a,f32,prefill,3,layer_output,8192,3.013338e-3,1.000336,3.906250e-3,inside
 g8,run-a,f32,prefill,3,kv_key,2048,4.440725e-5,1.000000,1.953125e-3,inside
-g8,run-a,f32,prefill,3,kv_value,2048,1.913732e-4,0.999997,3.906250e-3,inside
+g8,run-a,f32,prefill,3,kv_value,2048,1.913738e-4,1.000003,3.906250e-3,inside
 g8,run-a,f32,prefill,4,layer_output,8192,1.661304e-3,0.999985,9.765625e-4,inside
 g8,run-a,f32,prefill,4,gdn_conv_state,24576,2.075124e-4,0.999999,1.562500e-2,inside
 g8,run-a,f32,prefill,4,gdn_ssm_state,524288,2.029744e-4,1.000000,9.694621e-4,inside
@@ -827,7 +828,7 @@ g8,run-a,f32,prefill,6,gdn_conv_state,24576,3.231537e-4,1.000005,7.812500e-3,ins
 g8,run-a,f32,prefill,6,gdn_ssm_state,524288,3.821087e-4,0.999999,1.002088e-3,inside
 g8,run-a,f32,prefill,7,layer_output,8192,3.903902e-3,1.000765,1.562500e-2,inside
 g8,run-a,f32,prefill,7,kv_key,2048,5.259766e-4,0.999989,1.562500e-2,inside
-g8,run-a,f32,prefill,7,kv_value,2048,3.524610e-4,1.000009,3.906250e-3,inside
+g8,run-a,f32,prefill,7,kv_value,2048,3.524579e-4,0.999991,3.906250e-3,inside
 g8,run-a,f32,prefill,8,layer_output,8192,2.355805e-3,1.000058,1.953125e-3,inside
 g8,run-a,f32,prefill,8,gdn_conv_state,24576,2.769854e-4,0.999995,3.125000e-2,inside
 g8,run-a,f32,prefill,8,gdn_ssm_state,524288,5.831140e-4,0.999955,1.858622e-3,inside
@@ -839,7 +840,7 @@ g8,run-a,f32,prefill,10,gdn_conv_state,24576,1.255720e-6,1.000000,2.441406e-4,in
 g8,run-a,f32,prefill,10,gdn_ssm_state,524288,9.267936e-5,1.000000,1.085289e-4,inside
 g8,run-a,f32,prefill,11,layer_output,8192,4.355026e-3,0.999890,1.562500e-2,inside
 g8,run-a,f32,prefill,11,kv_key,2048,3.402577e-4,1.000005,1.562500e-2,inside
-g8,run-a,f32,prefill,11,kv_value,2048,2.801627e-4,0.999996,3.906250e-3,inside
+g8,run-a,f32,prefill,11,kv_value,2048,2.801638e-4,1.000004,3.906250e-3,inside
 g8,run-a,f32,prefill,12,layer_output,8192,4.897933e-4,1.000006,1.953125e-3,inside
 g8,run-a,f32,prefill,12,gdn_conv_state,24576,4.666079e-4,1.000001,3.125000e-2,inside
 g8,run-a,f32,prefill,12,gdn_ssm_state,524288,5.244678e-4,1.000002,1.499265e-3,inside
@@ -875,7 +876,7 @@ g8,run-a,f32,prefill,22,gdn_conv_state,24576,1.058845e-5,1.000000,1.953125e-3,in
 g8,run-a,f32,prefill,22,gdn_ssm_state,524288,6.121742e-5,1.000000,1.403503e-4,inside
 g8,run-a,f32,prefill,23,layer_output,8192,3.340257e-3,1.000041,7.812500e-3,inside
 g8,run-a,f32,prefill,23,kv_key,2048,5.393255e-4,1.000012,1.562500e-2,inside
-g8,run-a,f32,prefill,23,kv_value,2048,5.583624e-4,1.000022,3.906250e-3,inside
+g8,run-a,f32,prefill,23,kv_value,2048,5.583500e-4,0.999978,3.906250e-3,inside
 g8,run-a,f32,prefill,24,layer_output,8192,5.408048e-4,1.000001,3.906250e-3,inside
 g8,run-a,f32,prefill,24,gdn_conv_state,24576,8.846165e-5,1.000000,7.812500e-3,inside
 g8,run-a,f32,prefill,24,gdn_ssm_state,524288,6.081803e-5,1.000000,1.121368e-4,inside
@@ -887,7 +888,7 @@ g8,run-a,f32,prefill,26,gdn_conv_state,24576,9.600745e-5,1.000000,7.812500e-3,in
 g8,run-a,f32,prefill,26,gdn_ssm_state,524288,1.337267e-5,1.000000,3.059814e-5,inside
 g8,run-a,f32,prefill,27,layer_output,8192,3.720021e-3,1.000215,3.125000e-2,inside
 g8,run-a,f32,prefill,27,kv_key,2048,4.599661e-4,0.999993,1.562500e-2,inside
-g8,run-a,f32,prefill,27,kv_value,2048,3.134008e-4,0.999998,1.953125e-3,inside
+g8,run-a,f32,prefill,27,kv_value,2048,3.134013e-4,1.000002,1.953125e-3,inside
 g8,run-a,f32,prefill,28,layer_output,8192,3.842633e-4,0.999999,9.765625e-4,inside
 g8,run-a,f32,prefill,28,gdn_conv_state,24576,4.879172e-4,0.999994,3.125000e-2,inside
 g8,run-a,f32,prefill,28,gdn_ssm_state,524288,3.274344e-4,0.999990,1.150835e-4,inside
@@ -899,7 +900,7 @@ g8,run-a,f32,prefill,30,gdn_conv_state,24576,1.310596e-4,1.000001,1.562500e-2,in
 g8,run-a,f32,prefill,30,gdn_ssm_state,524288,1.526379e-4,1.000007,1.848787e-4,inside
 g8,run-a,f32,prefill,31,layer_output,8192,2.639226e-3,0.999895,1.562500e-2,inside
 g8,run-a,f32,prefill,31,kv_key,2048,7.775157e-5,0.999999,3.906250e-3,inside
-g8,run-a,f32,prefill,31,kv_value,2048,1.350574e-4,1.000002,1.953125e-3,inside
+g8,run-a,f32,prefill,31,kv_value,2048,1.350571e-4,0.999998,1.953125e-3,inside
 g8,run-a,f32,prefill,32,layer_output,8192,6.070259e-4,1.000017,7.812500e-3,inside
 g8,run-a,f32,prefill,32,gdn_conv_state,24576,3.938792e-4,1.000002,1.562500e-2,inside
 g8,run-a,f32,prefill,32,gdn_ssm_state,524288,4.748256e-4,1.000000,1.101435e-3,inside
@@ -911,7 +912,7 @@ g8,run-a,f32,prefill,34,gdn_conv_state,24576,2.020274e-5,1.000000,3.906250e-3,in
 g8,run-a,f32,prefill,34,gdn_ssm_state,524288,1.368788e-5,1.000000,3.628246e-5,inside
 g8,run-a,f32,prefill,35,layer_output,8192,2.935495e-3,1.000063,1.562500e-2,inside
 g8,run-a,f32,prefill,35,kv_key,2048,2.323192e-4,1.000003,7.812500e-3,inside
-g8,run-a,f32,prefill,35,kv_value,2048,3.585664e-4,0.999995,7.812500e-3,inside
+g8,run-a,f32,prefill,35,kv_value,2048,3.585683e-4,1.000005,7.812500e-3,inside
 g8,run-a,f32,prefill,36,layer_output,8192,5.808671e-4,0.999995,3.906250e-3,inside
 g8,run-a,f32,prefill,36,gdn_conv_state,24576,2.286949e-4,1.000001,3.125000e-2,inside
 g8,run-a,f32,prefill,36,gdn_ssm_state,524288,6.798585e-4,0.999922,3.067911e-3,inside
@@ -947,7 +948,7 @@ g8,run-a,f32,continuation,6,gdn_conv_state,24576,8.929091e-5,1.000001,1.562500e-
 g8,run-a,f32,continuation,6,gdn_ssm_state,524288,6.496918e-8,1.000000,1.192093e-7,inside
 g8,run-a,f32,continuation,7,layer_output,2048,3.212074e-3,1.000008,9.765625e-4,inside
 g8,run-a,f32,continuation,7,kv_key,2560,2.148832e-4,0.999994,7.812500e-3,inside
-g8,run-a,f32,continuation,7,kv_value,2560,1.061401e-4,1.000000,1.953125e-3,inside
+g8,run-a,f32,continuation,7,kv_value,2560,1.061400e-4,1.000000,1.953125e-3,inside
 g8,run-a,f32,continuation,8,layer_output,2048,1.359057e-3,0.999982,9.765625e-4,inside
 g8,run-a,f32,continuation,8,gdn_conv_state,24576,2.345525e-9,1.000000,4.768372e-7,inside
 g8,run-a,f32,continuation,8,gdn_ssm_state,524288,1.148162e-7,1.000000,4.768372e-7,inside
@@ -983,7 +984,7 @@ g8,run-a,f32,continuation,18,gdn_conv_state,24576,2.583002e-4,0.999997,1.562500e
 g8,run-a,f32,continuation,18,gdn_ssm_state,524288,1.154537e-4,0.999999,2.114810e-4,inside
 g8,run-a,f32,continuation,19,layer_output,2048,5.279492e-3,1.001156,7.812500e-3,inside
 g8,run-a,f32,continuation,19,kv_key,2560,1.580194e-4,0.999999,7.812500e-3,inside
-g8,run-a,f32,continuation,19,kv_value,2560,3.081331e-4,1.000000,3.906250e-3,inside
+g8,run-a,f32,continuation,19,kv_value,2560,3.081330e-4,1.000000,3.906250e-3,inside
 g8,run-a,f32,continuation,20,layer_output,2048,1.863498e-3,1.000102,9.765625e-4,inside
 g8,run-a,f32,continuation,20,gdn_conv_state,24576,2.414130e-4,0.999998,1.562500e-2,inside
 g8,run-a,f32,continuation,20,gdn_ssm_state,524288,1.504714e-4,1.000000,5.982444e-4,inside
@@ -1067,7 +1068,7 @@ g8,run-a,f32,g3_p8,6,gdn_conv_state,24576,7.743782e-5,1.000000,7.812500e-3,insid
 g8,run-a,f32,g3_p8,6,gdn_ssm_state,524288,2.319907e-4,1.000003,7.619262e-4,inside
 g8,run-a,f32,g3_p8,7,layer_output,16384,3.810562e-3,1.000493,1.562500e-2,inside
 g8,run-a,f32,g3_p8,7,kv_key,4096,5.038787e-4,0.999997,1.562500e-2,inside
-g8,run-a,f32,g3_p8,7,kv_value,4096,3.439186e-4,1.000006,3.906250e-3,inside
+g8,run-a,f32,g3_p8,7,kv_value,4096,3.439164e-4,0.999994,3.906250e-3,inside
 g8,run-a,f32,g3_p8,8,layer_output,16384,2.573106e-3,0.999939,7.812500e-3,inside
 g8,run-a,f32,g3_p8,8,gdn_conv_state,24576,3.749412e-4,0.999995,1.562500e-2,inside
 g8,run-a,f32,g3_p8,8,gdn_ssm_state,524288,4.453067e-4,0.999979,2.202809e-3,inside
@@ -1079,7 +1080,7 @@ g8,run-a,f32,g3_p8,10,gdn_conv_state,24576,3.590087e-4,1.000006,3.125000e-2,insi
 g8,run-a,f32,g3_p8,10,gdn_ssm_state,524288,1.476815e-4,0.999997,2.154522e-4,inside
 g8,run-a,f32,g3_p8,11,layer_output,16384,4.257824e-3,0.999885,1.562500e-2,inside
 g8,run-a,f32,g3_p8,11,kv_key,4096,4.881237e-4,1.000000,1.562500e-2,inside
-g8,run-a,f32,g3_p8,11,kv_value,4096,4.376947e-4,1.000003,3.906250e-3,inside
+g8,run-a,f32,g3_p8,11,kv_value,4096,4.376936e-4,0.999997,3.906250e-3,inside
 g8,run-a,f32,g3_p8,12,layer_output,16384,6.655709e-4,1.000001,1.953125e-3,inside
 g8,run-a,f32,g3_p8,12,gdn_conv_state,24576,1.973452e-4,1.000003,1.562500e-2,inside
 g8,run-a,f32,g3_p8,12,gdn_ssm_state,524288,2.562568e-4,0.999995,7.033274e-4,inside
@@ -1091,7 +1092,7 @@ g8,run-a,f32,g3_p8,14,gdn_conv_state,24576,1.997588e-4,1.000001,1.562500e-2,insi
 g8,run-a,f32,g3_p8,14,gdn_ssm_state,524288,2.801194e-4,0.999992,4.641637e-4,inside
 g8,run-a,f32,g3_p8,15,layer_output,16384,2.725562e-3,0.999905,7.812500e-3,inside
 g8,run-a,f32,g3_p8,15,kv_key,4096,6.568350e-4,1.000013,3.125000e-2,inside
-g8,run-a,f32,g3_p8,15,kv_value,4096,2.838875e-4,0.999998,3.906250e-3,inside
+g8,run-a,f32,g3_p8,15,kv_value,4096,2.838881e-4,1.000002,3.906250e-3,inside
 g8,run-a,f32,g3_p8,16,layer_output,16384,8.011252e-4,1.000042,7.812500e-3,inside
 g8,run-a,f32,g3_p8,16,gdn_conv_state,24576,4.965917e-4,0.999989,6.250000e-2,inside
 g8,run-a,f32,g3_p8,16,gdn_ssm_state,524288,4.295176e-4,0.999969,7.424653e-4,inside
@@ -1103,7 +1104,7 @@ g8,run-a,f32,g3_p8,18,gdn_conv_state,24576,2.781710e-4,0.999999,1.562500e-2,insi
 g8,run-a,f32,g3_p8,18,gdn_ssm_state,524288,2.683114e-4,1.000005,6.110370e-4,inside
 g8,run-a,f32,g3_p8,19,layer_output,16384,2.851025e-3,0.999970,7.812500e-3,inside
 g8,run-a,f32,g3_p8,19,kv_key,4096,2.412075e-4,1.000004,1.562500e-2,inside
-g8,run-a,f32,g3_p8,19,kv_value,4096,1.945883e-4,0.999998,3.906250e-3,inside
+g8,run-a,f32,g3_p8,19,kv_value,4096,1.945888e-4,1.000002,3.906250e-3,inside
 g8,run-a,f32,g3_p8,20,layer_output,16384,8.180844e-4,0.999995,1.953125e-3,inside
 g8,run-a,f32,g3_p8,20,gdn_conv_state,24576,3.495332e-4,0.999997,1.562500e-2,inside
 g8,run-a,f32,g3_p8,20,gdn_ssm_state,524288,2.872294e-4,1.000009,1.918256e-3,inside
@@ -1127,7 +1128,7 @@ g8,run-a,f32,g3_p8,26,gdn_conv_state,24576,2.198811e-4,0.999999,1.562500e-2,insi
 g8,run-a,f32,g3_p8,26,gdn_ssm_state,524288,2.520212e-4,1.000002,8.435398e-4,inside
 g8,run-a,f32,g3_p8,27,layer_output,16384,3.829358e-3,1.000282,3.125000e-2,inside
 g8,run-a,f32,g3_p8,27,kv_key,4096,3.664208e-4,1.000002,1.562500e-2,inside
-g8,run-a,f32,g3_p8,27,kv_value,4096,3.688530e-4,0.999998,3.906250e-3,inside
+g8,run-a,f32,g3_p8,27,kv_value,4096,3.688537e-4,1.000002,3.906250e-3,inside
 g8,run-a,f32,g3_p8,28,layer_output,16384,3.429222e-4,0.999998,1.953125e-3,inside
 g8,run-a,f32,g3_p8,28,gdn_conv_state,24576,1.153185e-5,1.000000,1.953125e-3,inside
 g8,run-a,f32,g3_p8,28,gdn_ssm_state,524288,7.890387e-7,1.000000,6.922055e-7,inside
@@ -1139,7 +1140,7 @@ g8,run-a,f32,g3_p8,30,gdn_conv_state,24576,1.022971e-4,0.999999,1.562500e-2,insi
 g8,run-a,f32,g3_p8,30,gdn_ssm_state,524288,1.100729e-4,1.000000,1.947302e-4,inside
 g8,run-a,f32,g3_p8,31,layer_output,16384,2.862296e-3,0.999847,1.562500e-2,inside
 g8,run-a,f32,g3_p8,31,kv_key,4096,6.645271e-5,1.000000,3.906250e-3,inside
-g8,run-a,f32,g3_p8,31,kv_value,4096,3.766421e-4,0.999992,7.812500e-3,inside
+g8,run-a,f32,g3_p8,31,kv_value,4096,3.766451e-4,1.000008,7.812500e-3,inside
 g8,run-a,f32,g3_p8,32,layer_output,16384,7.287324e-4,1.000019,7.812500e-3,inside
 g8,run-a,f32,g3_p8,32,gdn_conv_state,24576,5.387641e-4,0.999987,6.250000e-2,inside
 g8,run-a,f32,g3_p8,32,gdn_ssm_state,524288,5.437100e-4,0.999985,1.811594e-3,inside
@@ -1151,7 +1152,7 @@ g8,run-a,f32,g3_p8,34,gdn_conv_state,24576,2.765394e-4,1.000000,1.562500e-2,insi
 g8,run-a,f32,g3_p8,34,gdn_ssm_state,524288,7.250897e-4,1.000000,1.549616e-3,inside
 g8,run-a,f32,g3_p8,35,layer_output,16384,3.113674e-3,1.000053,1.562500e-2,inside
 g8,run-a,f32,g3_p8,35,kv_key,4096,3.214981e-4,1.000006,1.562500e-2,inside
-g8,run-a,f32,g3_p8,35,kv_value,4096,1.811929e-4,0.999996,7.812500e-3,inside
+g8,run-a,f32,g3_p8,35,kv_value,4096,1.811936e-4,1.000004,7.812500e-3,inside
 g8,run-a,f32,g3_p8,36,layer_output,16384,4.592049e-4,1.000001,3.906250e-3,inside
 g8,run-a,f32,g3_p8,36,gdn_conv_state,24576,5.789429e-5,0.999999,1.562500e-2,inside
 g8,run-a,f32,g3_p8,36,gdn_ssm_state,524288,1.448193e-5,1.000000,1.360923e-4,inside
@@ -1175,7 +1176,7 @@ g8,run-a,f32,g3_p16,2,gdn_conv_state,24576,4.931484e-4,1.000012,1.562500e-2,insi
 g8,run-a,f32,g3_p16,2,gdn_ssm_state,524288,3.303951e-4,1.000001,2.019957e-3,inside
 g8,run-a,f32,g3_p16,3,layer_output,32768,2.827914e-3,1.000094,3.906250e-3,inside
 g8,run-a,f32,g3_p16,3,kv_key,8192,1.059293e-4,0.999999,7.812500e-3,inside
-g8,run-a,f32,g3_p16,3,kv_value,8192,1.069852e-4,0.999999,3.906250e-3,inside
+g8,run-a,f32,g3_p16,3,kv_value,8192,1.069853e-4,1.000001,3.906250e-3,inside
 g8,run-a,f32,g3_p16,4,layer_output,32768,1.930861e-3,1.000008,3.906250e-3,inside
 g8,run-a,f32,g3_p16,4,gdn_conv_state,24576,1.261224e-4,1.000000,7.812500e-3,inside
 g8,run-a,f32,g3_p16,4,gdn_ssm_state,524288,1.698480e-4,0.999995,7.518344e-4,inside
@@ -1187,7 +1188,7 @@ g8,run-a,f32,g3_p16,6,gdn_conv_state,24576,2.362523e-4,0.999997,3.125000e-2,insi
 g8,run-a,f32,g3_p16,6,gdn_ssm_state,524288,6.616667e-5,1.000001,1.296997e-4,inside
 g8,run-a,f32,g3_p16,7,layer_output,32768,3.298284e-3,1.000489,1.562500e-2,inside
 g8,run-a,f32,g3_p16,7,kv_key,8192,5.645587e-4,1.000001,1.562500e-2,inside
-g8,run-a,f32,g3_p16,7,kv_value,8192,4.177548e-4,1.000006,7.812500e-3,inside
+g8,run-a,f32,g3_p16,7,kv_value,8192,4.177522e-4,0.999994,7.812500e-3,inside
 g8,run-a,f32,g3_p16,8,layer_output,32768,2.349374e-3,1.000023,7.812500e-3,inside
 g8,run-a,f32,g3_p16,8,gdn_conv_state,24576,1.799562e-5,1.000000,3.906250e-3,inside
 g8,run-a,f32,g3_p16,8,gdn_ssm_state,524288,2.452059e-4,1.000000,1.424879e-3,inside
@@ -1199,7 +1200,7 @@ g8,run-a,f32,g3_p16,10,gdn_conv_state,24576,3.259038e-4,1.000000,1.562500e-2,ins
 g8,run-a,f32,g3_p16,10,gdn_ssm_state,524288,4.074661e-4,0.999985,6.709695e-4,inside
 g8,run-a,f32,g3_p16,11,layer_output,32768,4.125690e-3,0.999909,1.562500e-2,inside
 g8,run-a,f32,g3_p16,11,kv_key,8192,2.088967e-4,0.999998,1.562500e-2,inside
-g8,run-a,f32,g3_p16,11,kv_value,8192,2.858566e-4,1.000005,7.812500e-3,inside
+g8,run-a,f32,g3_p16,11,kv_value,8192,2.858551e-4,0.999995,7.812500e-3,inside
 g8,run-a,f32,g3_p16,12,layer_output,32768,9.176593e-4,0.999994,1.953125e-3,inside
 g8,run-a,f32,g3_p16,12,gdn_conv_state,24576,9.158307e-5,1.000000,3.906250e-3,inside
 g8,run-a,f32,g3_p16,12,gdn_ssm_state,524288,2.314222e-4,0.999999,8.548051e-4,inside
@@ -1211,7 +1212,7 @@ g8,run-a,f32,g3_p16,14,gdn_conv_state,24576,3.394898e-4,1.000012,6.250000e-2,ins
 g8,run-a,f32,g3_p16,14,gdn_ssm_state,524288,3.905202e-4,1.000043,1.218170e-3,inside
 g8,run-a,f32,g3_p16,15,layer_output,32768,2.958609e-3,0.999964,7.812500e-3,inside
 g8,run-a,f32,g3_p16,15,kv_key,8192,7.046923e-4,1.000001,3.125000e-2,inside
-g8,run-a,f32,g3_p16,15,kv_value,8192,5.446491e-4,1.000002,7.812500e-3,inside
+g8,run-a,f32,g3_p16,15,kv_value,8192,5.446478e-4,0.999998,7.812500e-3,inside
 g8,run-a,f32,g3_p16,16,layer_output,32768,8.007779e-4,0.999989,3.906250e-3,inside
 g8,run-a,f32,g3_p16,16,gdn_conv_state,24576,4.447145e-5,1.000000,7.812500e-3,inside
 g8,run-a,f32,g3_p16,16,gdn_ssm_state,524288,8.115340e-5,1.000001,1.235474e-4,inside
@@ -1223,7 +1224,7 @@ g8,run-a,f32,g3_p16,18,gdn_conv_state,24576,4.222558e-5,1.000000,7.812500e-3,ins
 g8,run-a,f32,g3_p16,18,gdn_ssm_state,524288,6.973369e-4,1.000075,1.075208e-3,inside
 g8,run-a,f32,g3_p16,19,layer_output,32768,3.052234e-3,1.000008,7.812500e-3,inside
 g8,run-a,f32,g3_p16,19,kv_key,8192,2.874348e-4,0.999996,1.562500e-2,inside
-g8,run-a,f32,g3_p16,19,kv_value,8192,2.537564e-4,1.000001,3.906250e-3,inside
+g8,run-a,f32,g3_p16,19,kv_value,8192,2.537562e-4,0.999999,3.906250e-3,inside
 g8,run-a,f32,g3_p16,20,layer_output,32768,8.548448e-4,0.999996,1.953125e-3,inside
 g8,run-a,f32,g3_p16,20,gdn_conv_state,24576,4.132163e-4,1.000021,6.250000e-2,inside
 g8,run-a,f32,g3_p16,20,gdn_ssm_state,524288,1.200723e-4,1.000000,9.132326e-4,inside
@@ -1235,7 +1236,7 @@ g8,run-a,f32,g3_p16,22,gdn_conv_state,24576,3.076368e-4,1.000004,1.562500e-2,ins
 g8,run-a,f32,g3_p16,22,gdn_ssm_state,524288,3.644266e-4,0.999987,1.274124e-3,inside
 g8,run-a,f32,g3_p16,23,layer_output,32768,3.815249e-3,0.999735,1.562500e-2,inside
 g8,run-a,f32,g3_p16,23,kv_key,8192,4.391957e-4,1.000002,3.125000e-2,inside
-g8,run-a,f32,g3_p16,23,kv_value,8192,3.492273e-4,0.999998,7.812500e-3,inside
+g8,run-a,f32,g3_p16,23,kv_value,8192,3.492281e-4,1.000002,7.812500e-3,inside
 g8,run-a,f32,g3_p16,24,layer_output,32768,1.120258e-3,0.999970,7.812500e-3,inside
 g8,run-a,f32,g3_p16,24,gdn_conv_state,24576,4.936120e-4,0.999986,6.250000e-2,inside
 g8,run-a,f32,g3_p16,24,gdn_ssm_state,524288,2.641802e-4,1.000006,6.786734e-4,inside
@@ -1247,7 +1248,7 @@ g8,run-a,f32,g3_p16,26,gdn_conv_state,24576,3.793355e-4,1.000018,6.250000e-2,ins
 g8,run-a,f32,g3_p16,26,gdn_ssm_state,524288,4.947731e-4,0.999894,1.196772e-3,inside
 g8,run-a,f32,g3_p16,27,layer_output,32768,3.826698e-3,1.000115,3.125000e-2,inside
 g8,run-a,f32,g3_p16,27,kv_key,8192,3.176862e-4,1.000000,1.562500e-2,inside
-g8,run-a,f32,g3_p16,27,kv_value,8192,2.821786e-4,0.999998,3.906250e-3,inside
+g8,run-a,f32,g3_p16,27,kv_value,8192,2.821792e-4,1.000002,3.906250e-3,inside
 g8,run-a,f32,g3_p16,28,layer_output,32768,7.316929e-4,1.000005,1.953125e-3,inside
 g8,run-a,f32,g3_p16,28,gdn_conv_state,24576,4.209789e-4,0.999996,1.562500e-2,inside
 g8,run-a,f32,g3_p16,28,gdn_ssm_state,524288,2.762860e-4,1.000002,1.749545e-4,inside
@@ -1271,7 +1272,7 @@ g8,run-a,f32,g3_p16,34,gdn_conv_state,24576,7.793966e-5,1.000000,7.812500e-3,ins
 g8,run-a,f32,g3_p16,34,gdn_ssm_state,524288,7.917686e-4,0.999850,1.929522e-3,inside
 g8,run-a,f32,g3_p16,35,layer_output,32768,3.357488e-3,1.000112,1.562500e-2,inside
 g8,run-a,f32,g3_p16,35,kv_key,8192,5.001648e-4,0.999990,3.125000e-2,inside
-g8,run-a,f32,g3_p16,35,kv_value,8192,4.884078e-4,0.999980,7.812500e-3,inside
+g8,run-a,f32,g3_p16,35,kv_value,8192,4.884174e-4,1.000020,7.812500e-3,inside
 g8,run-a,f32,g3_p16,36,layer_output,32768,1.212977e-3,0.999989,3.906250e-3,inside
 g8,run-a,f32,g3_p16,36,gdn_conv_state,24576,1.517343e-4,1.000002,1.562500e-2,inside
 g8,run-a,f32,g3_p16,36,gdn_ssm_state,524288,4.570715e-4,0.999978,2.035171e-3,inside
@@ -1283,7 +1284,7 @@ g8,run-a,f32,g3_p16,38,gdn_conv_state,24576,3.433937e-4,1.000015,1.250000e-1,ins
 g8,run-a,f32,g3_p16,38,gdn_ssm_state,524288,3.568963e-4,1.000001,2.257347e-3,inside
 g8,run-a,f32,g3_p16,39,layer_output,32768,4.176143e-3,1.000073,3.125000e-2,inside
 g8,run-a,f32,g3_p16,39,kv_key,8192,2.016075e-4,1.000001,7.812500e-3,inside
-g8,run-a,f32,g3_p16,39,kv_value,8192,4.012893e-5,1.000000,3.906250e-3,inside
+g8,run-a,f32,g3_p16,39,kv_value,8192,4.012892e-5,1.000000,3.906250e-3,inside
 g8,run-a,f32,g3_p31,0,layer_output,63488,2.231834e-3,1.000035,1.953125e-3,inside
 g8,run-a,f32,g3_p31,0,gdn_conv_state,24576,3.053740e-4,0.999993,3.125000e-2,inside
 g8,run-a,f32,g3_p31,0,gdn_ssm_state,524288,3.376839e-4,0.999997,1.359594e-2,inside
@@ -1295,7 +1296,7 @@ g8,run-a,f32,g3_p31,2,gdn_conv_state,24576,5.809136e-5,1.000000,3.906250e-3,insi
 g8,run-a,f32,g3_p31,2,gdn_ssm_state,524288,1.062456e-4,0.999999,5.424768e-4,inside
 g8,run-a,f32,g3_p31,3,layer_output,63488,2.692958e-3,1.000089,3.906250e-3,inside
 g8,run-a,f32,g3_p31,3,kv_key,15872,3.176349e-4,1.000007,3.125000e-2,inside
-g8,run-a,f32,g3_p31,3,kv_value,15872,2.045241e-4,0.999997,3.906250e-3,inside
+g8,run-a,f32,g3_p31,3,kv_value,15872,2.045247e-4,1.000003,3.906250e-3,inside
 g8,run-a,f32,g3_p31,4,layer_output,63488,1.811479e-3,1.000038,3.906250e-3,inside
 g8,run-a,f32,g3_p31,4,gdn_conv_state,24576,1.825354e-4,1.000000,7.812500e-3,inside
 g8,run-a,f32,g3_p31,4,gdn_ssm_state,524288,2.248148e-4,1.000005,7.497519e-4,inside
@@ -1307,7 +1308,7 @@ g8,run-a,f32,g3_p31,6,gdn_conv_state,24576,4.816513e-5,1.000000,7.812500e-3,insi
 g8,run-a,f32,g3_p31,6,gdn_ssm_state,524288,2.723396e-4,0.999995,4.613101e-4,inside
 g8,run-a,f32,g3_p31,7,layer_output,63488,3.243826e-3,1.000249,1.562500e-2,inside
 g8,run-a,f32,g3_p31,7,kv_key,15872,4.375978e-4,0.999998,1.562500e-2,inside
-g8,run-a,f32,g3_p31,7,kv_value,15872,3.436410e-4,0.999994,7.812500e-3,inside
+g8,run-a,f32,g3_p31,7,kv_value,15872,3.436430e-4,1.000006,7.812500e-3,inside
 g8,run-a,f32,g3_p31,8,layer_output,63488,2.211098e-3,1.000026,7.812500e-3,inside
 g8,run-a,f32,g3_p31,8,gdn_conv_state,24576,7.758374e-5,1.000000,7.812500e-3,inside
 g8,run-a,f32,g3_p31,8,gdn_ssm_state,524288,3.835021e-4,1.000003,3.173202e-3,inside
@@ -1319,7 +1320,7 @@ g8,run-a,f32,g3_p31,10,gdn_conv_state,24576,5.740679e-5,1.000000,7.812500e-3,ins
 g8,run-a,f32,g3_p31,10,gdn_ssm_state,524288,3.897619e-4,1.000020,1.229420e-3,inside
 g8,run-a,f32,g3_p31,11,layer_output,63488,3.836834e-3,0.999917,1.562500e-2,inside
 g8,run-a,f32,g3_p31,11,kv_key,15872,3.879381e-4,1.000000,3.125000e-2,inside
-g8,run-a,f32,g3_p31,11,kv_value,15872,3.584010e-4,0.999998,7.812500e-3,inside
+g8,run-a,f32,g3_p31,11,kv_value,15872,3.584015e-4,1.000002,7.812500e-3,inside
 g8,run-a,f32,g3_p31,12,layer_output,63488,1.143443e-3,1.000008,7.812500e-3,inside
 g8,run-a,f32,g3_p31,12,gdn_conv_state,24576,4.763513e-4,0.999976,6.250000e-2,inside
 g8,run-a,f32,g3_p31,12,gdn_ssm_state,524288,2.622912e-4,1.000000,8.480549e-4,inside
@@ -1331,7 +1332,7 @@ g8,run-a,f32,g3_p31,14,gdn_conv_state,24576,2.009396e-4,1.000001,1.562500e-2,ins
 g8,run-a,f32,g3_p31,14,gdn_ssm_state,524288,4.491965e-4,1.000017,3.256083e-3,inside
 g8,run-a,f32,g3_p31,15,layer_output,63488,3.195750e-3,0.999995,1.562500e-2,inside
 g8,run-a,f32,g3_p31,15,kv_key,15872,5.230175e-4,1.000000,3.125000e-2,inside
-g8,run-a,f32,g3_p31,15,kv_value,15872,3.401869e-4,0.999998,3.906250e-3,inside
+g8,run-a,f32,g3_p31,15,kv_value,15872,3.401877e-4,1.000002,3.906250e-3,inside
 g8,run-a,f32,g3_p31,16,layer_output,63488,1.233162e-3,0.999991,7.812500e-3,inside
 g8,run-a,f32,g3_p31,16,gdn_conv_state,24576,1.038172e-4,1.000000,7.812500e-3,inside
 g8,run-a,f32,g3_p31,16,gdn_ssm_state,524288,5.032478e-4,0.999983,1.282603e-3,inside
@@ -1343,7 +1344,7 @@ g8,run-a,f32,g3_p31,18,gdn_conv_state,24576,1.543199e-4,0.999999,7.812500e-3,ins
 g8,run-a,f32,g3_p31,18,gdn_ssm_state,524288,6.026317e-4,1.000024,6.659031e-4,inside
 g8,run-a,f32,g3_p31,19,layer_output,63488,3.485571e-3,1.000014,1.562500e-2,inside
 g8,run-a,f32,g3_p31,19,kv_key,15872,4.368847e-4,0.999999,3.125000e-2,inside
-g8,run-a,f32,g3_p31,19,kv_value,15872,3.443306e-4,1.000001,7.812500e-3,inside
+g8,run-a,f32,g3_p31,19,kv_value,15872,3.443301e-4,0.999999,7.812500e-3,inside
 g8,run-a,f32,g3_p31,20,layer_output,63488,1.362443e-3,1.000006,7.812500e-3,inside
 g8,run-a,f32,g3_p31,20,gdn_conv_state,24576,1.844941e-5,1.000000,3.906250e-3,inside
 g8,run-a,f32,g3_p31,20,gdn_ssm_state,524288,6.592166e-4,1.000026,3.162622e-3,inside
@@ -1355,7 +1356,7 @@ g8,run-a,f32,g3_p31,22,gdn_conv_state,24576,1.763329e-8,1.000000,3.814697e-6,ins
 g8,run-a,f32,g3_p31,22,gdn_ssm_state,524288,9.874686e-5,0.999998,2.200156e-4,inside
 g8,run-a,f32,g3_p31,23,layer_output,63488,3.899273e-3,0.999871,1.562500e-2,inside
 g8,run-a,f32,g3_p31,23,kv_key,15872,4.486465e-4,0.999992,3.125000e-2,inside
-g8,run-a,f32,g3_p31,23,kv_value,15872,3.862930e-4,0.999994,7.812500e-3,inside
+g8,run-a,f32,g3_p31,23,kv_value,15872,3.862953e-4,1.000006,7.812500e-3,inside
 g8,run-a,f32,g3_p31,24,layer_output,63488,1.380760e-3,1.000006,7.812500e-3,inside
 g8,run-a,f32,g3_p31,24,gdn_conv_state,24576,2.822310e-4,1.000000,7.812500e-3,inside
 g8,run-a,f32,g3_p31,24,gdn_ssm_state,524288,2.518344e-4,1.000010,7.146895e-4,inside
@@ -1367,7 +1368,7 @@ g8,run-a,f32,g3_p31,26,gdn_conv_state,24576,2.179681e-4,0.999999,3.125000e-2,ins
 g8,run-a,f32,g3_p31,26,gdn_ssm_state,524288,3.084345e-4,1.000003,1.395091e-3,inside
 g8,run-a,f32,g3_p31,27,layer_output,63488,4.237781e-3,1.000015,3.125000e-2,inside
 g8,run-a,f32,g3_p31,27,kv_key,15872,2.406426e-4,0.999999,1.562500e-2,inside
-g8,run-a,f32,g3_p31,27,kv_value,15872,1.988540e-4,0.999998,3.906250e-3,inside
+g8,run-a,f32,g3_p31,27,kv_value,15872,1.988543e-4,1.000002,3.906250e-3,inside
 g8,run-a,f32,g3_p31,28,layer_output,63488,1.242759e-3,0.999975,1.562500e-2,inside
 g8,run-a,f32,g3_p31,28,gdn_conv_state,24576,2.886766e-5,1.000000,3.906250e-3,inside
 g8,run-a,f32,g3_p31,28,gdn_ssm_state,524288,3.806845e-4,0.999982,5.743876e-4,inside
@@ -1379,7 +1380,7 @@ g8,run-a,f32,g3_p31,30,gdn_conv_state,24576,3.926648e-4,1.000003,3.125000e-2,ins
 g8,run-a,f32,g3_p31,30,gdn_ssm_state,524288,8.463878e-4,0.999948,1.135185e-3,inside
 g8,run-a,f32,g3_p31,31,layer_output,63488,3.304231e-3,0.999831,3.125000e-2,inside
 g8,run-a,f32,g3_p31,31,kv_key,15872,2.609152e-4,1.000003,1.562500e-2,inside
-g8,run-a,f32,g3_p31,31,kv_value,15872,2.492533e-4,1.000003,7.812500e-3,inside
+g8,run-a,f32,g3_p31,31,kv_value,15872,2.492525e-4,0.999997,7.812500e-3,inside
 g8,run-a,f32,g3_p31,32,layer_output,63488,1.329234e-3,0.999986,7.812500e-3,inside
 g8,run-a,f32,g3_p31,32,gdn_conv_state,24576,1.195163e-4,0.999999,1.562500e-2,inside
 g8,run-a,f32,g3_p31,32,gdn_ssm_state,524288,2.317973e-4,0.999999,5.666576e-4,inside
@@ -1391,7 +1392,7 @@ g8,run-a,f32,g3_p31,34,gdn_conv_state,24576,2.213043e-4,1.000000,1.562500e-2,ins
 g8,run-a,f32,g3_p31,34,gdn_ssm_state,524288,1.883121e-4,1.000001,3.425479e-4,inside
 g8,run-a,f32,g3_p31,35,layer_output,63488,3.901450e-3,0.999990,3.125000e-2,inside
 g8,run-a,f32,g3_p31,35,kv_key,15872,2.721592e-4,1.000005,1.562500e-2,inside
-g8,run-a,f32,g3_p31,35,kv_value,15872,2.360013e-4,0.999998,1.562500e-2,inside
+g8,run-a,f32,g3_p31,35,kv_value,15872,2.360017e-4,1.000002,1.562500e-2,inside
 g8,run-a,f32,g3_p31,36,layer_output,63488,1.579820e-3,1.000025,3.125000e-2,inside
 g8,run-a,f32,g3_p31,36,gdn_conv_state,24576,2.338231e-4,1.000000,3.125000e-2,inside
 g8,run-a,f32,g3_p31,36,gdn_ssm_state,524288,4.438164e-4,1.000013,2.540559e-3,inside
@@ -1403,10 +1404,10 @@ g8,run-a,f32,g3_p31,38,gdn_conv_state,24576,1.513390e-4,1.000000,1.562500e-2,ins
 g8,run-a,f32,g3_p31,38,gdn_ssm_state,524288,4.059731e-4,0.999993,1.514666e-3,inside
 g8,run-a,f32,g3_p31,39,layer_output,63488,4.180801e-3,1.000104,3.125000e-2,inside
 g8,run-a,f32,g3_p31,39,kv_key,15872,3.397113e-4,0.999996,3.125000e-2,inside
-g8,run-a,f32,g3_p31,39,kv_value,15872,1.341917e-4,0.999999,1.562500e-2,inside
+g8,run-a,f32,g3_p31,39,kv_value,15872,1.341918e-4,1.000001,1.562500e-2,inside
 [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7.812500e-3 verdict=G8.4 satisfied
 [issue-57][G8] journal written to docs/audits/logs/issue-57-g8-run-a-2026-12-01.json
 ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 589.17s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 602.04s
 

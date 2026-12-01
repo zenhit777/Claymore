@@ -114,22 +114,64 @@ run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7
 - Table complète couche×métrique : `docs/audits/issue57-g8-table-2026-12-01.md`
   (`tools/m11/g8_report.py`, merge worst-wins des deux passes — pas de moyenne).
 
-## 5. Bras naturel vs injecté (G8.6 — séparation des preuves)
+## 5. G8.5 : plein graphe naturel vs routage injecté
 
-- Les chiffres §4 sont **sous entrée/states/routage injectés** : ils attestent
-  l'exactitude des formules par couche, **pas** la fidélité du comportement
-  naturel.
-- Bras A3 naturel re-joués le 2026-12-01 (même base, même machine, exit 0) :
-  `issue-57-g8-a3-natural-prefill-console-2026-12-01.txt`
-  (`natural_routing_matches_upstream_to_the_routing_frontier`, F32 informatif,
-  63 s — accord jusqu'à la frontière de routage) ;
-  `issue-57-g8-a3-sdpa-pinned-2026-12-01.txt`
-  (`natural_routing_matches_upstream_with_attention_sdpa_bf16`, bras de
-  gating G7.5, 46 s ; `pinned_upstream_routing_matches_the_full_numeric_chain`
-  = contrôle injecté full-graph, 52 s). Constat inchangé : l'accord naturel
-  s'arrête à la frontière de routage (divergence des logits preview sous
-  routage naturel, documentée G7.5) ; ces contrôles ne sont pas comptés comme
-  preuve de fidélité des formules par couche.
+Le module G8 annonçait un bras `full_graph_pinned` sans implémentation ;
+il est **implémenté et exécuté** (`g8_5_full_graph_natural_vs_injected`,
+commit `c4020bdff9`, exécuté sur `41e0fc1f22`, exit 0, 902 s, 656 lignes
+journalisées `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json`,
+console `issue-57-g8-g85-run-a-console-2026-12-01.txt`).
+
+Harnais : forward causal complet (embed → 40 couches → `final_norm` →
+`lm_head`) du prompt épinglé (`prefill`) et des 3 prompts G3 (`g3_p8`,
+`g3_p16`, `g3_p31`), deux bras — **naturel** (routage Claymore) et
+**injecté** (plan d'experts amont substitué à chaque couche via
+`FullGraphRecorder`, swap vérifié par tests unitaires) — sous SdpaBf16
+(informatif ici, le gating G8.4 reste celui de §4) et F32. Référence
+cumulative : `layer_output` amont par couche (résidu complet) et
+`lm_head_logits` amont. **Caractérisation seule : aucune borne assertée,
+jamais gated.**
+
+Pires `relL2` cumulés (dernière couche incluse, SdpaBf16 ; F32 entre
+parenthèses) :
+
+| sub-passe | naturel | injecté | ratio naturel/injecté |
+|---|---|---|---|
+| `prefill` | 4,879 (4,949) | 4,976 (5,014) | 0,980 (0,987) |
+| `g3_p8` | 5,880 (5,857) | 5,878 (5,911) | 1,000 (0,991) |
+| `g3_p16` | 6,929 (6,938) | 6,953 (6,965) | 0,997 (0,996) |
+| `g3_p31` | 5,986 (5,983) | 5,904 (5,914) | 1,014 (1,012) |
+
+**Constat central : injecter le routage amont complet ne réduit pas la
+divergence cumulative (ratio 0,98–1,01 sur les 8 comparaisons).**
+L'amplification plein-graphe documentée par G3/G7 n'est donc **pas**
+attribuable au seul choix de routage naturel : elle est produite par la
+chaîne numérique complète (chaîne résiduelle BF16/SDPA sur 40 couches —
+le rapport de normes au point de pire écart atteint 5,5–6,8 dans les
+**deux** bras). Revendiquer que « toute l'amplification vient du routage
+naturel » serait faux au sens de cette mesure ; l'inverse (routage
+naturel innocent) n'est pas non plus établi : les deux bras divergent
+l'un et l'autre fortement de l'amont, et le point 2 de l'audit demandait
+justement cette comparaison avant toute conclusion.
+
+Dernière ligne des logits (SdpaBf16) : `relL2` naturel 0,26–0,40 vs
+injecté 0,13–0,25 ; top-1 concordant dans le bras injecté sur les trois
+prompts G3 (1340/1340, 198/198, 12/12) mais divergent sur le prompt
+épinglé (9707 vs 198, **aussi bien naturel qu'injecté**) — cohérent avec
+la divergence des logits du prompt épinglé déjà documentée en G7.5 ;
+recouvrement top-10 5–9/10 (injecté) contre 2–5/10 (naturel).
+
+Bras A3 naturel re-joués sur le HEAD final (exit 0) :
+`issue-57-g8-a3-natural-prefill-console-2026-12-01.txt`
+(`natural_routing_matches_upstream_to_the_routing_frontier`, F32
+informatif, 44,8 s — accord des jeux d'experts jusqu'à la frontière de
+routage, preview L0–L6) ; `issue-57-g8-a3-sdpa-console-2026-12-01.txt`
+(`natural_routing_matches_upstream_with_attention_sdpa_bf16`, bras de
+gating G7.5, 44,1 s) ; `issue-57-g8-a3-pinned-console-2026-12-01.txt`
+(`pinned_upstream_routing_matches_the_full_numeric_chain` = contrôle
+injecté full-graph par couches épinglées, 56,9 s). Constat inchangé :
+l'accord naturel s'arrête à la frontière de routage ; ces contrôles ne
+sont pas comptés comme preuve de fidélité des formules par couche.
 
 ## 6. Premier divergent et sous-stage
 
@@ -167,8 +209,12 @@ les journaux publiés G3/G7 demeurent la référence.
   additifs : API de pré-chargement des états, outil de dump, outil de rapport.)
 - Divergences naturelles causales G3/G7 : **inchangées, hors périmètre G8.2**,
   caractérisées par les runs amplification §4 (`g3_*` sous routage injecté :
-  tout inside → l'amplification provient de l'accumulation sous routage
-  naturel, pas des formules par couche) et des journaux publiés G3/G7.
+  tout inside → les formules par couche ne reproduisent pas l'amplification)
+  et des journaux publiés G3/G7. Le bras plein-graphe G8.5 (§5) précise
+  l'attribution : le routage n'est **pas** le moteur de l'amplification
+  cumulative (naturel ≈ injecté, ratio ≈ 1,0) ; la chaîne numérique complète
+  l'est. Ces écarts résiduels naturels ne sont ni résolus ni réduits par les
+  succès §4/§5 ; ils restent ouverts, documentés, et #57/#52 restent ouvertes.
 
 ## 9. Reproduction
 
@@ -177,9 +223,9 @@ rustc 1.100.0 (0ef1bc386 2026-11-09) / cargo 1.100.0 ; torch 2.12.0+cu130
 (CPU) ; AMD Ryzen 9 7950X3D (16 threads pour les runs :
 `RAYON_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8`) ; noyau
 6.18.58.1-microsoft-standard-WSL2. Wall times : dumps ≈ 13 s/passe ;
-runs forcés ≈ 8,5 min/passe ; contrôles A3 46–63 s. Exit codes : tous 0
-(lignes `G8_*_EXIT`/`A3_PREFILL_EXIT`/`PINNED_EXIT`/`SDPA_EXIT` dans les
-consoles).
+runs forcés ≈ 10 min/passe ; G8.5 902 s ; contrôles A3 44–57 s. Exit
+codes : tous 0 (lignes `G8_RUN-[AB]_EXIT`/`G85_EXIT`/`A3_EXIT` dans les
+consoles ou sorties de service).
 
 Refs fixes (jamais `git rev-parse HEAD`, qui dérive avec les commits de code) :
 `CLAYMORE_M11_G8_PROTOCOL_SHA=53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09` et
@@ -265,40 +311,49 @@ python3 tools/m11/g8_report.py \
 
 Artefacts et digests SHA-256 (table complète :
 `docs/audits/issue57-g8-table-2026-12-01.md`, verdict cumulé 1 400 paires
-gated, 0 hors borne, reproductibilité manifests : **identique**, 2 480
-fichiers) :
+gated, 0 hors borne, reproductibilité manifests : **identique**, 2 486
+fichiers, dumps régénérés avec les logits `lm_head` — la version
+précédente sans logits est archivée hors repo sous `*.nologits`) :
 
 | artefact | SHA-256 |
 |---|---|
-| `docs/audits/logs/issue-57-g8-run-a-console-2026-12-01.txt` | `4d5312bb7f0ded2b957b8ef25cf0a890fafb8cd1151bef59dde6e2283acffb21` |
-| `docs/audits/logs/issue-57-g8-run-b-console-2026-12-01.txt` | `d552bc3722e463a76d4da75de84ae397423d1960877fd41f9d08cbeaf8251079` |
-| `docs/audits/logs/issue-57-g8-run-a-2026-12-01.json` | `a86ebc2fe1be4a20ff30305f5f6d2c0d0a16037e7744f20866261f7cb99328da` |
-| `docs/audits/logs/issue-57-g8-run-b-2026-12-01.json` | `d4613eb01e5e26853e6a5532d04a35ae4898550df3c82a931e4e45b8ee5e6679` |
-| `docs/audits/logs/issue-57-g8-a3-natural-prefill-console-2026-12-01.txt` | `e99158c33b070e5ad802ba2f75aa8a5b915d96fca7a1988674c018afbc032ea4` |
-| `docs/audits/logs/issue-57-g8-a3-sdpa-pinned-2026-12-01.txt` | `271542a52e2f7d260fec6c81d88833c106238f3dcc0bd7d8f4a2ee9606755588` |
-| `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` | `50ac6d122e3a342609a87894c5f398936ea02a14ce1abb3e49b207991b5c3600` |
-| `docs/audits/issue57-g8-table-2026-12-01.md` | `dc7baf82cfc970d96465bb61c3e080401a31fbf6d381e35706e3935d05b859ec` |
-| `tools/m11/g8_dump.py` (digest post-garde d'import torch pour la CI sans torch ; comportement numérique des dumps inchangé — les dumps publiés ont été produits avant cette garde, qui n'affecte que l'environnement d'exécution) | `2028fa823d68259ef477994d889d2087f3de19d418e572b6b1aaa994723e1e33` |
-| `tools/m11/g8_report.py` | `8b2fd41dc2c96489470b60779ed177372a8116e028fdfa908d5f4cd4f8a57f67` |
+| `docs/audits/logs/issue-57-g8-run-a-console-2026-12-01.txt` | `293f4bacdde13dd2bc92f660bdc94d1b4d27e3f79dd0b684c7c68c24a9089319` |
+| `docs/audits/logs/issue-57-g8-run-b-console-2026-12-01.txt` | `5e2d48ba409c1ce39527cf5c237f1fa51aa3b33247fccfc09a36e388724b091a` |
+| `docs/audits/logs/issue-57-g8-run-a-2026-12-01.json` | `a5f74dfb4fb64560291a42fa030641340fe483aacafce0c53a22073d763f9d9e` |
+| `docs/audits/logs/issue-57-g8-run-b-2026-12-01.json` | `a1db66541ac5f4aa4bc73f5bd180a16eb5ab651e11ec9be8c2105a171118db29` |
+| `docs/audits/logs/issue-57-g8-g85-run-a-console-2026-12-01.txt` | `7d8b56fb259ac35814bd2074934d92189384ce3cb752f92c59f25f95d4a6d0bc` |
+| `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json` | `2c1a84fd4bad33abdcd08c26da7c70b6fcd8f4e61b982af7baa852ef16517c82` |
+| `docs/audits/logs/issue-57-g8-a3-natural-prefill-console-2026-12-01.txt` | `48d5c27addc002f7536624e589c57520c3c07c8989dbe1d3e025e2063ddade3c` |
+| `docs/audits/logs/issue-57-g8-a3-sdpa-console-2026-12-01.txt` | `eb94072024f5b780575666a91935127055da9aed44a25204e10bb6e5b4ff60c0` |
+| `docs/audits/logs/issue-57-g8-a3-pinned-console-2026-12-01.txt` | `cf7e842cdfaa31099694f216063ae89f01c4d1c65085f71b1068b940c6d7acea` |
+| `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` | `ae2344d7d22019518115755997c80128a10ad1c8e8b1d82831f5345026972bcd` |
+| `docs/audits/issue57-g8-table-2026-12-01.md` | `ce3ab4ed261018250eca85dad1cd44d413814814feea1473bea60478db34dc2b` |
+| `tools/m11/g8_dump.py` (version avec logits `lm_head` par sub-passe) | `d1f0d0d3d30c2bc0a9ab448de8879f04ff7bf9142306b8381e7584f046d82031` |
+| `tools/m11/g8_report.py` (version avec gate d'exhaustivité de matrice) | `0ef0c65e7a1ccbcde9e53f79df311e1590faf3f125d44bb9df6ffd7d14193b3d` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
-| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` | `894dde60c55ba48e5054f69dd5f12631a55a4760d29317c6de8b3221535b44ec` |
-| dump `run-a.manifest.json` (hors repo, 2 480 entrées) | `eeff9f764c1d0cdfb30afa4b13cedc304ef59dc4d96875c3c5a1182c6eec8d21` |
-| dump `run-b.manifest.json` (hors repo, 2 480 entrées) | `a5d5d962321b58d1c13aa14cc75dd9e414984f75d769bebf27729a598d386768` |
+| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (avec bras G8.5) | `2535b73b7d8cfeb05a263faf045c274f7e011df8f3dcbb7afde91927fb6c0e88` |
+| dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
+| dump `run-b.manifest.json` (hors repo, 2 486 entrées) | `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519` |
 
-Les journaux d'exécution (`*.json`) contiennent toutes les paires
-gated et diagnostiques en format machine-readable (1 420 lignes
-`forced_layer` gated + diagnostics par passe). Le run-a re-joué sur le code
-final produit un journal **identique au bit près** au run-a initial
-(digest concordant) : le déterminisme de bout en bout est établi.
+Les journaux d'exécution (`*.json`) publient la matrice gated promise
+(`g8_4_matrix`), les 2 840 lignes (gated + F32 informatif + diagnostics)
+par passe en format machine-readable, et sont la source recalculée par
+`tools/m11/g8_report.py`. Les 700 paires gated de run-a et de run-b sont
+**identiques au bit près** (mesuré sur les deux journaux ci-dessus) :
+déterminisme de bout en bout établi.
 
 ## 10. Verdict
 
 **G8.4 SATISFAIT** — sur les deux passes indépendantes (`run-a`, `run-b`),
-avec le code harnais commité : 700 paires gated SdpaBf16 par passe,
-**0 paire hors `relL2 ≤ 2⁻⁷`**, worst `relL2 = 3.992538e-3` (identique au bit
-près sur les deux passes), 0 non-fini. Les tolérances n'ont été relâchées à
-aucun moment (borne en dur dans le harnais). Preuve restreinte au périmètre
+avec le code harnais commité (`c4020bdff9`/`9939f99338`) : 700 paires gated
+SdpaBf16 par passe — exactement la matrice `g8_4_matrix` publiée et
+recalculée, **0 paire hors `relL2 ≤ 2⁻⁷`**, worst `relL2 = 3.992538e-3`
+(identique au bit près sur les deux passes), 0 non-fini. Les tolérances n'ont
+été relâchées à aucun moment (borne en dur dans le harnais). G8.5 exécuté
+comme bras plein-graphe réel : l'injection du routage amont ne réduit pas la
+divergence cumulative (ratio 0,98–1,01) — l'amplification n'est pas
+attribuable au seul routage naturel (§5). Preuve restreinte au périmètre
 G8.2/G8.3 : exactitude arithmétique par couche sous entrée/états/routage
 amont forcés ; elle ne s'étend pas au comportement naturel, dont les
-divergences causales G3/G7 restent ouvertes (§5, §8). #57 et #52 restent
-ouvertes ; PR #70 maintenue en draft.
+divergences causales G3/G7 restent **ouvertes et non résolues** (§5, §8).
+#57 et #52 restent ouvertes ; PR #70 maintenue en draft.
