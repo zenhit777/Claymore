@@ -52,7 +52,7 @@ pub enum ApiError {
 }
 
 fn required_string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, ApiError> {
-    value.get(*field).and_then(Value::as_str)
+    value.get(field).and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .ok_or(ApiError::MissingField(field))
 }
@@ -171,7 +171,6 @@ pub fn openai_response(model: &str, text: &str, request_id: &str) -> Value {
             "message": {"role": "assistant", "content": text},
             "finish_reason": "stop"
         }],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     })
 }
 
