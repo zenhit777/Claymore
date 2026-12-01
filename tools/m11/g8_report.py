@@ -81,14 +81,17 @@ def verdict(rows: list[dict], matrix: dict) -> dict:
     seen: set = set()
     duplicates = []
     for record in gated:
-        key = (record["subpass"], record["metric"], record["layer"])
+        key = (record["pass"], record["subpass"], record["metric"], record["layer"])
         if key in seen:
             duplicates.append(key)
         seen.add(key)
     if duplicates:
         raise IncompleteGateError(
             f"duplicate gated pairs: {sorted(set(duplicates))[:5]}")
-    expected = expected_gated(matrix)
+    passes = sorted({key[0] for key in seen})
+    expected = {(pass_id, subpass, metric, layer)
+                for pass_id in passes
+                for (subpass, metric, layer) in expected_gated(matrix)}
     missing = expected - seen
     if missing:
         sample = sorted(missing)[:5]

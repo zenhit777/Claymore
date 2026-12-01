@@ -1,5 +1,5 @@
-   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
-    Finished `release` profile [optimized] target(s) in 1.86s
+2026-12-01T14:48:39Z start arm=natural_routing_matches_upstream_to_the_routing_frontier
+    Finished `release` profile [optimized] target(s) in 0.01s
      Running tests/m11_4_upstream_differential.rs (target/release/build/claymore-model-clover/0b8e3a9939b07ace/out/m11_4_upstream_differential-0b8e3a9939b07ace)
 
 running 1 test
@@ -568,6 +568,6 @@ logit divergence: preview logits row 2: upstream top-1 198 (claymore rank 1),   
 logit divergence: preview logits row 3: upstream top-1 9707 (claymore rank 1),                  claymore top-1 9707, top-10 overlap 4/10
 ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 63.23s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 44.78s
 
-A3_PREFILL_EXIT=0
+A3_EXIT=0
