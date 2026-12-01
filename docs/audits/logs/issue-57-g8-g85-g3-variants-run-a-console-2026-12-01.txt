@@ -42,9 +42,9 @@ g85,natural,sdpa_bf16,prefill,35,8192,4.327103e-1,0.864188,3.875000e0
 g85,natural,sdpa_bf16,prefill,36,8192,4.251648e-1,0.869094,3.562500e0
 g85,natural,sdpa_bf16,prefill,37,8192,4.329404e-1,0.870954,4.093750e0
 g85,natural,sdpa_bf16,prefill,38,8192,4.225786e-1,0.857848,4.875000e0
-g85,natural,sdpa_bf16,prefill,39,8192,4.878598e0,5.558599,2.520312e1
-g85,natural,sdpa_bf16,prefill,final_logits,993280,3.949934e-1,0.955396,1.051562e1,top1=9707/198,top10_overlap=2
-[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.878598e0
+g85,natural,sdpa_bf16,prefill,39,8192,4.711341e-1,0.844263,6.781250e0
+g85,natural,sdpa_bf16,prefill,final_logits,993280,5.198251e-1,0.755860,1.100000e1,top1=9707/198,top10_overlap=4
+[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=prefill worst_rel_l2=7.733269e-1
 g85,injected,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,injected,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,injected,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -84,9 +84,9 @@ g85,injected,sdpa_bf16,prefill,35,8192,1.575942e-1,1.054141,7.812500e-1
 g85,injected,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,injected,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,injected,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,injected,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,injected,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,injected,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,injected,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -126,9 +126,9 @@ g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,35,8192,1.575942e-1,1.0
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -168,9 +168,9 @@ g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,35,8192,1.575942e-1,1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -210,9 +210,9 @@ g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,35,8192,1.575942e-1,1.0
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -252,9 +252,9 @@ g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,35,8192,1.575942e-1,1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -294,9 +294,9 @@ g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,35,8192,1.575942e-1,1.0
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -336,9 +336,9 @@ g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,35,8192,1.575942e-1,1.
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -378,9 +378,9 @@ g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,35,8192,1.575942e-1,1.054
 g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_order_pairwise,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -420,9 +420,9 @@ g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,35,8192,1.575942e-1,1.0541
 g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,36,8192,1.600176e-1,1.054368,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,37,8192,1.624104e-1,1.056399,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,38,8192,1.546013e-1,1.042959,8.437500e-1
-g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,39,8192,4.975920e0,5.767686,2.232812e1
-g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,final_logits,993280,2.531729e-1,1.195183,4.250000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.975920e0
+g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,39,8192,1.680531e-1,1.040816,9.062500e-1
+g85,g3_variant:router_order_reverse,sdpa_bf16,prefill,final_logits,993280,9.975047e-2,1.006988,2.525391e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.424536e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,0,8192,3.866431e-3,0.999567,1.953125e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,1,8192,6.349366e-3,1.000595,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,2,8192,8.687360e-3,1.003959,1.562500e-2
@@ -462,9 +462,9 @@ g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,35,8192,1.339792e-1,1.02
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,36,8192,1.352761e-1,1.025303,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,37,8192,1.369642e-1,1.028771,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,38,8192,1.343596e-1,1.014869,8.750000e-1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,39,8192,4.971865e0,5.767643,2.220312e1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,final_logits,993280,2.567728e-1,1.199397,4.125000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.971865e0
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,39,8192,1.434195e-1,1.016121,6.250000e-1
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,prefill,final_logits,993280,9.981997e-2,1.009708,2.384766e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=2.303947e-1
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,0,8192,4.513725e-3,1.000213,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,1,8192,6.121437e-3,1.001030,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,2,8192,8.367529e-3,1.003982,1.562500e-2
@@ -504,9 +504,9 @@ g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,35,8192,3.249012e-1,1.
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,36,8192,3.316771e-1,1.094029,1.718750e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,37,8192,3.374771e-1,1.094615,1.687500e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,38,8192,3.282273e-1,1.061603,1.812500e0
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,39,8192,5.108321e0,5.838496,1.918750e1
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,final_logits,993280,3.025713e-1,1.066275,7.046875e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=5.108321e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,39,8192,3.574376e-1,1.050043,1.906250e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,prefill,final_logits,993280,2.738600e-1,0.918718,6.953125e0,top1=9707/198,top10_overlap=5
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=prefill worst_rel_l2=5.552989e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,0,8192,3.907527e-3,0.999916,1.953125e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,1,8192,6.081113e-3,1.000918,2.929688e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,2,8192,8.859840e-3,1.003872,1.562500e-2
@@ -546,9 +546,9 @@ g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,35,8192,2.097125e-1,1.06
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,36,8192,2.126295e-1,1.068823,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,37,8192,2.166898e-1,1.072433,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,38,8192,2.092736e-1,1.056195,1.031250e0
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,39,8192,4.996881e0,5.776025,2.170312e1
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,final_logits,993280,2.655196e-1,1.184467,4.390625e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.996881e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,39,8192,2.255109e-1,1.054280,1.093750e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,prefill,final_logits,993280,1.355335e-1,0.999855,3.406250e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=3.372972e-1
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,0,8192,4.397425e-3,0.999874,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,1,8192,7.469726e-3,1.001071,2.929688e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,2,8192,1.502319e-2,1.008227,3.125000e-2
@@ -588,9 +588,9 @@ g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,35,8192,2.804428e-1,1.
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,36,8192,2.865940e-1,1.093713,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,37,8192,2.920061e-1,1.095627,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,38,8192,2.822978e-1,1.071759,1.562500e0
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,39,8192,5.055696e0,5.807269,1.832812e1
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,final_logits,993280,2.622961e-1,1.093390,5.851562e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=5.055696e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,39,8192,3.066417e-1,1.060669,1.625000e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,prefill,final_logits,993280,2.175216e-1,0.931402,5.960938e0,top1=9707/198,top10_overlap=5
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=prefill worst_rel_l2=4.587786e-1
 g85,natural,sdpa_bf16,g3_p8,0,16384,2.815958e-3,1.000169,1.953125e-3
 g85,natural,sdpa_bf16,g3_p8,1,16384,2.778240e-2,1.000022,7.080078e-3
 g85,natural,sdpa_bf16,g3_p8,2,16384,2.090685e-2,1.001361,1.562500e-2
@@ -630,9 +630,9 @@ g85,natural,sdpa_bf16,g3_p8,35,16384,4.357416e-1,0.884601,3.875000e0
 g85,natural,sdpa_bf16,g3_p8,36,16384,4.326153e-1,0.887181,3.562500e0
 g85,natural,sdpa_bf16,g3_p8,37,16384,4.447641e-1,0.894875,4.093750e0
 g85,natural,sdpa_bf16,g3_p8,38,16384,4.275040e-1,0.900373,4.875000e0
-g85,natural,sdpa_bf16,g3_p8,39,16384,5.880201e0,6.593862,2.904688e1
-g85,natural,sdpa_bf16,g3_p8,final_logits,1986560,3.293605e-1,0.994779,1.161719e1,top1=63527/1340,top10_overlap=2
-[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.880201e0
+g85,natural,sdpa_bf16,g3_p8,39,16384,4.728343e-1,0.911814,6.781250e0
+g85,natural,sdpa_bf16,g3_p8,final_logits,1986560,4.147995e-1,0.836193,1.203125e1,top1=63527/1340,top10_overlap=3
+[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=6.162289e-1
 g85,injected,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,injected,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,injected,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -672,9 +672,9 @@ g85,injected,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.046069,7.812500e-1
 g85,injected,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,injected,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,injected,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,injected,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,injected,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,injected,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,injected,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -714,9 +714,9 @@ g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.04
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -756,9 +756,9 @@ g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -798,9 +798,9 @@ g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.04
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -840,9 +840,9 @@ g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -882,9 +882,9 @@ g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.04
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -924,9 +924,9 @@ g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.0
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -966,9 +966,9 @@ g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.0460
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -1008,9 +1008,9 @@ g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,35,16384,1.541960e-1,1.04606
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,36,16384,1.561167e-1,1.045174,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,37,16384,1.569997e-1,1.046473,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,38,16384,1.471551e-1,1.035614,8.437500e-1
-g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,39,16384,5.878351e0,6.707128,2.593750e1
-g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,final_logits,1986560,2.112620e-1,1.161058,3.968750e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.878351e0
+g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,39,16384,1.559436e-1,1.033548,9.062500e-1
+g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p8,final_logits,1986560,1.001277e-1,0.985170,3.507812e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.923540e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,0,16384,3.645549e-3,0.999702,1.953125e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,1,16384,5.349827e-3,1.000327,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,2,16384,7.393208e-3,1.002325,1.562500e-2
@@ -1050,9 +1050,9 @@ g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,35,16384,1.323778e-1,1.019
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,36,16384,1.338160e-1,1.018305,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,37,16384,1.354059e-1,1.022262,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,38,16384,1.310553e-1,1.011197,8.750000e-1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,39,16384,5.877619e0,6.708365,2.468750e1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,final_logits,1986560,2.034103e-1,1.158034,3.671875e0,top1=1340/1340,top10_overlap=5
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.877619e0
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,39,16384,1.383045e-1,1.006625,7.968750e-1
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p8,final_logits,1986560,9.475460e-2,0.982231,3.648438e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=1.725551e-1
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,0,16384,4.326442e-3,0.999949,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,1,16384,5.462181e-3,1.000531,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,2,16384,7.530896e-3,1.002681,1.562500e-2
@@ -1092,9 +1092,9 @@ g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,35,16384,3.078665e-1,1.0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,36,16384,3.139580e-1,1.072042,1.718750e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,37,16384,3.150196e-1,1.070105,1.687500e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,38,16384,3.013294e-1,1.041978,1.812500e0
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,39,16384,5.952209e0,6.738418,2.231250e1
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,final_logits,1986560,2.434914e-1,1.095199,7.236328e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.952209e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,39,16384,3.153204e-1,1.023657,1.906250e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p8,final_logits,1986560,2.147454e-1,0.932701,7.045288e0,top1=1340/1340,top10_overlap=7
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=3.649438e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,0,16384,3.743277e-3,0.999784,1.953125e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,1,16384,5.391355e-3,1.000552,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,2,16384,7.552370e-3,1.002430,1.562500e-2
@@ -1134,9 +1134,9 @@ g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,35,16384,2.051812e-1,1.057
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,36,16384,2.086844e-1,1.056685,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,37,16384,2.107966e-1,1.058062,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,38,16384,1.986846e-1,1.043471,1.031250e0
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,39,16384,5.893429e0,6.711074,2.556250e1
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,final_logits,1986560,2.281475e-1,1.158065,5.007812e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.893429e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,39,16384,2.081100e-1,1.036941,1.093750e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p8,final_logits,1986560,1.433056e-1,0.983674,5.273438e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=2.672460e-1
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,0,16384,4.061923e-3,1.000086,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,1,16384,6.165515e-3,1.000758,3.906250e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,2,16384,1.206723e-2,1.005072,3.125000e-2
@@ -1176,9 +1176,9 @@ g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,35,16384,2.672246e-1,1.0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,36,16384,2.729842e-1,1.074141,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,37,16384,2.748229e-1,1.073998,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,38,16384,2.605862e-1,1.052989,1.562500e0
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,39,16384,5.927963e0,6.728316,2.218750e1
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,final_logits,1986560,2.432651e-1,1.129592,5.796875e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=5.927963e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,39,16384,2.724723e-1,1.038067,1.625000e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p8,final_logits,1986560,1.871279e-1,0.961850,5.671875e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p8 worst_rel_l2=3.311748e-1
 g85,natural,sdpa_bf16,g3_p16,0,32768,2.501523e-3,1.000109,1.953125e-3
 g85,natural,sdpa_bf16,g3_p16,1,32768,2.108513e-2,1.000565,7.690430e-3
 g85,natural,sdpa_bf16,g3_p16,2,32768,1.684106e-2,1.001184,1.953125e-2
@@ -1218,9 +1218,9 @@ g85,natural,sdpa_bf16,g3_p16,35,32768,4.277397e-1,0.911575,3.875000e0
 g85,natural,sdpa_bf16,g3_p16,36,32768,4.217359e-1,0.914946,3.562500e0
 g85,natural,sdpa_bf16,g3_p16,37,32768,4.199245e-1,0.919514,4.093750e0
 g85,natural,sdpa_bf16,g3_p16,38,32768,4.029509e-1,0.918403,4.875000e0
-g85,natural,sdpa_bf16,g3_p16,39,32768,6.928774e0,7.714768,5.721875e1
-g85,natural,sdpa_bf16,g3_p16,final_logits,3973120,2.590970e-1,1.110157,9.903809e0,top1=220/198,top10_overlap=4
-[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.928774e0
+g85,natural,sdpa_bf16,g3_p16,39,32768,4.403872e-1,0.929182,6.781250e0
+g85,natural,sdpa_bf16,g3_p16,final_logits,3973120,2.466509e-1,1.021649,9.750000e0,top1=220/198,top10_overlap=3
+[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=5.069774e-1
 g85,injected,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,injected,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,injected,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1260,9 +1260,9 @@ g85,injected,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.029672,7.812500e-1
 g85,injected,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,injected,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,injected,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,injected,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,injected,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,injected,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,injected,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1302,9 +1302,9 @@ g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.0
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1344,9 +1344,9 @@ g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1386,9 +1386,9 @@ g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.0
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1428,9 +1428,9 @@ g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1470,9 +1470,9 @@ g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.0
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1512,9 +1512,9 @@ g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1554,9 +1554,9 @@ g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.029
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -1596,9 +1596,9 @@ g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,35,32768,1.520522e-1,1.0296
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,36,32768,1.511013e-1,1.027878,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,37,32768,1.496195e-1,1.023474,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,38,32768,1.426127e-1,1.012107,9.062500e-1
-g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,39,32768,6.952774e0,7.827813,5.271875e1
-g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,final_logits,3973120,1.507845e-1,1.048086,5.066406e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.952774e0
+g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,39,32768,1.555005e-1,0.999587,9.062500e-1
+g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p16,final_logits,3973120,1.140648e-1,0.983061,4.941406e0,top1=198/198,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.677064e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,0,32768,3.656202e-3,0.999926,1.953125e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,1,32768,5.216501e-3,0.999953,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,2,32768,6.538667e-3,1.001046,1.562500e-2
@@ -1638,9 +1638,9 @@ g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,35,32768,1.362739e-1,1.00
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,36,32768,1.362141e-1,1.008613,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,37,32768,1.349543e-1,1.006921,5.312500e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,38,32768,1.303414e-1,0.997625,8.750000e-1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,39,32768,6.949678e0,7.826585,5.396875e1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,final_logits,3973120,1.378856e-1,1.041193,4.734375e0,top1=198/198,top10_overlap=7
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.949678e0
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,39,32768,1.432570e-1,0.985779,7.812500e-1
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p16,final_logits,3973120,9.638627e-2,0.975601,5.031250e0,top1=198/198,top10_overlap=7
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=1.543686e-1
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,0,32768,3.954958e-3,0.999858,3.906250e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,1,32768,5.279559e-3,0.999839,5.859375e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,2,32768,6.502691e-3,1.000887,1.562500e-2
@@ -1680,9 +1680,9 @@ g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,35,32768,3.037361e-1,1.
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,36,32768,3.019003e-1,1.053020,1.718750e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,37,32768,2.968953e-1,1.044257,1.687500e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,38,32768,2.889316e-1,1.019670,1.812500e0
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,39,32768,7.021426e0,7.855135,5.021875e1
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,final_logits,3973120,3.063939e-1,1.001218,1.306250e1,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=7.021426e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,39,32768,3.177494e-1,0.996292,1.906250e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p16,final_logits,3973120,3.108405e-1,0.954066,1.209375e1,top1=198/198,top10_overlap=5
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=3.392767e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,0,32768,3.528951e-3,0.999995,1.953125e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,1,32768,5.273545e-3,1.000194,5.859375e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,2,32768,6.594766e-3,1.001083,1.562500e-2
@@ -1722,9 +1722,9 @@ g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,35,32768,2.033521e-1,1.03
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,36,32768,2.015028e-1,1.035123,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,37,32768,1.994971e-1,1.030418,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,38,32768,1.912967e-1,1.016112,1.125000e0
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,39,32768,6.969788e0,7.834679,5.196875e1
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,final_logits,3973120,1.734607e-1,1.053530,7.125000e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=6.969788e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,39,32768,2.066124e-1,1.004426,1.093750e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p16,final_logits,3973120,1.399025e-1,0.991132,6.757812e0,top1=198/198,top10_overlap=7
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=2.304344e-1
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,0,32768,3.709246e-3,0.999917,1.953125e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,1,32768,5.289506e-3,1.000096,3.906250e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,2,32768,9.126894e-3,1.002177,3.125000e-2
@@ -1764,9 +1764,9 @@ g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,35,32768,2.685824e-1,1.
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,36,32768,2.684274e-1,1.055418,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,37,32768,2.639721e-1,1.046254,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,38,32768,2.530861e-1,1.024975,1.562500e0
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,39,32768,7.023294e0,7.867242,5.021875e1
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,final_logits,3973120,2.530918e-1,1.012688,1.153125e1,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=7.023294e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,39,32768,2.806022e-1,1.010203,1.625000e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p16,final_logits,3973120,2.438859e-1,0.962512,1.125000e1,top1=198/198,top10_overlap=5
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p16 worst_rel_l2=3.058206e-1
 g85,natural,sdpa_bf16,g3_p31,0,63488,7.685323e-3,0.999945,3.906250e-3
 g85,natural,sdpa_bf16,g3_p31,1,63488,1.188905e-2,0.999993,7.812500e-3
 g85,natural,sdpa_bf16,g3_p31,2,63488,1.525639e-2,1.000315,1.562500e-2
@@ -1806,9 +1806,9 @@ g85,natural,sdpa_bf16,g3_p31,35,63488,4.129861e-1,0.924416,3.875000e0
 g85,natural,sdpa_bf16,g3_p31,36,63488,4.143221e-1,0.927915,3.562500e0
 g85,natural,sdpa_bf16,g3_p31,37,63488,4.189789e-1,0.934756,4.093750e0
 g85,natural,sdpa_bf16,g3_p31,38,63488,4.143730e-1,0.934524,4.875000e0
-g85,natural,sdpa_bf16,g3_p31,39,63488,5.986394e0,6.787708,2.625000e1
-g85,natural,sdpa_bf16,g3_p31,final_logits,7697920,2.538006e-1,1.060022,1.562500e1,top1=11/12,top10_overlap=5
-[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.986394e0
+g85,natural,sdpa_bf16,g3_p31,39,63488,4.358946e-1,0.933851,6.781250e0
+g85,natural,sdpa_bf16,g3_p31,final_logits,7697920,2.547566e-1,0.979920,1.118750e1,top1=11/12,top10_overlap=4
+[issue-57][G8.5] arm=natural attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=4.358946e-1
 g85,injected,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,injected,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,injected,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -1848,9 +1848,9 @@ g85,injected,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.017506,7.812500e-1
 g85,injected,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,injected,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,injected,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,injected,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,injected,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,injected,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,injected,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=injected attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -1890,9 +1890,9 @@ g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.0
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s1,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -1932,9 +1932,9 @@ g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s1,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -1974,9 +1974,9 @@ g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.0
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_logits_ulp_up_s2,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -2016,9 +2016,9 @@ g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_logits_ulp_down_s2,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_logits_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -2058,9 +2058,9 @@ g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.0
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_order_blocked_64,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_64 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -2100,9 +2100,9 @@ g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_order_blocked_256,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_order_blocked_256 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -2142,9 +2142,9 @@ g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.017
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_order_pairwise,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_order_pairwise attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -2184,9 +2184,9 @@ g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,35,63488,1.114517e-1,1.0175
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,36,63488,1.134422e-1,1.015722,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,37,63488,1.095544e-1,1.013641,7.812500e-1
 g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,38,63488,1.035601e-1,1.009066,8.437500e-1
-g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,39,63488,5.903989e0,6.815513,3.118750e1
-g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,final_logits,7697920,1.314848e-1,1.059298,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.903989e0
+g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,39,63488,1.012078e-1,1.001557,9.062500e-1
+g85,g3_variant:router_order_reverse,sdpa_bf16,g3_p31,final_logits,7697920,6.030955e-2,0.965281,3.250000e0,top1=12/12,top10_overlap=9
+[issue-57][G8.5] arm=g3_variant:router_order_reverse attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.210883e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,0,63488,3.860587e-3,0.999873,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,1,63488,5.154345e-3,0.999836,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,2,63488,6.084682e-3,1.000295,1.562500e-2
@@ -2226,9 +2226,9 @@ g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,35,63488,9.734297e-2,1.00
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,36,63488,9.806672e-2,1.004703,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,37,63488,9.542130e-2,1.005035,5.000000e-1
 g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,38,63488,9.204462e-2,1.001492,8.750000e-1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,39,63488,5.897692e0,6.810619,3.093750e1
-g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,final_logits,7697920,1.330714e-1,1.065641,1.300000e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.897692e0
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,39,63488,9.039337e-2,0.995381,6.250000e-1
+g85,g3_variant:layer0_input_ulp_up_s1,sdpa_bf16,g3_p31,final_logits,7697920,5.584340e-2,0.970296,2.609375e0,top1=12/12,top10_overlap=8
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.061139e-1
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,0,63488,4.047240e-3,0.999967,3.906250e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,1,63488,5.472156e-3,0.999821,7.812500e-3
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,2,63488,6.142783e-3,1.000334,1.562500e-2
@@ -2268,9 +2268,9 @@ g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,35,63488,2.349386e-1,1.
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,36,63488,2.365986e-1,1.024792,1.718750e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,37,63488,2.308870e-1,1.021281,1.687500e0
 g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,38,63488,2.186239e-1,1.009518,1.812500e0
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,39,63488,5.947042e0,6.835676,3.168750e1
-g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,final_logits,7697920,1.531455e-1,1.005044,1.287500e1,top1=12/12,top10_overlap=8
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.947042e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,39,63488,2.172462e-1,0.997702,1.906250e0
+g85,g3_variant:layer0_input_ulp_down_s1,sdpa_bf16,g3_p31,final_logits,7697920,1.519330e-1,0.925021,7.765625e0,top1=12/12,top10_overlap=6
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s1 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=2.703661e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,0,63488,3.792733e-3,1.000060,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,1,63488,4.977017e-3,1.000085,3.906250e-3
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,2,63488,6.084803e-3,1.000588,1.562500e-2
@@ -2310,9 +2310,9 @@ g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,35,63488,1.470439e-1,1.02
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,36,63488,1.505329e-1,1.018810,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,37,63488,1.452931e-1,1.015785,9.375000e-1
 g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,38,63488,1.372426e-1,1.009719,1.031250e0
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,39,63488,5.913711e0,6.820793,3.093750e1
-g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,final_logits,7697920,1.248670e-1,1.040455,1.287500e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.913711e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,39,63488,1.328821e-1,0.997733,1.093750e0
+g85,g3_variant:layer0_input_ulp_up_s2,sdpa_bf16,g3_p31,final_logits,7697920,8.410387e-2,0.949904,4.328125e0,top1=12/12,top10_overlap=7
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_up_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=1.625791e-1
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,0,63488,3.710190e-3,1.000034,3.906250e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,1,63488,5.207984e-3,0.999997,3.906250e-3
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,2,63488,7.832204e-3,1.001332,3.125000e-2
@@ -2352,9 +2352,9 @@ g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,35,63488,2.013032e-1,1.
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,36,63488,2.024359e-1,1.026235,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,37,63488,1.959389e-1,1.022554,1.468750e0
 g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,38,63488,1.842060e-1,1.013811,1.562500e0
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,39,63488,5.934522e0,6.831822,3.093750e1
-g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,final_logits,7697920,1.349781e-1,1.011691,1.287500e1,top1=12/12,top10_overlap=8
-[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=5.934522e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,39,63488,1.830395e-1,0.999226,1.625000e0
+g85,g3_variant:layer0_input_ulp_down_s2,sdpa_bf16,g3_p31,final_logits,7697920,1.262735e-1,0.928425,6.043945e0,top1=12/12,top10_overlap=7
+[issue-57][G8.5] arm=g3_variant:layer0_input_ulp_down_s2 attention=sdpa_bf16 subpass=g3_p31 worst_rel_l2=2.246689e-1
 g85,natural,f32,prefill,0,8192,2.596931e-3,1.000078,1.953125e-3
 g85,natural,f32,prefill,1,8192,2.730281e-2,1.000989,5.859375e-3
 g85,natural,f32,prefill,2,8192,1.932457e-2,1.002411,1.562500e-2
@@ -2394,9 +2394,9 @@ g85,natural,f32,prefill,35,8192,3.840212e-1,0.939376,2.750000e0
 g85,natural,f32,prefill,36,8192,3.769849e-1,0.950118,2.000000e0
 g85,natural,f32,prefill,37,8192,3.848305e-1,0.950099,2.250000e0
 g85,natural,f32,prefill,38,8192,3.724152e-1,0.931380,2.562500e0
-g85,natural,f32,prefill,39,8192,4.948551e0,5.620407,2.271094e1
-g85,natural,f32,prefill,final_logits,993280,6.235831e-1,0.834511,1.382812e1,top1=9707/198,top10_overlap=2
-[issue-57][G8.5] arm=natural attention=f32 subpass=prefill worst_rel_l2=4.948551e0
+g85,natural,f32,prefill,39,8192,4.310204e-1,0.900619,4.000000e0
+g85,natural,f32,prefill,final_logits,993280,7.283512e-1,0.660533,1.346875e1,top1=9707/198,top10_overlap=5
+[issue-57][G8.5] arm=natural attention=f32 subpass=prefill worst_rel_l2=8.065861e-1
 g85,injected,f32,prefill,0,8192,2.343728e-3,1.000201,1.953125e-3
 g85,injected,f32,prefill,1,8192,5.284203e-3,1.001055,2.929688e-3
 g85,injected,f32,prefill,2,8192,1.146958e-2,1.006492,3.125000e-2
@@ -2436,9 +2436,9 @@ g85,injected,f32,prefill,35,8192,2.090494e-1,1.076720,1.187500e0
 g85,injected,f32,prefill,36,8192,2.126995e-1,1.077040,1.218750e0
 g85,injected,f32,prefill,37,8192,2.153381e-1,1.079513,1.218750e0
 g85,injected,f32,prefill,38,8192,2.070027e-1,1.063926,1.312500e0
-g85,injected,f32,prefill,39,8192,5.013875e0,5.793999,2.220312e1
-g85,injected,f32,prefill,final_logits,993280,2.526785e-1,1.169243,4.125000e0,top1=9707/198,top10_overlap=5
-[issue-57][G8.5] arm=injected attention=f32 subpass=prefill worst_rel_l2=5.013875e0
+g85,injected,f32,prefill,39,8192,2.204063e-1,1.058725,1.375000e0
+g85,injected,f32,prefill,final_logits,993280,1.332201e-1,0.987352,3.468750e0,top1=9707/198,top10_overlap=8
+[issue-57][G8.5] arm=injected attention=f32 subpass=prefill worst_rel_l2=3.228982e-1
 g85,natural,f32,g3_p8,0,16384,2.815958e-3,1.000169,1.953125e-3
 g85,natural,f32,g3_p8,1,16384,2.778240e-2,1.000022,7.080078e-3
 g85,natural,f32,g3_p8,2,16384,2.090685e-2,1.001361,1.562500e-2
@@ -2478,9 +2478,9 @@ g85,natural,f32,g3_p8,35,16384,3.960169e-1,0.942421,2.750000e0
 g85,natural,f32,g3_p8,36,16384,3.910767e-1,0.951945,2.000000e0
 g85,natural,f32,g3_p8,37,16384,3.989767e-1,0.952422,2.250000e0
 g85,natural,f32,g3_p8,38,16384,3.834293e-1,0.952919,2.562500e0
-g85,natural,f32,g3_p8,39,16384,5.857060e0,6.570751,2.804688e1
-g85,natural,f32,g3_p8,final_logits,1986560,4.725187e-1,0.929734,1.487500e1,top1=1340/1340,top10_overlap=3
-[issue-57][G8.5] arm=natural attention=f32 subpass=g3_p8 worst_rel_l2=5.857060e0
+g85,natural,f32,g3_p8,39,16384,4.362669e-1,0.928108,4.000000e0
+g85,natural,f32,g3_p8,final_logits,1986560,5.474890e-1,0.757799,1.409766e1,top1=1340/1340,top10_overlap=3
+[issue-57][G8.5] arm=natural attention=f32 subpass=g3_p8 worst_rel_l2=5.875449e-1
 g85,injected,f32,g3_p8,0,16384,2.672973e-3,1.000215,1.953125e-3
 g85,injected,f32,g3_p8,1,16384,4.675868e-3,1.000779,2.929688e-3
 g85,injected,f32,g3_p8,2,16384,9.332236e-3,1.004203,3.125000e-2
@@ -2520,9 +2520,9 @@ g85,injected,f32,g3_p8,35,16384,2.020480e-1,1.063903,1.187500e0
 g85,injected,f32,g3_p8,36,16384,2.049692e-1,1.062745,1.218750e0
 g85,injected,f32,g3_p8,37,16384,2.050478e-1,1.062781,1.218750e0
 g85,injected,f32,g3_p8,38,16384,1.927142e-1,1.049022,1.312500e0
-g85,injected,f32,g3_p8,39,16384,5.911316e0,6.730796,2.656250e1
-g85,injected,f32,g3_p8,final_logits,1986560,2.290734e-1,1.169481,4.796875e0,top1=1340/1340,top10_overlap=6
-[issue-57][G8.5] arm=injected attention=f32 subpass=g3_p8 worst_rel_l2=5.911316e0
+g85,injected,f32,g3_p8,39,16384,2.018986e-1,1.040535,1.375000e0
+g85,injected,f32,g3_p8,final_logits,1986560,1.270353e-1,0.999056,5.000000e0,top1=1340/1340,top10_overlap=8
+[issue-57][G8.5] arm=injected attention=f32 subpass=g3_p8 worst_rel_l2=2.551214e-1
 g85,natural,f32,g3_p16,0,32768,2.501523e-3,1.000109,1.953125e-3
 g85,natural,f32,g3_p16,1,32768,2.108513e-2,1.000565,7.690430e-3
 g85,natural,f32,g3_p16,2,32768,1.684106e-2,1.001184,1.953125e-2
@@ -2562,9 +2562,9 @@ g85,natural,f32,g3_p16,35,32768,3.890076e-1,0.948109,2.750000e0
 g85,natural,f32,g3_p16,36,32768,3.868679e-1,0.952371,2.000000e0
 g85,natural,f32,g3_p16,37,32768,3.934035e-1,0.951869,2.250000e0
 g85,natural,f32,g3_p16,38,32768,3.766059e-1,0.943853,2.562500e0
-g85,natural,f32,g3_p16,39,32768,6.938171e0,7.723039,5.196875e1
-g85,natural,f32,g3_p16,final_logits,3973120,2.788795e-1,1.004135,1.157812e1,top1=198/198,top10_overlap=4
-[issue-57][G8.5] arm=natural attention=f32 subpass=g3_p16 worst_rel_l2=6.938171e0
+g85,natural,f32,g3_p16,39,32768,4.186130e-1,0.916138,4.000000e0
+g85,natural,f32,g3_p16,final_logits,3973120,3.052509e-1,0.917192,1.125781e1,top1=198/198,top10_overlap=3
+[issue-57][G8.5] arm=natural attention=f32 subpass=g3_p16 worst_rel_l2=4.843224e-1
 g85,injected,f32,g3_p16,0,32768,2.190815e-3,1.000177,1.953125e-3
 g85,injected,f32,g3_p16,1,32768,4.146033e-3,1.000349,3.906250e-3
 g85,injected,f32,g3_p16,2,32768,7.275124e-3,1.001960,3.125000e-2
@@ -2604,9 +2604,9 @@ g85,injected,f32,g3_p16,35,32768,1.916631e-1,1.043206,1.187500e0
 g85,injected,f32,g3_p16,36,32768,1.906458e-1,1.040626,1.218750e0
 g85,injected,f32,g3_p16,37,32768,1.870114e-1,1.034669,1.218750e0
 g85,injected,f32,g3_p16,38,32768,1.760285e-1,1.020309,1.312500e0
-g85,injected,f32,g3_p16,39,32768,6.965303e0,7.835248,5.321875e1
-g85,injected,f32,g3_p16,final_logits,3973120,1.594909e-1,1.045798,6.082031e0,top1=198/198,top10_overlap=6
-[issue-57][G8.5] arm=injected attention=f32 subpass=g3_p16 worst_rel_l2=6.965303e0
+g85,injected,f32,g3_p16,39,32768,1.878255e-1,1.003719,1.375000e0
+g85,injected,f32,g3_p16,final_logits,3973120,1.290689e-1,0.980627,5.476562e0,top1=198/198,top10_overlap=7
+[issue-57][G8.5] arm=injected attention=f32 subpass=g3_p16 worst_rel_l2=2.077249e-1
 g85,natural,f32,g3_p31,0,63488,7.685323e-3,0.999945,3.906250e-3
 g85,natural,f32,g3_p31,1,63488,1.188905e-2,0.999993,7.812500e-3
 g85,natural,f32,g3_p31,2,63488,1.525639e-2,1.000315,1.562500e-2
@@ -2646,9 +2646,9 @@ g85,natural,f32,g3_p31,35,63488,4.025813e-1,0.934411,2.750000e0
 g85,natural,f32,g3_p31,36,63488,4.072483e-1,0.938120,2.000000e0
 g85,natural,f32,g3_p31,37,63488,4.126977e-1,0.937259,2.250000e0
 g85,natural,f32,g3_p31,38,63488,4.115356e-1,0.931056,2.562500e0
-g85,natural,f32,g3_p31,39,63488,5.983251e0,6.777841,2.606250e1
-g85,natural,f32,g3_p31,final_logits,7697920,2.768069e-1,1.039928,1.612500e1,top1=12/12,top10_overlap=5
-[issue-57][G8.5] arm=natural attention=f32 subpass=g3_p31 worst_rel_l2=5.983251e0
+g85,natural,f32,g3_p31,39,63488,4.356308e-1,0.900499,4.000000e0
+g85,natural,f32,g3_p31,final_logits,7697920,2.873802e-1,0.957736,1.334375e1,top1=12/12,top10_overlap=4
+[issue-57][G8.5] arm=natural attention=f32 subpass=g3_p31 worst_rel_l2=4.368338e-1
 g85,injected,f32,g3_p31,0,63488,2.231834e-3,1.000035,1.953125e-3
 g85,injected,f32,g3_p31,1,63488,4.045480e-3,1.000161,3.906250e-3
 g85,injected,f32,g3_p31,2,63488,6.323423e-3,1.001148,3.125000e-2
@@ -2688,19 +2688,42 @@ g85,injected,f32,g3_p31,35,63488,1.432432e-1,1.022892,1.187500e0
 g85,injected,f32,g3_p31,36,63488,1.494636e-1,1.021221,1.218750e0
 g85,injected,f32,g3_p31,37,63488,1.448061e-1,1.017832,1.218750e0
 g85,injected,f32,g3_p31,38,63488,1.371423e-1,1.012129,1.312500e0
-g85,injected,f32,g3_p31,39,63488,5.913830e0,6.821019,3.068750e1
-g85,injected,f32,g3_p31,final_logits,7697920,1.293303e-1,1.052672,1.262500e1,top1=12/12,top10_overlap=9
-[issue-57][G8.5] arm=injected attention=f32 subpass=g3_p31 worst_rel_l2=5.913830e0
-[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=prefill natural_worst=4.878598e0 injected_worst=4.975920e0 ratio=0.980
-[issue-57][G8.5] comparison attention=f32 subpass=prefill natural_worst=4.948551e0 injected_worst=5.013875e0 ratio=0.987
-[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=g3_p8 natural_worst=5.880201e0 injected_worst=5.878351e0 ratio=1.000
-[issue-57][G8.5] comparison attention=f32 subpass=g3_p8 natural_worst=5.857060e0 injected_worst=5.911316e0 ratio=0.991
-[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=g3_p16 natural_worst=6.928774e0 injected_worst=6.952774e0 ratio=0.997
-[issue-57][G8.5] comparison attention=f32 subpass=g3_p16 natural_worst=6.938171e0 injected_worst=6.965303e0 ratio=0.996
-[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=g3_p31 natural_worst=5.986394e0 injected_worst=5.903989e0 ratio=1.014
-[issue-57][G8.5] comparison attention=f32 subpass=g3_p31 natural_worst=5.983251e0 injected_worst=5.913830e0 ratio=1.012
+g85,injected,f32,g3_p31,39,63488,1.313044e-1,1.000826,1.375000e0
+g85,injected,f32,g3_p31,final_logits,7697920,7.722318e-2,0.961566,4.429688e0,top1=64609/12,top10_overlap=8
+[issue-57][G8.5] arm=injected attention=f32 subpass=g3_p31 worst_rel_l2=1.659174e-1
+[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=prefill natural_worst=7.733269e-1 injected_worst=2.424536e-1 ratio=3.190
+[issue-57][G8.5] comparison attention=f32 subpass=prefill natural_worst=8.065861e-1 injected_worst=3.228982e-1 ratio=2.498
+[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=g3_p8 natural_worst=6.162289e-1 injected_worst=1.923540e-1 ratio=3.204
+[issue-57][G8.5] comparison attention=f32 subpass=g3_p8 natural_worst=5.875449e-1 injected_worst=2.551214e-1 ratio=2.303
+[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=g3_p16 natural_worst=5.069774e-1 injected_worst=1.677064e-1 ratio=3.023
+[issue-57][G8.5] comparison attention=f32 subpass=g3_p16 natural_worst=4.843224e-1 injected_worst=2.077249e-1 ratio=2.332
+[issue-57][G8.5] comparison attention=sdpa_bf16 subpass=g3_p31 natural_worst=4.358946e-1 injected_worst=1.210883e-1 ratio=3.600
+[issue-57][G8.5] comparison attention=f32 subpass=g3_p31 natural_worst=4.368338e-1 injected_worst=1.659174e-1 ratio=2.633
 [issue-57][G8.5] journal written to docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-2026-12-01.json
 ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 4915.22s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 4584.04s
 
+	Command being timed: "cargo test -p claymore-model-clover --release --locked --test issue_57_g8_forced_layer -- --ignored --nocapture --test-threads 1 g8_5_full_graph_natural_vs_injected"
+	User time (seconds): 4334.75
+	System time (seconds): 248.91
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:16:27
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1457020
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 45
+	Minor (reclaiming a frame) page faults: 13296955
+	Voluntary context switches: 11665
+	Involuntary context switches: 21489
+	Swaps: 0
+	File system inputs: 83165776
+	File system outputs: 20096
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
