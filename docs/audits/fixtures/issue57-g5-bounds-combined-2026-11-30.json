@@ -1,4 +1,9 @@
 {
+  "architect_decision": {
+    "date": "2026-11-30",
+    "reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224",
+    "scope_note": "partial approval (gate G6): the four approved bounds characterise routing-decision sensitivity on this 8-prompt fixture and judge natural comparisons only; max_state_rel_l2 and per_layer_state_rel_l2 stay proposed_unapproved and are re-derived at G7. The earlier G5 rounding rule is superseded; exact natural routing parity is never an acceptance criterion."
+  },
   "derivation": {
     "escalation_threshold": 1.0,
     "metric_domain": "relative metrics only",
@@ -37,7 +42,7 @@
         "sha256": "fee2aea3c3d4d1ae05f1d9d3c2f0971ee644c63c1f43fb231d1bc88bce47357b"
       }
     ],
-    "rounding": "measured envelope rounded up to the next power of two",
+    "rounding": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
     "source_variants": [
       "layer0_input_ulp_down_s1",
       "layer0_input_ulp_down_s2",
@@ -76,22 +81,29 @@
   },
   "proposed_bounds": {
     "expert_set_divergence": {
+      "approved_bound": 0.5,
+      "approved_notation": "2^-1",
+      "approved_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224",
       "candidate_bound": 0.5,
       "exponent": -1,
       "measured_envelope": 0.3466128316128314,
       "notation": "2^-1",
-      "rule": "measured envelope rounded up to the next power of two"
+      "rule": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+      "scope": "characterises routing-decision sensitivity on the 8-prompt G3 fixture; judges a natural comparison (Claymore vs upstream, later CUDA vs CPU); no fidelity claim on recurrent states; another fixture needs a new derivation",
+      "status": "approved_architect_2026-11-30"
     },
     "max_state_rel_l2": {
-      "candidate_bound": 1.0,
-      "exponent": 0,
+      "candidate_bound": 0.7033198623450125,
+      "exponent": null,
       "measured_envelope": 0.7033198623450125,
-      "notation": "2^-0",
-      "rule": "measured envelope rounded up to the next power of two"
+      "notation": "envelope (no margin)",
+      "reason": "not approved: approving it would ratify a bound that natural divergence already violates, and 1.0 means decorrelation; replaced at G7 from the layer-wise union of G3 and the upstream FP32 branch",
+      "rule": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+      "status": "proposed_unapproved"
     },
     "per_layer_state_rel_l2": {
-      "candidate_bound": 1.0,
-      "exponent": 0,
+      "candidate_bound": 0.7033198623450125,
+      "exponent": null,
       "measured_at": {
         "layer": 26,
         "prompt": "P0",
@@ -99,37 +111,55 @@
         "variant": "router_logits_ulp_up_s2"
       },
       "measured_envelope": 0.7033198623450125,
-      "notation": "2^-0",
-      "rule": "deepest per-layer state relative L2 across all prompts and variants, rounded up to the next power of two"
+      "notation": "envelope (no margin)",
+      "reason": "not approved, same ground as max_state_rel_l2; derived at G7 from the layer-wise union, and committed before any natural re-comparison",
+      "rule": "deepest per-layer state relative L2 across all prompts and variants; measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+      "status": "proposed_unapproved"
     },
     "routing_layer_disagreement": {
-      "candidate_bound": 1.0,
-      "exponent": 0,
+      "approval_note": "the decision table wrote this bound as a six-decimal display truncation of the measured envelope; the architect's erratum of 2026-11-30 (https://github.com/zenhit777/Claymore/issues/57#issuecomment-7284920880) fixes the normative value to the exact machine value of the envelope in the committed G3 report, compared in double precision with <=, and gives the truncated figure no normative value",
+      "approved_bound": 0.6954822954822955,
+      "approved_notation": "envelope (no margin)",
+      "approved_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224",
+      "candidate_bound": 0.6954822954822955,
+      "exponent": null,
       "measured_at": {
         "prompt": "P0",
         "variant": "layer0_input_ulp_down_s1"
       },
       "measured_envelope": 0.6954822954822955,
-      "notation": "2^-0",
-      "rule": "one minus the minimum per-layer expert-set Jaccard, rounded up to the next power of two",
+      "notation": "envelope (no margin)",
+      "rule": "one minus the minimum per-layer expert-set Jaccard; measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+      "scope": "same scope as expert_set_divergence",
+      "status": "approved_architect_2026-11-30",
       "worst_layer_jaccard": 0.3045177045177045
     },
     "terminal_top10_disagreement": {
-      "candidate_bound": 1.0,
-      "exponent": 0,
+      "approved_bound": 0.65,
+      "approved_notation": "envelope (no margin)",
+      "approved_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224",
+      "candidate_bound": 0.65,
+      "exponent": null,
       "measured_envelope": 0.65,
-      "notation": "2^-0",
-      "rule": "measured envelope rounded up to the next power of two"
+      "notation": "envelope (no margin)",
+      "rule": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+      "scope": "same scope as expert_set_divergence",
+      "status": "approved_architect_2026-11-30"
     },
     "terminal_top1_disagreement": {
-      "candidate_bound": 1.0,
-      "exponent": 0,
+      "approved_bound": 0.75,
+      "approved_notation": "envelope (no margin)",
+      "approved_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7278141224",
+      "candidate_bound": 0.75,
+      "exponent": null,
       "measured_envelope": 0.75,
-      "notation": "2^-0",
-      "rule": "measured envelope rounded up to the next power of two"
+      "notation": "envelope (no margin)",
+      "rule": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+      "scope": "same scope as expert_set_divergence; the exact routing parity of natural runs is never an acceptance criterion",
+      "status": "approved_architect_2026-11-30"
     }
   },
-  "requires": "written architect approval on issue #57 (gate G6) before any test consumes these values; the audit and the CI gate keep pointing at this file only after that approval",
+  "requires": "written architect approval on issue #57 (gate G6) before any test consumes these values; only metrics carrying an approved status may be consumed, and the audit and the CI gate keep pointing at this file only after that approval",
   "schema_version": 1,
   "source_report": {
     "config_sha256": "e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5",
@@ -139,5 +169,5 @@
     "prompt_fixture_sha256": "12f2865c4def8920d048bc58897ca200dca1e8066a2bfb8c2ae6b506012accd8",
     "sha256": "998fb468712aaa172de21b3342088365959cc3cba3c5c33257e7b332bc38d7b0"
   },
-  "status": "proposed_unapproved"
+  "status": "partially_approved_architect_2026-11-30"
 }

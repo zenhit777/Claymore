@@ -15,9 +15,9 @@ use std::env;
 use std::path::PathBuf;
 
 use claymore_model_clover::{
-    CloverCheckpointInventory, CloverConfig, CloverCpuBackend, CloverCpuBackendOptions,
-    CloverDiffusionExecutor, CloverGenerationOptions, CloverGraph, CloverInvalidTokenPolicy,
-    CONFIG_SHA256, INDEX_SHA256,
+    CloverAttentionDtype, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
+    CloverCpuBackendOptions, CloverDiffusionExecutor, CloverGenerationOptions, CloverGraph,
+    CloverInvalidTokenPolicy, CONFIG_SHA256, INDEX_SHA256,
 };
 use claymore_runtime::diffusion::{
     DiffusionOrchestrator, DiffusionRunOutcome, DiffusionSessionState,
@@ -91,6 +91,7 @@ fn pinned_checkpoint_preview_and_causal_forward_preserve_state_contracts() {
         expert_budgets: budgets,
         eviction: claymore_memory::EvictionPolicy::Lru,
         cancellation: Some(CancellationToken::new()),
+        attention_dtype: CloverAttentionDtype::F32,
     };
     let mut backend = CloverCpuBackend::new(&config, inventory, options).unwrap();
 
@@ -202,6 +203,7 @@ fn pinned_checkpoint_runs_multiblock_lowconfidence_generation_on_real_weights() 
             },
             eviction: claymore_memory::EvictionPolicy::Lru,
             cancellation: Some(CancellationToken::new()),
+            attention_dtype: CloverAttentionDtype::F32,
         },
     )
     .unwrap();

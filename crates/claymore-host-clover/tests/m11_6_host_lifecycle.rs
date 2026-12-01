@@ -110,6 +110,7 @@ impl FailingResetBackend {
                     expert_budgets: budgets(hard),
                     eviction: EvictionPolicy::Lru,
                     cancellation: Some(CancellationToken::new()),
+                    attention_dtype: claymore_model_clover::CloverAttentionDtype::F32,
                 },
             )
             .unwrap(),

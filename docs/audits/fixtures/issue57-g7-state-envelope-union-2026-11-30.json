@@ -1,0 +1,612 @@
+{
+ "bounds": {
+  "gdn_conv_state": {
+   "candidate_bound": 0.5839099185610239,
+   "dominant_source": "union",
+   "envelope_union": 0.5839099185610239,
+   "exponent": null,
+   "notation": "envelope (no margin)",
+   "reason": "derived from the G3 \u2225 upstream-FP32 union by the \u00a71 rounding rule; the architect has not approved any state bound",
+   "status": "proposed_unapproved",
+   "worst_layer": 28
+  },
+  "kv_key": {
+   "candidate_bound": 0.7240191247557651,
+   "dominant_source": "union",
+   "envelope_union": 0.7240191247557651,
+   "exponent": null,
+   "notation": "envelope (no margin)",
+   "reason": "derived from the G3 \u2225 upstream-FP32 union by the \u00a71 rounding rule; the architect has not approved any state bound",
+   "status": "proposed_unapproved",
+   "worst_layer": 35
+  }
+ },
+ "coverage": {
+  "gdn_conv_state": {
+   "from_g3_only": 0,
+   "from_union": 30,
+   "from_upstream_only": 0,
+   "layer_max": 38,
+   "layer_min": 0,
+   "layers": 30
+  },
+  "gdn_ssm_state": {
+   "from_g3_only": 0,
+   "from_union": 30,
+   "from_upstream_only": 0,
+   "layer_max": 38,
+   "layer_min": 0,
+   "layers": 30
+  },
+  "kv_key": {
+   "from_g3_only": 0,
+   "from_union": 10,
+   "from_upstream_only": 0,
+   "layer_max": 39,
+   "layer_min": 3,
+   "layers": 10
+  },
+  "kv_value": {
+   "from_g3_only": 0,
+   "from_union": 10,
+   "from_upstream_only": 0,
+   "layer_max": 39,
+   "layer_min": 3,
+   "layers": 10
+  }
+ },
+ "escalations": {
+  "gdn_ssm_state": {
+   "dominant_source": "union",
+   "envelope_union": 2.6707336646182718,
+   "reason": "union envelope reaches or exceeds 1.0: the deviation is as large as the reference norm, so no tolerance can be derived from it. Escalated to the architect (G7.5) instead of bounded, as `g5_bounds.py` does.",
+   "status": "escalated_no_bound",
+   "worst_layer": 33
+  },
+  "kv_value": {
+   "dominant_source": "union",
+   "envelope_union": 1.3709930183681083,
+   "reason": "union envelope reaches or exceeds 1.0: the deviation is as large as the reference norm, so no tolerance can be derived from it. Escalated to the architect (G7.5) instead of bounded, as `g5_bounds.py` does.",
+   "status": "escalated_no_bound",
+   "worst_layer": 35
+  }
+ },
+ "gate": "G7.2 / G7.4",
+ "inputs": {
+  "g3_report": {
+   "path": "docs/audits/fixtures/issue57-g3-noise-floor-combined-2026-11-30.json",
+   "sha256": "998fb468712aaa172de21b3342088365959cc3cba3c5c33257e7b332bc38d7b0"
+  },
+  "g4_attribution_stage_records": true,
+  "upstream_f32_run": {
+   "attention_backend_effective": "f32",
+   "attention_backend_pinned": "sdpa",
+   "cuda_used": false,
+   "path": "/tmp/m114-upstream-f32-attention.json",
+   "sha256": "fc090ab54b880056cc1b5d0643674584ae8431d49fe9b16e38c8e273a31b727c",
+   "torch_version": "2.12.0+cu130"
+  }
+ },
+ "issue": 57,
+ "metric_aliases": {
+  "gdn_conv_state": {
+   "g3_field": "conv_rel_l2",
+   "g4_stage": "gdn_conv_state"
+  },
+  "gdn_ssm_state": {
+   "g3_field": "ssm_rel_l2",
+   "g4_stage": "gdn_ssm_state"
+  },
+  "kv_key": {
+   "g3_field": "kv_keys_rel_l2",
+   "g4_stage": "kv_key"
+  },
+  "kv_value": {
+   "g3_field": "kv_values_rel_l2",
+   "g4_stage": "kv_value"
+  }
+ },
+ "note": "Union, per layer and per metric, of the G3 measured envelope and of the pinned upstream release run on its FP32 attention branch (carried by the G4 dtype attribution). A layer/metric present in only one source keeps that source's value: the union never drops a measurement. No tolerance is proposed here; the bounds below are candidates derived by the \u00a71 rule and stay unapproved until the architect decides in writing (G7.5). G7.5 (option A, 2026-12-01): coverage is restricted to the pairs the layer type physically owns \u2014 the state tensors a layer does not own cannot carry a contract pair, and the 0.0 records the G3 fixture keeps for them are absence of measurement, not measurement.",
+ "per_layer": {
+  "gdn_conv_state": {
+   "0": {
+    "envelope_union": 0.002499849497206338,
+    "g3": 0.002499849497206338,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "1": {
+    "envelope_union": 0.03313236736208439,
+    "g3": 0.03313236736208439,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "10": {
+    "envelope_union": 0.15271129541702283,
+    "g3": 0.15271129541702283,
+    "source": "union",
+    "upstream_fp32": 0.014911153257976819
+   },
+   "12": {
+    "envelope_union": 0.166565124587502,
+    "g3": 0.166565124587502,
+    "source": "union",
+    "upstream_fp32": 0.06644251348614968
+   },
+   "13": {
+    "envelope_union": 0.18070613417576492,
+    "g3": 0.18070613417576492,
+    "source": "union",
+    "upstream_fp32": 0.08044574863386172
+   },
+   "14": {
+    "envelope_union": 0.20625843353015116,
+    "g3": 0.20625843353015116,
+    "source": "union",
+    "upstream_fp32": 0.1543159704579739
+   },
+   "16": {
+    "envelope_union": 0.24303275980379577,
+    "g3": 0.24303275980379577,
+    "source": "union",
+    "upstream_fp32": 0.23869953147421227
+   },
+   "17": {
+    "envelope_union": 0.22320862233100086,
+    "g3": 0.22320862233100086,
+    "source": "union",
+    "upstream_fp32": 0.15592229071811353
+   },
+   "18": {
+    "envelope_union": 0.2650269781560719,
+    "g3": 0.2650269781560719,
+    "source": "union",
+    "upstream_fp32": 0.2551154757236485
+   },
+   "2": {
+    "envelope_union": 0.044704385806301455,
+    "g3": 0.044704385806301455,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "20": {
+    "envelope_union": 0.25513892057358695,
+    "g3": 0.25513892057358695,
+    "source": "union",
+    "upstream_fp32": 0.20402723025558275
+   },
+   "21": {
+    "envelope_union": 0.2638045300589939,
+    "g3": 0.2638045300589939,
+    "source": "union",
+    "upstream_fp32": 0.12973046236200014
+   },
+   "22": {
+    "envelope_union": 0.26992471440629917,
+    "g3": 0.26992471440629917,
+    "source": "union",
+    "upstream_fp32": 0.10846962733549684
+   },
+   "24": {
+    "envelope_union": 0.41695916355253976,
+    "g3": 0.392414393045659,
+    "source": "union",
+    "upstream_fp32": 0.41695916355253976
+   },
+   "25": {
+    "envelope_union": 0.40052925948379425,
+    "g3": 0.37011126636182085,
+    "source": "union",
+    "upstream_fp32": 0.40052925948379425
+   },
+   "26": {
+    "envelope_union": 0.3776845161292161,
+    "g3": 0.3776845161292161,
+    "source": "union",
+    "upstream_fp32": 0.3628084876545362
+   },
+   "28": {
+    "envelope_union": 0.5839099185610239,
+    "g3": 0.4735567947997204,
+    "source": "union",
+    "upstream_fp32": 0.5839099185610239
+   },
+   "29": {
+    "envelope_union": 0.38537669072045827,
+    "g3": 0.38537669072045827,
+    "source": "union",
+    "upstream_fp32": 0.29100098249081585
+   },
+   "30": {
+    "envelope_union": 0.48302442646803423,
+    "g3": 0.463535238453198,
+    "source": "union",
+    "upstream_fp32": 0.48302442646803423
+   },
+   "32": {
+    "envelope_union": 0.41697058726276987,
+    "g3": 0.41697058726276987,
+    "source": "union",
+    "upstream_fp32": 0.2666832719234611
+   },
+   "33": {
+    "envelope_union": 0.42117418099257686,
+    "g3": 0.42117418099257686,
+    "source": "union",
+    "upstream_fp32": 0.39596694926675824
+   },
+   "34": {
+    "envelope_union": 0.41791092317056383,
+    "g3": 0.41791092317056383,
+    "source": "union",
+    "upstream_fp32": 0.33320798115274114
+   },
+   "36": {
+    "envelope_union": 0.3841912983764493,
+    "g3": 0.30382028241672226,
+    "source": "union",
+    "upstream_fp32": 0.3841912983764493
+   },
+   "37": {
+    "envelope_union": 0.31656519024556634,
+    "g3": 0.2740331759209408,
+    "source": "union",
+    "upstream_fp32": 0.31656519024556634
+   },
+   "38": {
+    "envelope_union": 0.26987098861403086,
+    "g3": 0.26987098861403086,
+    "source": "union",
+    "upstream_fp32": 0.1745818336503527
+   },
+   "4": {
+    "envelope_union": 0.07531019407371596,
+    "g3": 0.07531019407371596,
+    "source": "union",
+    "upstream_fp32": 0.0017820315952142979
+   },
+   "5": {
+    "envelope_union": 0.0939195678710827,
+    "g3": 0.0939195678710827,
+    "source": "union",
+    "upstream_fp32": 0.002140087101301385
+   },
+   "6": {
+    "envelope_union": 0.0915278721917834,
+    "g3": 0.0915278721917834,
+    "source": "union",
+    "upstream_fp32": 0.05305179721497317
+   },
+   "8": {
+    "envelope_union": 0.12945604833640528,
+    "g3": 0.12945604833640528,
+    "source": "union",
+    "upstream_fp32": 0.031127514308815104
+   },
+   "9": {
+    "envelope_union": 0.13272899055858117,
+    "g3": 0.13272899055858117,
+    "source": "union",
+    "upstream_fp32": 0.017846490411168613
+   }
+  },
+  "gdn_ssm_state": {
+   "0": {
+    "envelope_union": 0.00436995013673003,
+    "g3": 0.00436995013673003,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "1": {
+    "envelope_union": 0.027085831923068574,
+    "g3": 0.027085831923068574,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "10": {
+    "envelope_union": 0.22139231845813906,
+    "g3": 0.22139231845813906,
+    "source": "union",
+    "upstream_fp32": 0.15269511372512917
+   },
+   "12": {
+    "envelope_union": 0.1596572770750836,
+    "g3": 0.1596572770750836,
+    "source": "union",
+    "upstream_fp32": 0.04156313761844898
+   },
+   "13": {
+    "envelope_union": 0.2076208194266568,
+    "g3": 0.2076208194266568,
+    "source": "union",
+    "upstream_fp32": 0.024640162562238596
+   },
+   "14": {
+    "envelope_union": 0.23802177544406775,
+    "g3": 0.23802177544406775,
+    "source": "union",
+    "upstream_fp32": 0.07235380942203802
+   },
+   "16": {
+    "envelope_union": 0.22841021144191845,
+    "g3": 0.22841021144191845,
+    "source": "union",
+    "upstream_fp32": 0.161061120630774
+   },
+   "17": {
+    "envelope_union": 0.3103512595660489,
+    "g3": 0.3103512595660489,
+    "source": "union",
+    "upstream_fp32": 0.05993378138077711
+   },
+   "18": {
+    "envelope_union": 0.31224693062048714,
+    "g3": 0.2612109468475541,
+    "source": "union",
+    "upstream_fp32": 0.31224693062048714
+   },
+   "2": {
+    "envelope_union": 0.042752892998614594,
+    "g3": 0.042752892998614594,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "20": {
+    "envelope_union": 0.35643279610519013,
+    "g3": 0.28985854571145414,
+    "source": "union",
+    "upstream_fp32": 0.35643279610519013
+   },
+   "21": {
+    "envelope_union": 0.42942507553839204,
+    "g3": 0.42942507553839204,
+    "source": "union",
+    "upstream_fp32": 0.34494335338612475
+   },
+   "22": {
+    "envelope_union": 1.3413308188004245,
+    "g3": 0.3910507807289184,
+    "source": "union",
+    "upstream_fp32": 1.3413308188004245
+   },
+   "24": {
+    "envelope_union": 0.7526097989214214,
+    "g3": 0.4972689143753036,
+    "source": "union",
+    "upstream_fp32": 0.7526097989214214
+   },
+   "25": {
+    "envelope_union": 0.5511492367866615,
+    "g3": 0.476093368857859,
+    "source": "union",
+    "upstream_fp32": 0.5511492367866615
+   },
+   "26": {
+    "envelope_union": 0.7033198623450125,
+    "g3": 0.7033198623450125,
+    "source": "union",
+    "upstream_fp32": 0.5009731539713245
+   },
+   "28": {
+    "envelope_union": 0.48672384123348944,
+    "g3": 0.48672384123348944,
+    "source": "union",
+    "upstream_fp32": 0.41438399963884615
+   },
+   "29": {
+    "envelope_union": 0.49603043266634056,
+    "g3": 0.49603043266634056,
+    "source": "union",
+    "upstream_fp32": 0.14663486139266219
+   },
+   "30": {
+    "envelope_union": 0.6362106210751766,
+    "g3": 0.5703372623307551,
+    "source": "union",
+    "upstream_fp32": 0.6362106210751766
+   },
+   "32": {
+    "envelope_union": 0.6608223896649077,
+    "g3": 0.6608223896649077,
+    "source": "union",
+    "upstream_fp32": 0.3407389327144771
+   },
+   "33": {
+    "envelope_union": 2.6707336646182718,
+    "g3": 0.4722282536527212,
+    "source": "union",
+    "upstream_fp32": 2.6707336646182718
+   },
+   "34": {
+    "envelope_union": 0.5369884324052931,
+    "g3": 0.5369884324052931,
+    "source": "union",
+    "upstream_fp32": 0.425040869188698
+   },
+   "36": {
+    "envelope_union": 0.47920092849093243,
+    "g3": 0.47920092849093243,
+    "source": "union",
+    "upstream_fp32": 0.42771048403999806
+   },
+   "37": {
+    "envelope_union": 0.5051466617008099,
+    "g3": 0.5051466617008099,
+    "source": "union",
+    "upstream_fp32": 0.207179258002383
+   },
+   "38": {
+    "envelope_union": 0.6681658272835155,
+    "g3": 0.4633656058282111,
+    "source": "union",
+    "upstream_fp32": 0.6681658272835155
+   },
+   "4": {
+    "envelope_union": 0.06407739905124109,
+    "g3": 0.06407739905124109,
+    "source": "union",
+    "upstream_fp32": 0.008450559830305803
+   },
+   "5": {
+    "envelope_union": 0.07370035861484585,
+    "g3": 0.07370035861484585,
+    "source": "union",
+    "upstream_fp32": 0.02001265435878028
+   },
+   "6": {
+    "envelope_union": 0.08271297098248548,
+    "g3": 0.08271297098248548,
+    "source": "union",
+    "upstream_fp32": 0.07513210716441991
+   },
+   "8": {
+    "envelope_union": 0.14019455743873555,
+    "g3": 0.14019455743873555,
+    "source": "union",
+    "upstream_fp32": 0.0463187232255394
+   },
+   "9": {
+    "envelope_union": 0.17567279903305308,
+    "g3": 0.17567279903305308,
+    "source": "union",
+    "upstream_fp32": 0.037599946234782286
+   }
+  },
+  "kv_key": {
+   "11": {
+    "envelope_union": 0.18432347984617944,
+    "g3": 0.18432347984617944,
+    "source": "union",
+    "upstream_fp32": 0.07292318538790647
+   },
+   "15": {
+    "envelope_union": 0.2850366366504994,
+    "g3": 0.2850366366504994,
+    "source": "union",
+    "upstream_fp32": 0.17956374982876386
+   },
+   "19": {
+    "envelope_union": 0.5315807137344557,
+    "g3": 0.3164143221268614,
+    "source": "union",
+    "upstream_fp32": 0.5315807137344557
+   },
+   "23": {
+    "envelope_union": 0.37233080178443995,
+    "g3": 0.37233080178443995,
+    "source": "union",
+    "upstream_fp32": 0.33467320340467566
+   },
+   "27": {
+    "envelope_union": 0.5838920270925854,
+    "g3": 0.48766069266591267,
+    "source": "union",
+    "upstream_fp32": 0.5838920270925854
+   },
+   "3": {
+    "envelope_union": 0.04258351955848789,
+    "g3": 0.04258351955848789,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "31": {
+    "envelope_union": 0.699381623565016,
+    "g3": 0.573014836284333,
+    "source": "union",
+    "upstream_fp32": 0.699381623565016
+   },
+   "35": {
+    "envelope_union": 0.7240191247557651,
+    "g3": 0.528529511849564,
+    "source": "union",
+    "upstream_fp32": 0.7240191247557651
+   },
+   "39": {
+    "envelope_union": 0.45250940273188434,
+    "g3": 0.39607454064101566,
+    "source": "union",
+    "upstream_fp32": 0.45250940273188434
+   },
+   "7": {
+    "envelope_union": 0.11196375725194345,
+    "g3": 0.11196375725194345,
+    "source": "union",
+    "upstream_fp32": 0.053730094982908
+   }
+  },
+  "kv_value": {
+   "11": {
+    "envelope_union": 0.26872951361644826,
+    "g3": 0.2129634155197909,
+    "source": "union",
+    "upstream_fp32": 0.26872951361644826
+   },
+   "15": {
+    "envelope_union": 0.47594548756338445,
+    "g3": 0.3110980210358011,
+    "source": "union",
+    "upstream_fp32": 0.47594548756338445
+   },
+   "19": {
+    "envelope_union": 0.3555775018017987,
+    "g3": 0.3555775018017987,
+    "source": "union",
+    "upstream_fp32": 0.2288709778092657
+   },
+   "23": {
+    "envelope_union": 0.8627812567138051,
+    "g3": 0.4047286123812323,
+    "source": "union",
+    "upstream_fp32": 0.8627812567138051
+   },
+   "27": {
+    "envelope_union": 0.977089160907827,
+    "g3": 0.5980154301663726,
+    "source": "union",
+    "upstream_fp32": 0.977089160907827
+   },
+   "3": {
+    "envelope_union": 0.05605270929688859,
+    "g3": 0.05605270929688859,
+    "source": "union",
+    "upstream_fp32": 0.0
+   },
+   "31": {
+    "envelope_union": 0.9107807757870098,
+    "g3": 0.5802564955935576,
+    "source": "union",
+    "upstream_fp32": 0.9107807757870098
+   },
+   "35": {
+    "envelope_union": 1.3709930183681083,
+    "g3": 0.4383177685863625,
+    "source": "union",
+    "upstream_fp32": 1.3709930183681083
+   },
+   "39": {
+    "envelope_union": 0.2289032994030408,
+    "g3": 0.1501824998452025,
+    "source": "union",
+    "upstream_fp32": 0.2289032994030408
+   },
+   "7": {
+    "envelope_union": 0.13760958000977624,
+    "g3": 0.13760958000977624,
+    "source": "union",
+    "upstream_fp32": 0.10172765245913701
+   }
+  }
+ },
+ "provenance": {
+  "superseded_union": {
+   "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7297401994",
+   "path": "docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json",
+   "reason": "The 40x4 table carried 0.0 records for state tensors the layer type does not own (KV at linear layers, conv/ssm at full layers). Architect decision G7.5 option A: the contract covers only physically existing pairs; the restriction removes those phantom pairs and alters no retained value.",
+   "sha256": "95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98",
+   "superseded_on": "2026-12-01"
+  }
+ },
+ "rounding_rule": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
+ "status": "proposed_unapproved",
+ "verdict": "2 state metric(s) bounded from the union, 2 escalated without a bound"
+}

@@ -57,9 +57,9 @@ use std::path::{Path, PathBuf};
 use claymore_checkpoint::sha256::sha256;
 use claymore_model_clover::weights::CloverCpuWeightStore;
 use claymore_model_clover::{
-    CloverActivation, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
-    CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverMoeRouter, CloverNormKind,
-    CloverRoutingPlan, CONFIG_SHA256, INDEX_SHA256,
+    CloverActivation, CloverAttentionDtype, CloverCheckpointInventory, CloverConfig,
+    CloverCpuBackend, CloverCpuBackendOptions, CloverGraph, CloverGraphBackend, CloverMoeRouter,
+    CloverNormKind, CloverRoutingPlan, CONFIG_SHA256, INDEX_SHA256,
 };
 use claymore_tensor::Bf16;
 use serde_json::{json, Value};
@@ -1073,6 +1073,7 @@ fn g3_noise_floor_campaign() {
             expert_budgets: budgets,
             eviction: claymore_memory::EvictionPolicy::Lru,
             cancellation: None,
+            attention_dtype: CloverAttentionDtype::F32,
         },
     )
     .expect("Clover CPU backend creation failed");

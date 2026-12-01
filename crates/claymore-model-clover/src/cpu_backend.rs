@@ -55,11 +55,33 @@ fn router_tensor(layer: usize) -> String {
     format!("model.layers.{layer}.mlp.gate.weight")
 }
 
+/// Explicit attention-dtype selection for a backend instance (issue #57, G7.5).
+///
+/// The production default is [`CloverAttentionDtype::F32`]: the field is part
+/// of [`CloverCpuBackendOptions`], and no Clover production or kernel path
+/// selects anything else. `SdpaBf16` exists for one purpose — replaying the
+/// natural upstream differential through the upstream SDPA branch (G7.5
+/// measurement gate) — and selecting it anywhere else requires a written
+/// architect decision, exactly like the internal variant it maps to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CloverAttentionDtype {
+    /// Runtime contract: FP32 attention chain and FP32 KV state.
+    #[default]
+    F32,
+    /// Upstream `attention_backend == "sdpa"` branch: BF16 KV state, FP32
+    /// accumulation of scores / softmax / `probs @ v`, output rounded to BF16
+    /// before the BF16 output gate. Explicit, additive, never the default.
+    SdpaBf16,
+}
+
 #[derive(Debug, Clone)]
 pub struct CloverCpuBackendOptions {
     pub expert_budgets: MemoryBudgets,
     pub eviction: EvictionPolicy,
     pub cancellation: Option<CancellationToken>,
+    /// Attention dtype of the full-attention stages. `F32` unless the caller
+    /// names otherwise; see [`CloverAttentionDtype`] for who may.
+    pub attention_dtype: CloverAttentionDtype,
 }
 
 struct GdnLayerState {
@@ -105,6 +127,7 @@ pub struct CloverCpuBackend<D: Device = CpuDevice> {
     resident: std::collections::BTreeSet<(usize, usize)>,
     resident_shared: std::collections::BTreeSet<usize>,
     expert_hard_bytes: u64,
+    attention_dtype: AttentionDType,
 }
 
 impl<D: Device> CloverCpuBackend<D> {
@@ -222,6 +245,7 @@ impl<D: Device> CloverCpuBackend<D> {
             resident: std::collections::BTreeSet::new(),
             resident_shared: std::collections::BTreeSet::new(),
             expert_hard_bytes: options.expert_budgets.vram_hard_bytes,
+            attention_dtype: AttentionDType::from_selection(options.attention_dtype),
         })
     }
 
@@ -558,7 +582,7 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
         }
         let stage = attention_stage(
             &self.device,
-            AttentionDType::F32,
+            self.attention_dtype,
             &q_proj_out,
             &k_proj_out,
             &v_proj_out,
@@ -1043,7 +1067,8 @@ pub(crate) fn rope_stage(
 
 /// Activation dtype driving the attention score and value chain. FP32 selects
 /// the runtime contract with FP32 KV state; BF16 reproduces the pinned M11.2
-/// fixtures where the cached values are BF16.
+/// fixtures where the cached values are BF16; SDPA-BF16 reproduces the upstream
+/// `attention_backend == "sdpa"` branch that the pinned release actually runs.
 #[derive(Clone, Copy)]
 pub(crate) enum AttentionDType {
     /// Reproduces the pinned M11.2 attention fixtures where the KV cache is
@@ -1051,7 +1076,26 @@ pub(crate) enum AttentionDType {
     /// by the fixture-parity test.
     #[allow(dead_code)]
     Bf16,
+    /// Runtime contract: the default of [`CloverAttentionDtype`], and what
+    /// every production and kernel-facing path keeps selecting.
     F32,
+    /// Upstream SDPA branch, additive and explicit: BF16 KV state, FP32
+    /// accumulation of scores / softmax / `probs @ v`, and the attention output
+    /// rounded to BF16 **before** the BF16 output gate — the rounding `F32`
+    /// never performs. Not a default: only the G7.1 stage test
+    /// (`attention_stage_sdpa_bf16_matches_upstream_sdpa_at_real_dims`) and
+    /// the G7.5 natural differential replay build it, and no Clover default
+    /// selects it until the architect lifts G7.1.
+    SdpaBf16,
+}
+
+impl AttentionDType {
+    fn from_selection(selection: CloverAttentionDtype) -> Self {
+        match selection {
+            CloverAttentionDtype::F32 => AttentionDType::F32,
+            CloverAttentionDtype::SdpaBf16 => AttentionDType::SdpaBf16,
+        }
+    }
 }
 
 pub(crate) struct AttentionStageOutput {
@@ -1237,6 +1281,64 @@ pub(crate) fn attention_stage(
             // Activations stay BF16 for the downstream dense projections.
             gated.iter().map(|value| Bf16::from_f32(*value)).collect()
         }
+        // Upstream SDPA branch (`modeling_clover_moe.py:440-447`), transcribed from
+        // what the pinned release actually computes on CPU — measured, not
+        // assumed (`tools/m11/gen_g71_attention_stage_reference.py`):
+        //   * Q/K/V and the KV cache live in the BF16 module dtype, so cached
+        //     states are BF16 values (widened losslessly for the FP32 core);
+        //   * `scaled_dot_product_attention` accumulates scores, softmax and
+        //     `probs @ v` in FP32 — rounding the probabilities to BF16, as the
+        //     eager branch does, measures measurably worse;
+        //   * the only rounding inside the kernel is on its output `y`;
+        //   * the output gate then stays BF16: `y` (already rounded) times
+        //     `sigmoid(gate)`, the sigmoid computed in FP32 and rounded.
+        // The distinguishing rounding versus `F32` is `y`: the F32 arm never
+        // rounds `y` and rounds once at the very end.
+        AttentionDType::SdpaBf16 => {
+            let mut keys: Vec<f32> = cached_keys
+                .iter()
+                .map(|value| Bf16::from_f32(*value).to_f32())
+                .collect();
+            keys.extend(k_rotated.iter().map(|value| value.to_f32()));
+            let mut values: Vec<f32> = cached_values
+                .iter()
+                .map(|value| Bf16::from_f32(*value).to_f32())
+                .collect();
+            values.extend(v_proj_out.iter().map(|value| value.to_f32()));
+            let q_f32: Vec<f32> = q_rotated.iter().map(|value| value.to_f32()).collect();
+            let q_tensor = f32_tensor(device, &q_f32, vec![tokens, query_heads, head_dim])?;
+            let k_tensor = f32_tensor(
+                device,
+                &keys,
+                vec![keys.len() / kv_width, kv_heads, head_dim],
+            )?;
+            let v_tensor = f32_tensor(
+                device,
+                &values,
+                vec![values.len() / kv_width, kv_heads, head_dim],
+            )?;
+            let mask_tensor = f32_tensor(device, &mask, vec![tokens, prefix_valid.len() + tokens])?;
+            let attended = attention_fp32_scores(
+                device,
+                &q_tensor,
+                &k_tensor,
+                &v_tensor,
+                Some(&mask_tensor),
+                scale,
+            )
+            .map_err(|error| error.to_string())?;
+            let attended = tensor_to_f32(device, &attended)?;
+            // The rounding the F32 arm never performs: SDPA hands back BF16.
+            let attended_bf16: Vec<Bf16> = attended
+                .iter()
+                .map(|value| Bf16::from_f32(*value))
+                .collect();
+            let attended = bf16_tensor(device, &attended_bf16, vec![tokens, query_width])?;
+            let gate_tensor = bf16_tensor(device, &gate, vec![tokens, query_width])?;
+            let gated = attention_output_gate(device, &attended, &gate_tensor)
+                .map_err(|error| error.to_string())?;
+            tensor_to_bf16(device, &gated)?
+        }
     };
 
     let block_keys: Vec<f32> = k_rotated.iter().map(|value| value.to_f32()).collect();
@@ -1302,6 +1404,7 @@ mod tests {
                 expert_budgets: budgets(budget_experts, expert_bytes as u64, shared_bytes as u64),
                 eviction: EvictionPolicy::Lru,
                 cancellation: Some(cancellation),
+                attention_dtype: CloverAttentionDtype::F32,
             },
         )
         .unwrap()
@@ -1703,6 +1806,167 @@ mod tests {
         );
     }
 
+    /// Verbatim criterion recorded by the generator; the test refuses a fixture
+    /// whose stated criterion differs from the one the architect ruled.
+    const CRITERION: &str = "relL2 <= 2^-7 on the stage output; no other threshold";
+
+    /// G7.1 (issue #57): the additive SDPA-BF16 variant must reproduce the
+    /// pinned upstream attention module at the **real** Clover geometry.
+    ///
+    /// The reference is not a transcription: `tools/m11/gen_g71_attention_stage_reference.py`
+    /// runs `CloverAttention` from the pinned release itself, loaded with the real
+    /// `L03`/`L39` projection weights read out of the shards, and captures what
+    /// upstream hands to `o_proj` — which is exactly `AttentionStageOutput::gated`.
+    ///
+    /// Single criterion, as ruled: `relL2 <= 2^-7` on the stage output, no other
+    /// threshold. `relL2(actual) = ‖reference − actual‖₂ / ‖reference‖₂` over every
+    /// element (the fixture stores full tensors, not stride samples).
+    #[test]
+    fn attention_stage_sdpa_bf16_matches_upstream_sdpa_at_real_dims() {
+        const FIXTURE: &str = include_str!(
+            "../../../docs/audits/fixtures/issue57-g71-attention-stage-reference-2026-11-30.json"
+        );
+        let bound = 2f64.powi(-7);
+
+        let decode = |hex: &str| -> Vec<Bf16> {
+            let bytes: Vec<u8> = hex
+                .as_bytes()
+                .chunks(2)
+                .map(|pair| {
+                    u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16)
+                        .expect("fixture hex payload")
+                })
+                .collect();
+            bytes
+                .chunks_exact(2)
+                .map(|le| Bf16::from_bits(u16::from_le_bytes([le[0], le[1]])))
+                .collect()
+        };
+        let rel_l2 = |actual: &[Bf16], reference: &[Bf16]| -> f64 {
+            let mut squared_error = 0.0f64;
+            let mut squared_reference = 0.0f64;
+            for (actual, reference) in actual.iter().zip(reference) {
+                let reference = f64::from(reference.to_f32());
+                squared_error += (reference - f64::from(actual.to_f32())).powi(2);
+                squared_reference += reference * reference;
+            }
+            squared_error.sqrt() / squared_reference.sqrt().max(f64::EPSILON)
+        };
+
+        let report: serde_json::Value = serde_json::from_str(FIXTURE).expect("G7.1 fixture");
+        // The fixture carries its own proof that the reference never touched a GPU.
+        assert_eq!(report["cuda_used"].as_bool(), Some(false));
+        assert_eq!(report["criterion"].as_str(), Some(CRITERION));
+        let geometry = &report["geometry"];
+        assert_eq!(geometry["attention_backend"].as_str(), Some("sdpa"));
+        assert_eq!(geometry["group"].as_u64(), Some(8));
+        let (query_heads, kv_heads, head_dim) = (
+            geometry["query_heads"].as_u64().unwrap() as usize,
+            geometry["kv_heads"].as_u64().unwrap() as usize,
+            geometry["head_dim"].as_u64().unwrap() as usize,
+        );
+        let (epsilon, rope_theta, partial_factor) = (
+            geometry["epsilon"].as_f64().unwrap() as f32,
+            geometry["rope_theta"].as_f64().unwrap(),
+            geometry["partial_rotary_factor"].as_f64().unwrap(),
+        );
+        let cases = report["cases"].as_array().expect("fixture cases");
+        assert_eq!(cases.len(), 4, "L03 and L39, prefill and continuation");
+
+        let device = CpuDevice::new();
+        let mut worst_sdpa = 0.0f64;
+        let mut worst_f32 = 0.0f64;
+        for case in cases {
+            let layer = case["layer"].as_u64().unwrap() as usize;
+            let preview = case["preview"].as_bool().unwrap();
+            let q_proj_out = decode(case["q_proj_out"].as_str().unwrap());
+            let k_proj_out = decode(case["k_proj_out"].as_str().unwrap());
+            let v_proj_out = decode(case["v_proj_out"].as_str().unwrap());
+            let cached_keys = decode(case["cached_keys"].as_str().unwrap())
+                .iter()
+                .map(|value| value.to_f32())
+                .collect::<Vec<_>>();
+            let cached_values = decode(case["cached_values"].as_str().unwrap())
+                .iter()
+                .map(|value| value.to_f32())
+                .collect::<Vec<_>>();
+            let q_norm_weight = decode(case["q_norm_weight"].as_str().unwrap());
+            let k_norm_weight = decode(case["k_norm_weight"].as_str().unwrap());
+            let reference = decode(case["reference_gated"].as_str().unwrap());
+            let prefix_valid: Vec<bool> = case["prefix_valid"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_bool().unwrap())
+                .collect();
+            let block_valid: Vec<bool> = case["block_valid"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_bool().unwrap())
+                .collect();
+            let positions: Vec<usize> = case["positions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_u64().unwrap() as usize)
+                .collect();
+
+            let run = |dtype| {
+                attention_stage(
+                    &device,
+                    dtype,
+                    &q_proj_out,
+                    &k_proj_out,
+                    &v_proj_out,
+                    &cached_keys,
+                    &cached_values,
+                    &prefix_valid,
+                    &block_valid,
+                    &positions,
+                    preview,
+                    query_heads,
+                    kv_heads,
+                    head_dim,
+                    &q_norm_weight,
+                    &k_norm_weight,
+                    epsilon,
+                    rope_theta,
+                    partial_factor,
+                )
+                .unwrap()
+                .gated
+            };
+
+            let sdpa = run(AttentionDType::SdpaBf16);
+            let f32_arm = run(AttentionDType::F32);
+            assert_eq!(sdpa.len(), reference.len());
+            assert_eq!(f32_arm.len(), reference.len());
+
+            let rel_sdpa = rel_l2(&sdpa, &reference);
+            let rel_f32 = rel_l2(&f32_arm, &reference);
+            println!(
+                "L{layer:02} t={} prefix={} relL2 sdpa_bf16={rel_sdpa:.6e} f32={rel_f32:.6e} bound={bound:.6e}",
+                block_valid.len(),
+                prefix_valid.len()
+            );
+            worst_sdpa = worst_sdpa.max(rel_sdpa);
+            worst_f32 = worst_f32.max(rel_f32);
+        }
+
+        assert!(
+            worst_sdpa <= bound,
+            "SDPA-BF16 stage output deviates from the upstream reference: worst relL2 {worst_sdpa:.6e} > 2^-7"
+        );
+        // Alignment claim, not an accuracy threshold: the point of the variant is
+        // that it is the arm which follows upstream. If this fails, the variant is
+        // no longer distinct from the F32 arm and the alignment was not implemented.
+        assert!(
+            worst_sdpa < worst_f32,
+            "the SDPA-BF16 arm must sit closer to upstream than the F32 arm, got {worst_sdpa:.6e} vs {worst_f32:.6e}"
+        );
+    }
+
     #[test]
     fn attention_respects_prefix_holes_and_invalid_queries() {
         // MASK_COMMIT_ALLOW fixture wiring: prefix [t,f,t], block [t,t,f,t],
@@ -2038,6 +2302,7 @@ mod tests {
                 expert_budgets: budgets(8, expert_bytes, shared_bytes),
                 eviction: EvictionPolicy::Lru,
                 cancellation: Some(token.clone()),
+                attention_dtype: CloverAttentionDtype::F32,
             },
         )
         .unwrap();
@@ -2170,6 +2435,7 @@ mod tests {
                 expert_budgets: budgets(16, expert_bytes, shared_bytes),
                 eviction: EvictionPolicy::Lru,
                 cancellation: None,
+                attention_dtype: CloverAttentionDtype::F32,
             },
             FailOnceReleaseDevice::new(),
         )

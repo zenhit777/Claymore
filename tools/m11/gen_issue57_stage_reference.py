@@ -506,6 +506,16 @@ def record_layers(
                     entry[stage] = sampled_rows(capture[key][0], stride)
         if index in full_layers and capture["conv_mixed"]:
             entry["conv_mixed"] = bit_rows(capture["conv_mixed"][0])
+        for key, stage in (
+            ("layer_input", "layer_input"),
+            ("attn_norm_in", "attention_norm_in"),
+        ):
+            if index in full_layers and capture[key]:
+                # Input-side operands of the block, so the input norm and the
+                # projections can be confronted to what upstream actually
+                # consumed: the residual handed to the decoder layer, and the
+                # post-`input_layernorm` activation the projections read.
+                entry[stage] = bit_rows(capture[key][0])
         if capture["expert_ids"]:
             entry["routing"] = {
                 "expert_ids": [
@@ -619,6 +629,8 @@ def validate_against_m114(fixture: dict, recorded: dict) -> list[str]:
 
 
 def main() -> int:
+    global PER_TOKEN_STATE_LAYERS, PER_TOKEN_FULL_LAYERS
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path,
                         help="pinned Clover release directory (not needed by --g2-plan-only)")
@@ -645,7 +657,16 @@ def main() -> int:
                              "and exit without loading weights")
     parser.add_argument("--g2-plan-config", type=Path,
                         default=Path("docs/audits/fixtures/clover-config.json"))
+    parser.add_argument("--per-token-layers", type=str, default="",
+                        help="layers recorded with full BF16 stage operands and per-token "
+                             "state samples (comma-separated indices; default: the "
+                             f"module default {PER_TOKEN_FULL_LAYERS})")
     args = parser.parse_args()
+
+    if args.per_token_layers:
+        selected = tuple(sorted({int(part) for part in args.per_token_layers.split(",") if part.strip()}))
+        PER_TOKEN_STATE_LAYERS = selected
+        PER_TOKEN_FULL_LAYERS = selected
 
     if args.g2_plan_only:
         raw_config = json.loads(args.g2_plan_config.read_text(encoding="utf-8"))

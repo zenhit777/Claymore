@@ -11,8 +11,8 @@ use std::path::Path;
 
 use claymore_model_clover::synth_checkpoint::{tiny_clover_config, SynthCloverCheckpoint};
 use claymore_model_clover::{
-    CloverActivation, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
-    CloverCpuBackendOptions, CloverGraphBackend,
+    CloverActivation, CloverAttentionDtype, CloverCheckpointInventory, CloverConfig,
+    CloverCpuBackend, CloverCpuBackendOptions, CloverGraphBackend,
 };
 use claymore_runtime::CancellationToken;
 
@@ -40,6 +40,7 @@ fn open_backend(config: &CloverConfig, root: &Path) -> CloverCpuBackend {
             },
             eviction: claymore_memory::EvictionPolicy::Lru,
             cancellation: Some(CancellationToken::new()),
+            attention_dtype: CloverAttentionDtype::F32,
         },
     )
     .unwrap()

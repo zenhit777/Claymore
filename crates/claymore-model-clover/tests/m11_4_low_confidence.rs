@@ -12,9 +12,9 @@ use std::path::Path;
 
 use claymore_model_clover::synth_checkpoint::SynthCloverCheckpoint;
 use claymore_model_clover::{
-    CloverCheckpointInventory, CloverConfig, CloverCpuBackend, CloverCpuBackendOptions,
-    CloverDiffusionExecutor, CloverExecutorError, CloverGenerationError, CloverGenerationOptions,
-    CloverGraph, CloverGraphBackend, CloverInvalidTokenPolicy,
+    CloverAttentionDtype, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
+    CloverCpuBackendOptions, CloverDiffusionExecutor, CloverExecutorError, CloverGenerationError,
+    CloverGenerationOptions, CloverGraph, CloverGraphBackend, CloverInvalidTokenPolicy,
 };
 use claymore_runtime::diffusion::{
     DiffusionOrchestrator, DiffusionRunOutcome, DiffusionSessionState,
@@ -55,6 +55,7 @@ fn open_backend(config: &CloverConfig, root: &Path, budget_experts: usize) -> Cl
             },
             eviction: claymore_memory::EvictionPolicy::Lru,
             cancellation: Some(CancellationToken::new()),
+            attention_dtype: CloverAttentionDtype::F32,
         },
     )
     .unwrap()
@@ -328,6 +329,7 @@ fn open_backend_with_token(
             },
             eviction: claymore_memory::EvictionPolicy::Lru,
             cancellation: Some(cancellation),
+            attention_dtype: CloverAttentionDtype::F32,
         },
     )
     .unwrap()
