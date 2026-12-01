@@ -2000,4 +2000,127 @@ mod g85_tests {
             CloverActivation::new(2, 4, vec![Bf16::from_f32(0.25); 8]).expect("test activation")
         }
     }
+
+    #[test]
+    fn g85_variant_matrix_contains_the_g3_baseline_and_twelve_perturbations() {
+        let variants = G85Variant::all();
+        let labels: Vec<String> = variants.iter().map(|variant| variant.label()).collect();
+        let unique: std::collections::BTreeSet<String> = labels.iter().cloned().collect();
+
+        assert_eq!(variants.len(), 13, "one baseline plus twelve G3 perturbations");
+        assert_eq!(variants[0], G85Variant::Baseline);
+        assert_eq!(unique.len(), labels.len(), "variant labels must be unique");
+        for expected in [
+            "router_logits_ulp_up_s1",
+            "router_logits_ulp_down_s1",
+            "router_logits_ulp_up_s2",
+            "router_logits_ulp_down_s2",
+            "router_order_blocked_64",
+            "router_order_blocked_256",
+            "router_order_pairwise",
+            "router_order_reverse",
+            "layer0_input_ulp_up_s1",
+            "layer0_input_ulp_down_s1",
+            "layer0_input_ulp_up_s2",
+            "layer0_input_ulp_down_s2",
+        ] {
+            assert!(labels.iter().any(|label| label == expected), "missing {expected}");
+        }
+    }
+
+    #[test]
+    fn g85_router_logit_ulp_is_deterministic_and_layer_zero_only() {
+        let original = vec![1.0f32; 16];
+        let mut layer_zero = original.clone();
+        assert!(g85_apply_router_ulp_perturbation(&mut layer_zero, 0, 1, true));
+        assert_ne!(layer_zero, original);
+        assert!(layer_zero.iter().all(|value| Bf16::from_f32(*value).to_f32() == *value));
+
+        let mut later_layer = original.clone();
+        assert!(!g85_apply_router_ulp_perturbation(&mut later_layer, 1, 1, true));
+        assert_eq!(later_layer, original);
+
+        let mut repeated = original.clone();
+        assert!(g85_apply_router_ulp_perturbation(&mut repeated, 0, 1, true));
+        assert_eq!(layer_zero, repeated, "fixed seed must reproduce identical ULP steps");
+    }
+
+    #[test]
+    fn g85_layer_zero_input_variant_changes_the_block_operand() {
+        let input = CloverActivation::new(
+            1,
+            16,
+            vec![Bf16::from_f32(1.0); 16],
+        )
+        .expect("test activation");
+        let perturbed = g85_apply_layer_zero_input_perturbation(&input, 1, true)
+            .expect("the deterministic fixture must perturb at least one value");
+        assert_ne!(perturbed.values(), input.values());
+        assert!(perturbed
+            .values()
+            .iter()
+            .all(|value| Bf16::from_f32(value.to_f32()).to_bits() == value.to_bits()));
+    }
+
+    #[test]
+    fn g85_full_graph_recorder_preserves_upstream_routes_for_every_variant() {
+        let layer_rows: PinnedLayerRows =
+            vec![vec![(3usize, 0.3f32), (5, 0.7)], vec![(5, 0.4), (7, 0.6)]];
+        let graph_plan = pinned_plan(&[vec![(9, 0.5), (11, 0.5)], vec![(13, 1.0)]]);
+        for variant in G85Variant::all() {
+            let mut backend = RecordingBackend {
+                seen: Vec::new(),
+                tokens: 2,
+                hidden: 4,
+            };
+            let (_hidden_before, swapped) = {
+                let mut recorder = FullGraphRecorder::with_variant(
+                    &mut backend,
+                    Some(vec![layer_rows.clone()]),
+                    variant,
+                    Vec::new(),
+                    4,
+                    256,
+                );
+                let input = recorder.activation_input();
+                recorder
+                    .forward_moe(0, &input, &graph_plan, &[true, true], false)
+                    .expect("injected moe");
+                recorder.take()
+            };
+            assert_eq!(swapped, 1, "{} must retain injected routing", variant.label());
+            assert_eq!(
+                backend.seen,
+                vec![(2, 3, 3)],
+                "{} must not replace the upstream plan with a perturbed route",
+                variant.label()
+            );
+        }
+    }
+
+    #[test]
+    fn g85_full_graph_recorder_applies_layer_zero_input_variant() {
+        let mut backend = RecordingBackend {
+            seen: Vec::new(),
+            tokens: 1,
+            hidden: 16,
+        };
+        let input = CloverActivation::new(1, 16, vec![Bf16::from_f32(1.0); 16])
+            .expect("test activation");
+        let output = {
+            let mut recorder = FullGraphRecorder::with_variant(
+                &mut backend,
+                None,
+                G85Variant::LayerZeroInputUlp { seed: 1, up: true },
+                Vec::new(),
+                16,
+                256,
+            );
+            recorder
+                .forward_gdn(0, &input, &[true], false)
+                .expect("GDN test stage")
+        };
+        assert_ne!(output.values(), input.values());
+    }
+
 }
