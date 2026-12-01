@@ -213,9 +213,13 @@ def main() -> int:
 
     rows = []
     journals = []
-    for journal in args.journal:
-        document = json.loads(journal.read_text(encoding="utf-8"))
-        journals.append(document)
+    try:
+        for journal in args.journal:
+            document = json.loads(journal.read_text(encoding="utf-8"))
+            journals.append(document)
+    except (OSError, ValueError, TypeError) as error:
+        print(f"G8.4 journal check refused: {error}", file=sys.stderr)
+        return 2
     if len(args.manifest) != 2:
         print("exactly two pass manifests are required", file=sys.stderr)
         return 2
@@ -223,7 +227,7 @@ def main() -> int:
         summaries = require_identical_manifests(
             *(json.loads(p.read_text(encoding="utf-8")) for p in args.manifest)
         )
-    except (ValueError, KeyError, TypeError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
         print(f"G8.4 manifest check refused: {error}", file=sys.stderr)
         return 2
 
@@ -231,7 +235,7 @@ def main() -> int:
         rows, matrix = assemble(journals)
         table = per_layer_table(rows)
         summary = verdict(rows, matrix)
-    except (IncompleteGateError, ValueError, KeyError, TypeError, IndexError) as error:
+    except (IncompleteGateError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError) as error:
         print(f"G8.4 verdict refused: {error}", file=sys.stderr)
         return 2
     report = [
