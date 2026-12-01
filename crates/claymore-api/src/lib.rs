@@ -52,7 +52,7 @@ pub enum ApiError {
 }
 
 fn required_string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, ApiError> {
-    value.get(field).and_then(Value::as_str)
+    value.get(*field).and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .ok_or(ApiError::MissingField(field))
 }
@@ -73,7 +73,7 @@ fn reject_unsupported(value: &Value, fields: &[(&'static str, bool)]) -> Result<
     for (field, false_is_supported) in fields {
         if let Some(setting) = value.get(field) {
             if !(*false_is_supported && setting == &Value::Bool(false)) && !setting.is_null() {
-                return Err(ApiError::UnsupportedParameter(field));
+                return Err(ApiError::UnsupportedParameter(*field));
             }
         }
     }
@@ -89,7 +89,7 @@ fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String
     if messages.is_empty() {
         return Err(ApiError::EmptyMessages);
     }
-    let mut parts = Vec::with_capacity(messages.len() + usize::from(system.is_some()));
+    let mut parts = Vec::with_capacity(messages.len() + if system.is_some() { 1 } else { 0 });
     if let Some(system) = system {
         if !system.trim().is_empty() {
             parts.push(format!("System: {system}"));
