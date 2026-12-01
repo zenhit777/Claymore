@@ -155,3 +155,59 @@ fn unknown_top_level_and_message_fields_are_rejected() {
     }));
     assert!(matches!(message_field, Err(ApiError::InvalidField("unknown"))));
 }
+
+struct TestBackend;
+
+impl claymore_api::InferenceBackend for TestBackend {
+    fn available_models(&self) -> Vec<ModelDescriptor> { models() }
+
+    fn generate(&mut self, request: &claymore_api::NormalizedRequest)
+        -> Result<claymore_api::GeneratedText, ApiError>
+    {
+        assert_eq!(request.model, "clover-local");
+        Ok(claymore_api::GeneratedText {
+            text: "Hello from local inference".into(),
+            input_tokens: 4,
+            output_tokens: 5,
+        })
+    }
+}
+
+#[test]
+fn service_executes_only_models_reported_as_available() {
+    let mut service = claymore_api::ApiService::new(TestBackend);
+    let response = service.handle_openai_chat(&json!({
+        "model": "clover-local",
+        "messages": [{"role": "user", "content": "Hello"}],
+        "max_tokens": 16
+    }));
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body["choices"][0]["message"]["content"], "Hello from local inference");
+
+    let missing = service.handle_anthropic_messages(&json!({
+        "model": "gemma-not-loaded",
+        "messages": [{"role": "user", "content": "Hello"}],
+        "max_tokens": 16
+    }));
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.body["error"]["type"], "invalid_request_error");
+}
+
+#[test]
+fn service_translates_backend_failures_without_fabricating_output() {
+    struct Unavailable;
+    impl claymore_api::InferenceBackend for Unavailable {
+        fn available_models(&self) -> Vec<ModelDescriptor> { models() }
+        fn generate(&mut self, _: &claymore_api::NormalizedRequest)
+            -> Result<claymore_api::GeneratedText, ApiError>
+        { Err(ApiError::ModelUnavailable) }
+    }
+    let mut service = claymore_api::ApiService::new(Unavailable);
+    let response = service.handle_anthropic_messages(&json!({
+        "model": "clover-local",
+        "messages": [{"role": "user", "content": "Hello"}],
+        "max_tokens": 16
+    }));
+    assert_eq!(response.status, 503);
+    assert_eq!(response.body["error"]["type"], "server_error");
+}
