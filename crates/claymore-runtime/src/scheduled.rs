@@ -257,6 +257,19 @@ impl<S: GenerationStrategy> ScheduledRuntime<S> {
         Ok(self.diffusion.session(id)?)
     }
 
+    /// Whether the terminal notification of `id` is still owed to its owning
+    /// adapter (issue #36 contract C2, issue #61 host integration).
+    ///
+    /// The lifecycle order is *termination → terminal notification delivered →
+    /// result consumed → reclamation*: a host must not consume the terminal
+    /// result while this is `true`.
+    pub fn diffusion_terminal_notification_pending(
+        &self,
+        id: DiffusionSessionId,
+    ) -> Result<bool, ScheduledRuntimeError> {
+        Ok(self.diffusion.terminal_notification_pending(id)?)
+    }
+
     pub fn diffusion_metrics(&self) -> DiffusionMetrics {
         self.diffusion.metrics()
     }

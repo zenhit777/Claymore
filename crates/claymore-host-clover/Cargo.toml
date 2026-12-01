@@ -1,0 +1,19 @@
+[package]
+name = "claymore-host-clover"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+claymore-device = { path = "../claymore-device" }
+claymore-memory = { path = "../claymore-memory" }
+claymore-model-clover = { path = "../claymore-model-clover" }
+claymore-runtime = { path = "../claymore-runtime" }
+claymore-scheduler = { path = "../claymore-scheduler" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+claymore-tensor = { path = "../claymore-tensor" }
