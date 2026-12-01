@@ -501,7 +501,7 @@ fn run_failure(
                 assert_eq!(executor.backend().gdn_committed_tokens(0), 0);
                 assert_eq!(executor.backend().cached_kv_tokens(1), 0);
                 assert_eq!(executor.backend().cache_metrics().resident_experts, 0);
-                return Some(error);
+                return Some(error.to_string());
             }
             DiffusionRunOutcome::SessionCompleted { .. } => return None,
             DiffusionRunOutcome::StepCompleted { .. } => {}
@@ -555,7 +555,10 @@ fn cancellation_during_expert_streaming_is_terminal_and_clears_state() {
         }
     }
     let error = failed.expect("cancelling the expert stream must fail the step");
-    assert!(error.contains("cancelled"), "unexpected error: {error}");
+    assert!(
+        error.to_string().contains("cancelled"),
+        "unexpected error: {error}"
+    );
     assert_eq!(
         orchestrator.session(session).unwrap().state,
         DiffusionSessionState::Failed
@@ -653,7 +656,10 @@ fn expert_stream_io_failure_is_terminal_and_clears_state() {
         }
     }
     let error = failed.expect("a cold expert read from a destroyed shard must fail the step");
-    assert!(error.contains("expert"), "unexpected error: {error}");
+    assert!(
+        error.to_string().contains("expert"),
+        "unexpected error: {error}"
+    );
     assert_eq!(
         orchestrator.session(session).unwrap().state,
         DiffusionSessionState::Failed

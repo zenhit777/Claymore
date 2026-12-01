@@ -1,7 +1,7 @@
 use claymore_runtime::{
     AdapterInstanceId, BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey,
     DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionSessionState,
-    DiffusionStep, DiffusionStepOutcome,
+    DiffusionStep, DiffusionStepError, DiffusionStepOutcome,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -34,7 +34,10 @@ struct RecordingExecutor {
 }
 
 impl DiffusionExecutor for RecordingExecutor {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         self.calls.push(step);
         Ok(DiffusionStepOutcome::Executed)
     }
@@ -121,8 +124,13 @@ fn synthetic_multiblock_session_reports_progress_and_phase_metrics() {
 fn synthetic_failure_isolated_and_reported_without_gpu() {
     struct FailOnFirst(AdapterInstanceId);
     impl DiffusionExecutor for FailOnFirst {
-        fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
-            Err("synthetic CPU failure".to_owned())
+        fn execute_step(
+            &mut self,
+            _step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
+            Err(DiffusionStepError::Fatal(
+                "synthetic CPU failure".to_owned(),
+            ))
         }
         fn adapter_instance_id(&self) -> AdapterInstanceId {
             self.0
@@ -193,7 +201,10 @@ fn synthetic_cancellation_is_observed_at_a_safe_boundary() {
 
     struct CancelAfterOne(CancellationToken, AdapterInstanceId);
     impl DiffusionExecutor for CancelAfterOne {
-        fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        fn execute_step(
+            &mut self,
+            _step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
             self.0.cancel();
             Ok(DiffusionStepOutcome::Executed)
         }

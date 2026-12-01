@@ -26,8 +26,8 @@ use std::rc::Rc;
 use claymore_runtime::{
     AdapterInstanceId, BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey,
     DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionSessionId, DiffusionStep,
-    DiffusionStepOutcome, ExecutionContext, GenerationStrategy, RequestInput, RequestOutput,
-    RuntimeConfig, ScheduledRuntime, ScheduledRuntimeError,
+    DiffusionStepError, DiffusionStepOutcome, ExecutionContext, GenerationStrategy, RequestInput,
+    RequestOutput, RuntimeConfig, ScheduledRuntime, ScheduledRuntimeError,
 };
 use claymore_scheduler::{
     ExecutionOutcome, QueueRunner, SchedulerConfig, SchedulerError, TaskExecutor, TaskId, TaskKind,
@@ -73,11 +73,16 @@ struct Stepper {
 }
 
 impl DiffusionExecutor for Stepper {
-    fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        _step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         let index = self.calls;
         self.calls += 1;
         if self.fail_at == Some(index) {
-            return Err("injected step failure".to_owned());
+            return Err(DiffusionStepError::Fatal(
+                "injected step failure".to_owned(),
+            ));
         }
         Ok(DiffusionStepOutcome::Executed)
     }

@@ -1,0 +1,174 @@
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+error[E0432]: unresolved imports `claymore_runtime::DiffusionRetryPolicy`, `claymore_runtime::DiffusionStepError`
+  --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:30:43
+   |
+30 |     DiffusionOrchestrator, DiffusionPlan, DiffusionRetryPolicy, DiffusionRunOutcome,
+   |                                           ^^^^^^^^^^^^^^^^^^^^ no `DiffusionRetryPolicy` in the root
+31 |     DiffusionSessionId, DiffusionSessionState, DiffusionStep, DiffusionStepError,
+   |                                                               ^^^^^^^^^^^^^^^^^^ no `DiffusionStepError` in the root
+   |
+help: a similar name exists in the module
+   |
+30 -     DiffusionOrchestrator, DiffusionPlan, DiffusionRetryPolicy, DiffusionRunOutcome,
+30 +     DiffusionOrchestrator, DiffusionPlan, DiffusionMetrics, DiffusionRunOutcome,
+   |
+help: a similar name exists in the module
+   |
+31 -     DiffusionSessionId, DiffusionSessionState, DiffusionStep, DiffusionStepError,
+31 +     DiffusionSessionId, DiffusionSessionState, DiffusionStep, DiffusionError,
+   |
+
+error[E0599]: no method named `set_retry_policy` found for struct `DiffusionOrchestrator` in the current scope
+  --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:57:18
+   |
+57 |     orchestrator.set_retry_policy(policy);
+   |                  ^^^^^^^^^^^^^^^^ method not found in `DiffusionOrchestrator`
+
+error[E0609]: no field `blocks_rejected` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:201:24
+    |
+201 |     assert_eq!(metrics.blocks_rejected, 1);
+    |                        ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `sessions_submitted`, `sessions_completed`, `sessions_failed`, `sessions_cancelled`, `steps_started` ... and 13 others
+
+error[E0599]: no variant named `StepRetryScheduled` found for enum `DiffusionRunOutcome`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:260:30
+    |
+260 |         DiffusionRunOutcome::StepRetryScheduled {
+    |                              ^^^^^^^^^^^^^^^^^^ variant not found in `DiffusionRunOutcome`
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:284:41
+    |
+284 |     assert_eq!(s.orchestrator.metrics().steps_retried, 1);
+    |                                         ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+284 -     assert_eq!(s.orchestrator.metrics().steps_retried, 1);
+284 +     assert_eq!(s.orchestrator.metrics().steps_started, 1);
+    |
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:309:24
+    |
+309 |     assert_eq!(metrics.steps_retried, 1);
+    |                        ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+309 -     assert_eq!(metrics.steps_retried, 1);
+309 +     assert_eq!(metrics.steps_started, 1);
+    |
+
+error[E0599]: no variant named `StepRetryScheduled` found for enum `DiffusionRunOutcome`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:348:34
+    |
+348 |             DiffusionRunOutcome::StepRetryScheduled {
+    |                                  ^^^^^^^^^^^^^^^^^^ variant not found in `DiffusionRunOutcome`
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:376:24
+    |
+376 |     assert_eq!(metrics.steps_retried, 2);
+    |                        ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+376 -     assert_eq!(metrics.steps_retried, 2);
+376 +     assert_eq!(metrics.steps_started, 2);
+    |
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:418:41
+    |
+418 |     assert_eq!(s.orchestrator.metrics().steps_retried, 0);
+    |                                         ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+418 -     assert_eq!(s.orchestrator.metrics().steps_retried, 0);
+418 +     assert_eq!(s.orchestrator.metrics().steps_started, 0);
+    |
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:468:24
+    |
+468 |     assert_eq!(metrics.steps_retried, 0);
+    |                        ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+468 -     assert_eq!(metrics.steps_retried, 0);
+468 +     assert_eq!(metrics.steps_started, 0);
+    |
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:484:41
+    |
+484 |     assert_eq!(s.orchestrator.metrics().steps_retried, 0);
+    |                                         ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+484 -     assert_eq!(s.orchestrator.metrics().steps_retried, 0);
+484 +     assert_eq!(s.orchestrator.metrics().steps_started, 0);
+    |
+
+error[E0599]: no variant named `StepRetryScheduled` found for enum `DiffusionRunOutcome`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:531:30
+    |
+531 |         DiffusionRunOutcome::StepRetryScheduled { .. }
+    |                              ^^^^^^^^^^^^^^^^^^ variant not found in `DiffusionRunOutcome`
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:545:39
+    |
+545 |     assert_eq!(orchestrator.metrics().steps_retried, 1);
+    |                                       ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+545 -     assert_eq!(orchestrator.metrics().steps_retried, 1);
+545 +     assert_eq!(orchestrator.metrics().steps_started, 1);
+    |
+
+error[E0609]: no field `blocks_rejected` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:620:24
+    |
+620 |     assert_eq!(metrics.blocks_rejected, 0);
+    |                        ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `sessions_submitted`, `sessions_completed`, `sessions_failed`, `sessions_cancelled`, `steps_started` ... and 13 others
+
+error[E0609]: no field `steps_retried` on type `DiffusionMetrics`
+   --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:621:24
+    |
+621 |     assert_eq!(metrics.steps_retried, 0);
+    |                        ^^^^^^^^^^^^^ unknown field
+    |
+help: a field with a similar name exists
+    |
+621 -     assert_eq!(metrics.steps_retried, 0);
+621 +     assert_eq!(metrics.steps_started, 0);
+    |
+
+error[E0596]: cannot borrow `orchestrator` as mutable, as it is not declared as mutable
+  --> crates/claymore-runtime/tests/issue_34_strategy_contract.rs:68:32
+   |
+68 | fn setup<E: DiffusionExecutor>(orchestrator: DiffusionOrchestrator, adapter: E) -> Setup<E> {
+   |                                ^^^^^^^^^^^^ not mutable
+69 |     let key = orchestrator.register_executor(&adapter).unwrap();
+   |               ------------ cannot borrow as mutable
+70 |     let session = orchestrator
+   |                   ------------ cannot borrow as mutable
+   |
+help: consider changing this to be mutable
+   |
+68 | fn setup<E: DiffusionExecutor>(mut orchestrator: DiffusionOrchestrator, adapter: E) -> Setup<E> {
+   |                                +++
+
+Some errors have detailed explanations: E0432, E0596, E0599, E0609.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `claymore-runtime` (test "issue_34_strategy_contract") due to 16 previous errors

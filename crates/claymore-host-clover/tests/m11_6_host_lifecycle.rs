@@ -414,7 +414,10 @@ fn mixed_load_200_sessions() {
                     *mid_cancelled = true;
                 }
                 match host.advance_session(*id).unwrap() {
+                    // Default retry policy: `StepRetryScheduled` never fires;
+                    // listed for exhaustiveness only.
                     DiffusionRunOutcome::StepCompleted { .. }
+                    | DiffusionRunOutcome::StepRetryScheduled { .. }
                     | DiffusionRunOutcome::SessionCompleted { .. }
                     | DiffusionRunOutcome::SessionCancelled { .. }
                     | DiffusionRunOutcome::StepFailed { .. } => {}
@@ -734,7 +737,10 @@ fn forced_cleanup_failure_keeps_result_and_retries() {
     while !is_terminal(host.adapter().live_state(host.runtime(), id).expect("live")) {
         match host.advance_session(id).unwrap() {
             DiffusionRunOutcome::SessionCompleted { .. } => break,
+            // Default retry policy: `StepRetryScheduled` never fires; listed
+            // for exhaustiveness only.
             DiffusionRunOutcome::StepCompleted { .. }
+            | DiffusionRunOutcome::StepRetryScheduled { .. }
             | DiffusionRunOutcome::Idle
             | DiffusionRunOutcome::SessionCancelled { .. }
             | DiffusionRunOutcome::StepFailed { .. } => {}
@@ -1133,7 +1139,10 @@ fn exhausted_notification_delivery_budget_is_not_counted_as_delivered() {
         );
         match host.advance_session(id).unwrap() {
             DiffusionRunOutcome::SessionCompleted { .. } => break,
+            // Default retry policy: `StepRetryScheduled` never fires; listed
+            // for exhaustiveness only.
             DiffusionRunOutcome::StepCompleted { .. }
+            | DiffusionRunOutcome::StepRetryScheduled { .. }
             | DiffusionRunOutcome::Idle
             | DiffusionRunOutcome::SessionCancelled { .. }
             | DiffusionRunOutcome::StepFailed { .. } => {}

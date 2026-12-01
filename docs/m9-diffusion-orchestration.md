@@ -11,7 +11,12 @@ Le module `claymore_runtime::diffusion` expose :
 - `DiffusionPlan` : plan immuable et validé, ordonné par blocs.
 - `DiffusionStep` : `PrepareBlock`, `Denoise`, `ValidateBlock`, `CommitBlock`.
 - `DiffusionExecutor` : frontière d'exécution implémentée par l'adaptateur de modèle. `execute_step`
-  retourne un `DiffusionStepOutcome` (`Executed` ou `Skipped`) et `on_session_end` retourne un
+  retourne un `DiffusionStepOutcome` (`Executed` ou `Skipped`) et une erreur typée `DiffusionStepError`
+  (issue #34) : `Retryable` (aucun effet durable, rejouable sous politique), `BlockRejected`
+  (rejet explicite du bloc, `ValidateBlock` uniquement — le bloc ne sera jamais committé), `Fatal`
+  (sans reprise). La séparation préparation → débruitage → validation → finalisation est le contrat
+  de phases : le rejeu n'est jamais autorisé sur `CommitBlock` (frontière non idempotente) et un
+  rejet hors validation est reclassé `Fatal`. `on_session_end` retourne un
   `Result` : un échec de libération est une information, pas un détail local. L'adaptateur expose
   aussi son identité d'instance (`adapter_instance_id`, émise une fois à la construction via
   `AdapterInstanceId::new()`) et son contrat de cycle de vie (`accepts_new_session`) : un adaptateur
@@ -105,9 +110,11 @@ L'annulation est coopérative : avant une étape, elle empêche son exécution ;
 
 **Reprise :** M9 ne fournit pas de reprise d'une session terminale ni de rollback des effets déjà réalisés par un adaptateur. Après échec ou annulation, le client peut soumettre une nouvelle session avec un nouveau plan ; la stratégie de reprise, la reconstruction de l'état du modèle et l'idempotence des étapes sont à la charge de l'adaptateur et ne sont pas garanties par le cœur commun.
 
+**Rejeu d'étape (`DiffusionRetryPolicy`, issue #34) :** c'est le seul mode de reprise du cœur, et il reste dans le processus, la session et l'adaptateur d'origine. Une étape qui échoue avec `DiffusionStepError::Retryable` peut être rejouée sur le même `DiffusionTaskId` tant que le budget (`max_retries_per_step`, capturé à `submit`, 0 = comportement d'origine) n'est pas épuisé. Le rejeu est refusé : après une extinction de session (le successeur est déjà `Cancelled`), sur `CommitBlock` (frontière non idempotente), sur `BlockRejected` (décision de validation, pas une panne), et sur `Fatal`. La reprise est déterministe : `run_one(key, adapter)` rejoue l'étape en attente avant toute nouvelle sélection, sans empiéter sur le reste du graphe ; l'annulation est vérifiée avant le rejeu. En cas de rejet explicite (`BlockRejected` à `ValidateBlock`), la session termine `Failed` immédiatement, le bloc n'est jamais committé, et la métrique `blocks_rejected` le distingue des pannes (`steps_failed`).
+
 ## Télémétrie CPU
 
-Les compteurs sont déterministes pour une séquence donnée : sessions soumises/terminées/échouées/annulées, sessions fermées encore retenues (`retained_sessions()`, `retained_tasks()`), étapes commencées/terminées/échouées/annulées/sautées, notifications terminales échouées (`cleanups_failed`), blocs soumis, commités et toujours dus. Une étape en attente annulée par l'annulation d'une session est comptée dans `steps_cancelled` ; les étapes dépendantes annulées à la suite d'un échec sont également comptées. Une étape qui a réussi avant l'observation de l'annulation reste comptée comme terminée. `steps_skipped` ne se confond jamais avec `steps_completed` : un pas sauté n'est du travail effectif ni pour les étapes, ni pour les blocs. `cleanups_failed` cumule les échecs d'`on_session_end`, y compris ceux des adaptateurs sans état, et n'est jamais remis à zéro implicitement. `blocks_completed` ne compte que les `CommitBlock` réellement exécutés : une session annulée ou échouée n'y ajoute jamais de bloc. `blocks_pending` est une jauge calculée à la lecture : blocs non committés appartenant aux sessions non terminales ; les blocs d'une session échouée ou annulée ne restent pas « en attente ».
+Les compteurs sont déterministes pour une séquence donnée : sessions soumises/terminées/échouées/annulées, sessions fermées encore retenues (`retained_sessions()`, `retained_tasks()`), étapes commencées/terminées/échouées/annulées/sautées, notifications terminales échouées (`cleanups_failed`), blocs soumis, commités et toujours dus, rejeux accordés (`steps_retried`) et rejets de bloc explicites (`blocks_rejected`, issue #34). Un rejeu n'incrémente pas `steps_started` (le scheduler ne redémarre pas la tâche) et ne compte jamais deux fois dans `steps_failed` (l'épuisement du budget est l'échec définitif de l'étape) ; les durées `*_duration_ns` cumulent en revanche chaque tentative, qui est du temps d'exécuteur réel. Une étape en attente annulée par l'annulation d'une session est comptée dans `steps_cancelled` ; les étapes dépendantes annulées à la suite d'un échec sont également comptées. Une étape qui a réussi avant l'observation de l'annulation reste comptée comme terminée. `steps_skipped` ne se confond jamais avec `steps_completed` : un pas sauté n'est du travail effectif ni pour les étapes, ni pour les blocs. `cleanups_failed` cumule les échecs d'`on_session_end`, y compris ceux des adaptateurs sans état, et n'est jamais remis à zéro implicitement. `blocks_completed` ne compte que les `CommitBlock` réellement exécutés : une session annulée ou échouée n'y ajoute jamais de bloc. `blocks_pending` est une jauge calculée à la lecture : blocs non committés appartenant aux sessions non terminales ; les blocs d'une session échouée ou annulée ne restent pas « en attente ».
 
 Les durées `*_duration_ns` sont des mesures monotones du seul appel `DiffusionExecutor::execute_step`, classées par phase. `execution_duration_ns` est leur somme. Elles excluent l'attente dans le scheduler et le temps de préparation du scheduler ; elles sont diagnostiques, non déterministes entre exécutions et ne pilotent ni l'ordre des tâches ni les transitions. Aucun compteur VRAM, CUDA ou GPU n'est synthétisé par ce module.
 
@@ -130,14 +137,21 @@ sequenceDiagram
         Orchestrator->>Scheduler: start_next(Compute) de la session liée
         Scheduler-->>Orchestrator: task_id
         Orchestrator->>Adapter: execute_step(step)
-        Adapter-->>Orchestrator: Executed / Skipped / erreur
+        Adapter-->>Orchestrator: Executed / Skipped / DiffusionStepError
         alt étape exécutée
             Orchestrator->>Scheduler: complete(task_id)
             Orchestrator->>Orchestrator: actualise progression et métriques
+            Orchestrator->>Scheduler: requeue_ready_last(successeur) (fairness #33)
         else étape sautée
             Orchestrator->>Scheduler: complete(task_id)
             Orchestrator->>Orchestrator: steps_skipped, aucun bloc avancé
-        else erreur
+        else Retryable et budget disponible (hors Commit)
+            Orchestrator->>Orchestrator: pending_retry ; steps_retried += 1 ; tâche reste Running
+            Orchestrator-->>Client: StepRetryScheduled (le prochain run_one rejoue la même étape)
+        else BlockRejected à ValidateBlock
+            Orchestrator->>Scheduler: fail(task_id) ; annule les dépendants
+            Orchestrator->>Orchestrator: blocks_rejected += 1 ; le bloc ne sera jamais committé
+        else erreur définitive (Fatal / budget épuisé)
             Orchestrator->>Scheduler: fail(task_id)
             Orchestrator->>Scheduler: annule les dépendants
         end
@@ -161,4 +175,4 @@ sequenceDiagram
 
 ## Validation
 
-Les tests unitaires et d'intégration CPU couvrent la validation du plan, l'ordre multi-blocs, le FIFO inter-sessions, l'isolation des échecs, la propagation d'échec, l'annulation avant admission et à une frontière sûre, la progression des blocs après commit, l'absence de bloc compté pour un pas sauté ou annulé, la liaison session↔exécuteur (refus d'adaptateur étranger, de clé étrangère, de clé retirée et de double clé vivante ; instance déplacée acceptée, instance neuve à adresse recyclée refusée), le refus de ré-enregistrer une instance fermée (`ExecutorInstanceSealed`, testé avec l'adaptateur Clover réel et avec un adaptateur de test à cycle refermé), le routage de la notification terminale à l'adaptateur propriétaire seul, le report et la relance d'une notification en échec avec libération unique, le retrait de la clé à la récupération, la séparation des espaces d'identifiants de tâches, et les compteurs et durées par phase. Les tests CPU sont indépendants de CUDA. La validation matérielle RTX 5090 n'est pas un gate M9, car cette phase ajoute uniquement le contrôle de flux et des contrats CPU.
+Les tests unitaires et d'intégration CPU couvrent la validation du plan, l'ordre multi-blocs, le FIFO inter-sessions, l'isolation des échecs, la propagation d'échec, l'annulation avant admission et à une frontière sûre, la progression des blocs après commit, l'absence de bloc compté pour un pas sauté ou annulé, la liaison session↔exécuteur (refus d'adaptateur étranger, de clé étrangère, de clé retirée et de double clé vivante ; instance déplacée acceptée, instance neuve à adresse recyclée refusée), le refus de ré-enregistrer une instance fermée (`ExecutorInstanceSealed`, testé avec l'adaptateur Clover réel et avec un adaptateur de test à cycle refermé), le routage de la notification terminale à l'adaptateur propriétaire seul, le report et la relance d'une notification en échec avec libération unique, le retrait de la clé à la récupération, la séparation des espaces d'identifiants de tâches, la rotation équitable inter-sessions (issue #33 : alternance A/B/C déterministe, absence de starvation, priorité conservée, retrait propre après échec/annulation — `tests/issue_33_fair_round_robin.rs`), le contrat d'erreur typée et le rejeu borné (issue #34 : `Retryable` rejoué sur la même tâche et la même instance, `BlockRejected` accepté seulement à `ValidateBlock` et jamais committé, rejeu refusé après extinction de session ou hors phase de préparation, épuisement du budget, absence de double comptage — `tests/issue_34_strategy_contract.rs`), et les compteurs et durées par phase. Les tests CPU sont indépendants de CUDA. La validation matérielle RTX 5090 n'est pas un gate M9, car cette phase ajoute uniquement le contrôle de flux et des contrats CPU.

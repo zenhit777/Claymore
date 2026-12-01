@@ -21,8 +21,8 @@ use std::cell::Cell;
 use claymore_runtime::{
     AdapterInstanceId, BlockId, CancellationToken, DiffusionError, DiffusionExecutor,
     DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionSessionSnapshot,
-    DiffusionSessionState, DiffusionStep, DiffusionStepOutcome, GenerationStrategy, RequestInput,
-    RuntimeConfig, ScheduledRuntime,
+    DiffusionSessionState, DiffusionStep, DiffusionStepError, DiffusionStepOutcome,
+    GenerationStrategy, RequestInput, RuntimeConfig, ScheduledRuntime,
 };
 use claymore_runtime::{ExecutionContext, RequestOutput};
 use claymore_scheduler::{SchedulerConfig, TaskPriority, TaskState};
@@ -55,7 +55,10 @@ struct TaggedRecorder {
 }
 
 impl DiffusionExecutor for TaggedRecorder {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         self.calls.push(step);
         Ok(DiffusionStepOutcome::Executed)
     }
@@ -291,7 +294,10 @@ fn p7_diffusion_task_ids_must_not_reach_the_request_scheduler() {
     #[derive(Default)]
     struct Runner(Cell<usize>, AdapterInstanceId);
     impl DiffusionExecutor for Runner {
-        fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        fn execute_step(
+            &mut self,
+            _step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
             self.0.set(self.0.get() + 1);
             Ok(DiffusionStepOutcome::Executed)
         }
@@ -336,7 +342,10 @@ struct RetryCleanupRecorder {
 }
 
 impl DiffusionExecutor for RetryCleanupRecorder {
-    fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        _step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         Ok(DiffusionStepOutcome::Executed)
     }
 
@@ -665,7 +674,10 @@ struct OneShotRecorder {
 }
 
 impl DiffusionExecutor for OneShotRecorder {
-    fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         self.calls.push(step);
         Ok(DiffusionStepOutcome::Executed)
     }

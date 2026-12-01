@@ -28,8 +28,8 @@ use std::cell::Cell;
 use claymore_runtime::{
     AdapterInstanceId, BlockId, CancellationToken, DiffusionError, DiffusionExecutor,
     DiffusionPlan, DiffusionRunOutcome, DiffusionSessionId, DiffusionSessionState, DiffusionStep,
-    DiffusionStepOutcome, ExecutionContext, GenerationStrategy, RequestInput, RequestOutput,
-    RuntimeConfig, ScheduledRuntime, ScheduledRuntimeError,
+    DiffusionStepError, DiffusionStepOutcome, ExecutionContext, GenerationStrategy, RequestInput,
+    RequestOutput, RuntimeConfig, ScheduledRuntime, ScheduledRuntimeError,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -85,7 +85,10 @@ impl Recorder {
 }
 
 impl DiffusionExecutor for Recorder {
-    fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        _step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         self.calls.set(self.calls.get() + 1);
         Ok(DiffusionStepOutcome::Executed)
     }
@@ -117,7 +120,8 @@ fn drive_to_terminal(
             DiffusionRunOutcome::SessionCompleted { .. }
             | DiffusionRunOutcome::StepFailed { .. }
             | DiffusionRunOutcome::SessionCancelled { .. } => return,
-            DiffusionRunOutcome::StepCompleted { .. } => {}
+            DiffusionRunOutcome::StepCompleted { .. }
+            | DiffusionRunOutcome::StepRetryScheduled { .. } => {}
             DiffusionRunOutcome::Idle => {
                 panic!("session went idle before its terminal outcome")
             }

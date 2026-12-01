@@ -25,7 +25,7 @@ use std::{cell::RefCell, rc::Rc};
 use claymore_runtime::{
     AdapterInstanceId, BlockId, CancellationToken, DiffusionError, DiffusionExecutor,
     DiffusionExecutorKey, DiffusionOrchestrator, DiffusionPlan, DiffusionRunOutcome, DiffusionStep,
-    DiffusionStepOutcome, DiffusionTaskId,
+    DiffusionStepError, DiffusionStepOutcome, DiffusionTaskId,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -68,7 +68,10 @@ impl TaggedRecorder {
 }
 
 impl DiffusionExecutor for TaggedRecorder {
-    fn execute_step(&mut self, _step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+    fn execute_step(
+        &mut self,
+        _step: DiffusionStep,
+    ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
         let index = self
             .calls
             .borrow()
@@ -278,9 +281,14 @@ fn b_higher_priority_session_keeps_precedence_across_rotation() {
 fn c_a_failed_session_leaves_the_rotation_and_others_progress() {
     struct FailFirst(TaggedRecorder);
     impl DiffusionExecutor for FailFirst {
-        fn execute_step(&mut self, step: DiffusionStep) -> Result<DiffusionStepOutcome, String> {
+        fn execute_step(
+            &mut self,
+            step: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
             if matches!(step, DiffusionStep::PrepareBlock { .. }) {
-                return Err("injected first-step failure".to_owned());
+                return Err(DiffusionStepError::Fatal(
+                    "injected first-step failure".to_owned(),
+                ));
             }
             self.0.execute_step(step)
         }
