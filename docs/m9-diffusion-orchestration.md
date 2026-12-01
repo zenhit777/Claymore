@@ -40,7 +40,7 @@ Le module `claymore_runtime::diffusion` expose :
 
 1. Chaque bloc suit strictement préparation → une ou plusieurs itérations de débruitage → validation → commit.
 2. Les blocs d'un plan sont traités dans l'ordre croissant de leur identifiant.
-3. Les étapes d'une session forment une chaîne de dépendances dans une instance dédiée de `Scheduler`. `ScheduledRuntime` expose une façade pour soumettre, exécuter et annuler ces sessions avec la même configuration validée que le scheduler des requêtes/transferts. À priorité égale, les sessions sont FIFO par admission : une chaîne déjà soumise passe avant la chaîne soumise ensuite ; il n'y a pas d'entrelacement ni de garantie d'équité dans M9.
+3. Les étapes d'une session forment une chaîne de dépendances dans le graphe de tâches du `Scheduler` (graphe partagé avec les requêtes et les files transfert/prefetch depuis l'issue #37). `ScheduledRuntime` expose une façade pour soumettre, exécuter et annuler ces sessions avec la même configuration validée que le scheduler des requêtes/transferts. À priorité égale, la rotation inter-sessions est équitable (issue #33) : les premières étapes suivent l'ordre d'admission, puis chaque étape effectivement terminée renvoie son successeur en fin de file prête ; les sessions admissibles s'entrelacent donc étape par étape et aucune ne monopolise la file jusqu'à sa terminaison. L'ordre du scheduler reste priorité décroissante puis FIFO par arrivée dans la file prête ; une session terminée, échouée ou annulée quitte immédiatement la rotation.
 4. Le scheduler dédié ne transporte que des identifiants et des dépendances. Les tenseurs, buffers, événements CUDA et poids restent possédés par les couches d'exécution et de mémoire.
 5. L'annulation est coopérative et observée aux frontières d'étapes. Une étape en cours n'est pas déclarée annulée avant le retour de l'exécuteur.
 6. Une erreur d'étape échoue la session et le scheduler annule les étapes dépendantes restantes.
@@ -89,7 +89,7 @@ Conséquences explicites : pas d'ordonnancement global entre requêtes et diffus
 
 Ce qui est déjà séparé : les identifiants. Le scheduler de diffusion manipule des `DiffusionTaskId` et l'orchestrateur n'expose que ce type ; les `TaskId` bruts du scheduler de requêtes ne sortent pas de `ScheduledRuntime`, aucune API publique ne les admet ni ne les retourne en entrée diffusion, et les deux espaces sont disjoint à l'exécution (aucune tâche ne porte le même identifiant dans les deux files). La décision d'un graphe unique et du type d'identifiant commun reste une décision d'architecture (issue #37) et n'est pas prise ici.
 
-À priorité égale, les sessions de diffusion sont FIFO : toutes les étapes de la première session admise précèdent celles de la suivante. Une politique round-robin/équité est hors périmètre de cette version.
+À priorité égale, la rotation inter-sessions est équitable (issue #33) : la chaîne complète est pré-admise, mais chaque étape terminée renvoie son successeur en fin de file prête (`Scheduler::requeue_ready_last`). Un hôte qui pilote la rotation à l'équité (`DiffusionOrchestrator::ready_steps`, puis la session propriétaire de la tête) obtient un entrelacement déterministe A,B,C,A,B,C… ; la priorité relative reste strictement antérieure au FIFO. Les tests `tests/issue_33_fair_round_robin.rs` épinglent alternance à deux sessions, absence de starvation à trois sessions, priorité conservée, retrait propre après échec/annulation, liaison adaptateur/session préservée sous entrelacement, et déterminisme de la séquence de résultats.
 
 
 

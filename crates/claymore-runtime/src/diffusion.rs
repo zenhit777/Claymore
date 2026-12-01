@@ -633,8 +633,13 @@ impl DiffusionOrchestrator {
     }
 
     /// Admit a plan as a serial dependency chain bound to `executor`.
-    /// Equal-priority sessions are FIFO by admission: an earlier session's full
-    /// chain precedes a later session. Higher-priority ready work may run first.
+    /// Higher-priority ready work runs first. At equal priority the rotation
+    /// is fair (issue #33): the first steps are ordered by admission, and
+    /// after each effectively completed step the driving session's successor
+    /// is requeued to the tail of the ready queue, so no session monopolises
+    /// the queue until its plan terminates and independent sessions
+    /// interleave step by step. A terminated, failed or cancelled session
+    /// leaves the rotation immediately (its steps are no longer `Ready`).
     ///
     /// One key serves exactly one session: a second submit on a key whose
     /// session has not been reclaimed yet is rejected with
@@ -888,6 +893,23 @@ impl DiffusionOrchestrator {
                 // task completes whatever the adapter reported, and the plan
                 // advances so a stopped adapter still closes its session.
                 self.scheduler.borrow_mut().complete(raw_task_id)?;
+                // Fair inter-session rotation (issue #33): completing this step
+                // has made the session's next chained step `Ready`; requeuing
+                // it to the tail lets the other equal-priority sessions' ready
+                // steps be selected first, so a session never monopolises the
+                // ready queue until its plan terminates. The operation is
+                // inert for a missing successor, for a session cancelled right
+                // after this step (its successors are already cancelled), and
+                // across priority bands, so the scheduler ordering contract —
+                // priority-descending, FIFO by ready-queue arrival — is kept.
+                if let Some(next_task) = self
+                    .sessions
+                    .get(&session_id)
+                    .and_then(|session| session.tasks.get(index + 1))
+                    .copied()
+                {
+                    self.scheduler.borrow_mut().requeue_ready_last(next_task)?;
+                }
                 // Account for effective work only (P10): a short-circuited step
                 // never counts as a completed step nor commits its block.
                 match outcome {
@@ -1324,6 +1346,25 @@ impl DiffusionOrchestrator {
         self.task_index.contains_key(&task_id)
     }
 
+    /// The orchestrator's own ready steps in scheduler selection order
+    /// (priority-descending, FIFO by ready-queue arrival) — exactly the order
+    /// a cross-session driver would consume them (issue #33). On the shared
+    /// graph, foreign work (opaque requests) is excluded: only step tasks of
+    /// live sessions bound to this orchestrator are listed. A fair host drives
+    /// the head of this rotation; a terminated, failed or cancelled session
+    /// leaves it immediately, and after each completed step the driving
+    /// session's successor re-arrives at the tail, so equal-priority sessions
+    /// alternate. Observation only: nothing is started.
+    pub fn ready_steps(&self) -> Vec<DiffusionTaskId> {
+        self.scheduler
+            .borrow()
+            .ready_tasks(TaskKind::Compute)
+            .into_iter()
+            .filter(|task_id| self.task_index.contains_key(task_id))
+            .map(DiffusionTaskId)
+            .collect()
+    }
+
     /// The ordered scheduler identities of one session's plan steps. Ids are
     /// known at admission (the whole chain is submitted up-front), so a host
     /// can wire cross-domain dependencies — e.g. make a device transfer
@@ -1664,8 +1705,13 @@ mod tests {
         assert_eq!(orchestrator.scheduler().ready_count(TaskKind::Compute), 0);
     }
 
+    /// A host that drives one key exclusively runs that session to completion
+    /// and cannot consume the other session's steps: the fairness rotation
+    /// (issue #33) governs the ready queue's selection order, not an
+    /// obligation to interleave across separate owners. Cross-session
+    /// alternation is proven in `tests/issue_33_fair_round_robin.rs`.
     #[test]
-    fn equal_priority_sessions_are_fifo_and_not_interleaved() {
+    fn driving_one_key_to_completion_leaves_the_other_session_queued() {
         let mut orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default()).unwrap();
         let mut recorder_a = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
         let recorder_b = Recorder(RefCell::new(Vec::new()), AdapterInstanceId::new());
