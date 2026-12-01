@@ -97,8 +97,8 @@ fn configured_rate_limit_returns_429_after_the_allowance() {
     config.rate_limit_per_minute = 1;
     let mut server = LocalHttpServer::bind(config, Backend).unwrap();
 
-    let first = exchange(&mut server, "GET /v1/models HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n");
+    let first = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     assert!(first.starts_with("HTTP/1.1 200"));
-    let second = exchange(&mut server, "GET /v1/models HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n");
+    let second = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     assert!(second.starts_with("HTTP/1.1 429"));
 }
