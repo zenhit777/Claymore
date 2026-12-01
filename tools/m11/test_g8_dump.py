@@ -17,15 +17,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import torch  # noqa: E402
-
 import g8_dump as tool  # noqa: E402
+
+# The dumper needs torch at execution time, but the repository CI runs this
+# suite without torch: keep the torch-dependent groups skipped there.
+torch = tool.torch  # noqa: E402
+needs_torch = unittest.skipIf(torch is None, "torch is not installed")
 
 
 def make_manifest_entry(root: Path, name: str, tensor) -> dict:
     return tool.write_tensor(root, name, tensor)
 
 
+@needs_torch
 class DtypeTable(unittest.TestCase):
     def test_supported_dtypes(self):
         for dtype, code, itemsize in (
@@ -42,6 +46,7 @@ class DtypeTable(unittest.TestCase):
             tool.dtype_code(torch.float64)
 
 
+@needs_torch
 class TensorDump(unittest.TestCase):
     def test_entry_fields_and_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,6 +91,7 @@ def _non_cpu_like():
     return Fake()
 
 
+@needs_torch
 class LayoutMapping(unittest.TestCase):
     def test_kv_token_major_documented(self):
         # The Rust side performs upstream [1, heads, tokens, dim] -> backend

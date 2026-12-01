@@ -43,7 +43,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-import torch
+try:
+    import torch
+except ImportError:  # CI: the tools unit tests run without torch installed.
+    torch = None
 
 SOURCE_REVISION = "4b0402b65e523d0183a14c431955438714cb16ff"
 SOURCE_FILE = "modeling_clover_moe.py"
@@ -52,7 +55,7 @@ SAMPLING_FILE = "sampling_clover_moe.py"
 PROMPT_TOKEN_IDS = [151_644, 872, 198, 9_707]
 CONTINUATION_TOKEN_ID = 9_707
 
-_DTYPE_CODES: dict[torch.dtype, tuple[str, int]] = {
+_DTYPE_CODES: "dict[torch.dtype, tuple[str, int]]" = {} if torch is None else {
     torch.bfloat16: ("bf16-u16", 2),
     torch.float32: ("f32", 4),
     torch.int64: ("i64", 8),
@@ -203,11 +206,11 @@ def provenance_skeleton(pass_id: str, prompt_token_ids: list[int],
         "config_sha256": "",
         "index_sha256": "",
         "attention_backend": "",
-        "torch_version": torch.__version__,
+        "torch_version": torch.__version__ if torch else None,
         "python_version": platform.python_version(),
         "platform": platform.platform(),
-        "torch_num_threads": torch.get_num_threads(),
-        "cuda_used": torch.cuda.is_initialized(),
+        "torch_num_threads": torch.get_num_threads() if torch else None,
+        "cuda_used": torch.cuda.is_initialized() if torch else None,
     }
 
 

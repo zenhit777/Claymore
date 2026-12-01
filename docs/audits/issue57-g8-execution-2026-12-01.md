@@ -208,7 +208,7 @@ fichiers) :
 | `docs/audits/logs/issue-57-g8-a3-sdpa-pinned-2026-12-01.txt` | `271542a52e2f7d260fec6c81d88833c106238f3dcc0bd7d8f4a2ee9606755588` |
 | `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` | `50ac6d122e3a342609a87894c5f398936ea02a14ce1abb3e49b207991b5c3600` |
 | `docs/audits/issue57-g8-table-2026-12-01.md` | `dc7baf82cfc970d96465bb61c3e080401a31fbf6d381e35706e3935d05b859ec` |
-| `tools/m11/g8_dump.py` | `f9c642419192b726afd1e7454adb7bd7193e408154ec1fe8e88c958d4ff8f2ea` |
+| `tools/m11/g8_dump.py` (digest post-garde d'import torch pour la CI sans torch ; comportement numérique des dumps inchangé — les dumps publiés ont été produits avant cette garde, qui n'affecte que l'environnement d'exécution) | `2028fa823d68259ef477994d889d2087f3de19d418e572b6b1aaa994723e1e33` |
 | `tools/m11/g8_report.py` | `8b2fd41dc2c96489470b60779ed177372a8116e028fdfa908d5f4cd4f8a57f67` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
 | `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` | `894dde60c55ba48e5054f69dd5f12631a55a4760d29317c6de8b3221535b44ec` |
