@@ -1586,15 +1586,34 @@ struct FullGraphRecorder<'a, B> {
     pinned: Option<Vec<PinnedLayerRows>>,
     hidden_before: Vec<Vec<Bf16>>,
     swapped: usize,
+    variant: G85Variant,
+    router_weights: Vec<Vec<Bf16>>,
+    hidden_size: usize,
+    num_experts: usize,
 }
 
 impl<'a, B> FullGraphRecorder<'a, B> {
     fn new(inner: &'a mut B, pinned: Option<Vec<PinnedLayerRows>>) -> Self {
+        Self::with_variant(inner, pinned, G85Variant::Baseline, Vec::new(), 0, 0)
+    }
+
+    fn with_variant(
+        inner: &'a mut B,
+        pinned: Option<Vec<PinnedLayerRows>>,
+        variant: G85Variant,
+        router_weights: Vec<Vec<Bf16>>,
+        hidden_size: usize,
+        num_experts: usize,
+    ) -> Self {
         FullGraphRecorder {
             inner,
             pinned,
             hidden_before: Vec::new(),
             swapped: 0,
+            variant,
+            router_weights,
+            hidden_size,
+            num_experts,
         }
     }
 
@@ -1628,7 +1647,14 @@ impl<B: CloverGraphBackend> CloverGraphBackend for FullGraphRecorder<'_, B> {
         valid: &[bool],
         preview: bool,
     ) -> Result<CloverActivation, String> {
-        self.inner.forward_gdn(layer, input, valid, preview)
+        let perturbed = match self.variant {
+            G85Variant::LayerZeroInputUlp { seed, up } if layer == 0 => {
+                g85_apply_layer_zero_input_perturbation(input, seed, up)
+            }
+            _ => None,
+        };
+        self.inner
+            .forward_gdn(layer, perturbed.as_ref().unwrap_or(input), valid, preview)
     }
 
     fn forward_full_attention(
@@ -1640,8 +1666,20 @@ impl<B: CloverGraphBackend> CloverGraphBackend for FullGraphRecorder<'_, B> {
         positions: &[usize],
         preview: bool,
     ) -> Result<CloverActivation, String> {
-        self.inner
-            .forward_full_attention(layer, input, valid, prefix_valid, positions, preview)
+        let perturbed = match self.variant {
+            G85Variant::LayerZeroInputUlp { seed, up } if layer == 0 => {
+                g85_apply_layer_zero_input_perturbation(input, seed, up)
+            }
+            _ => None,
+        };
+        self.inner.forward_full_attention(
+            layer,
+            perturbed.as_ref().unwrap_or(input),
+            valid,
+            prefix_valid,
+            positions,
+            preview,
+        )
     }
 
     fn router_logits(
@@ -1649,7 +1687,26 @@ impl<B: CloverGraphBackend> CloverGraphBackend for FullGraphRecorder<'_, B> {
         layer: usize,
         input: &CloverActivation,
     ) -> Result<Vec<f32>, String> {
-        self.inner.router_logits(layer, input)
+        let mut logits = match self.variant {
+            G85Variant::RouterOrder(order) => {
+                let weights = self.router_weights.get(layer).ok_or_else(|| {
+                    format!("L{layer}: G8.5 router-order weights were not loaded")
+                })?;
+                g85_project_router_logits_ordered(
+                    input.values(),
+                    input.tokens(),
+                    self.hidden_size,
+                    self.num_experts,
+                    weights,
+                    order,
+                )
+            }
+            _ => self.inner.router_logits(layer, input)?,
+        };
+        if let G85Variant::RouterLogitsUlp { seed, up } = self.variant {
+            g85_apply_router_ulp_perturbation(&mut logits, layer, seed, up);
+        }
+        Ok(logits)
     }
 
     fn forward_moe(
