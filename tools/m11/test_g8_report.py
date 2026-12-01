@@ -157,5 +157,22 @@ class PreregisteredGateContract(unittest.TestCase):
         self.assertEqual(summary["verdict"], "G8.4 satisfied")
 
 
+    def test_duplicate_manifest_entries_are_rejected(self):
+        duplicate = {"files": [{"file": "a", "sha256": "x"},
+                               {"file": "a", "sha256": "x"}]}
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            tool.require_identical_manifests(duplicate, duplicate)
+
+    def test_two_journal_assembly_preserves_exact_passes(self):
+        m, rows = self._two_complete_passes()
+        a = [r for r in rows if r["pass"] == "run-a"]
+        b = [r for r in rows if r["pass"] == "run-b"]
+        merged, actual_matrix = tool.assemble([
+            journal("run-a", a, m), journal("run-b", b, m)
+        ])
+        self.assertEqual(len(merged), 1400)
+        self.assertEqual(actual_matrix, m)
+
+
 if __name__ == "__main__":
     unittest.main()
