@@ -134,6 +134,7 @@ fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String
 /// Supported: text-only messages and max_tokens (or max_completion_tokens).
 /// Streaming and sampling/tool/structured-output controls are rejected.
 pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
+    reject_unknown_fields(value, &["model", "messages", "max_tokens", "max_completion_tokens", "stream"])?;
     reject_unsupported(value, &[
         ("tools", false), ("tool_choice", false), ("temperature", false),
         ("top_p", false), ("stop", false), ("n", false),
@@ -149,13 +150,15 @@ pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
     let model = required_string(value, "model")?.to_owned();
     let messages = value.get("messages").and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
-    reject_unknown_message_fields(messages)?;\n    let prompt = normalize_messages(None, messages)?;
+    reject_unknown_message_fields(messages)?;
+    let prompt = normalize_messages(None, messages)?;
     Ok(NormalizedRequest { model, prompt, max_new_tokens: max_tokens(value)? })
 }
 
 /// Validate an Anthropic Messages request. Tool use, streaming, multimodal
 /// blocks and sampling controls are not silently discarded.
 pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiError> {
+    reject_unknown_fields(value, &["model", "messages", "max_tokens", "system", "stream"])?;
     reject_unsupported(value, &[
         ("tools", false), ("tool_choice", false), ("temperature", false),
         ("top_p", false), ("top_k", false), ("stop_sequences", false),
@@ -167,6 +170,7 @@ pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiE
     let model = required_string(value, "model")?.to_owned();
     let messages = value.get("messages").and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
+    reject_unknown_message_fields(messages)?;
     let system = match value.get("system") {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(text.as_str()),
