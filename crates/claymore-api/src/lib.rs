@@ -251,6 +251,98 @@ fn error_parts(error: &ApiError) -> (String, &'static str, Option<&'static str>,
     }
 }
 
+
+/// Result produced by a real model backend. Token counts are supplied by the
+/// backend tokenizer and are never guessed by the protocol layer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedText {
+    pub text: String,
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+}
+
+/// Owner-thread model execution boundary. Implementations must expose only
+/// models that are loaded and currently able to accept inference.
+pub trait InferenceBackend {
+    fn available_models(&self) -> Vec<ModelDescriptor>;
+    fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError>;
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApiResponse {
+    pub status: u16,
+    pub body: Value,
+}
+
+impl ApiResponse {
+    fn success(body: Value) -> Self {
+        Self { status: 200, body }
+    }
+
+    fn failure(error: &ApiError, anthropic: bool) -> Self {
+        let status = match error {
+            ApiError::ModelNotFound(_) => 404,
+            ApiError::ModelUnavailable => 503,
+            ApiError::RequestTooLarge => 413,
+            ApiError::Unauthorized => 401,
+            ApiError::RateLimited => 429,
+            ApiError::ExecutionFailed => 500,
+            _ => 400,
+        };
+        let body = if anthropic { anthropic_error(error) } else { openai_error(error) };
+        Self { status, body }
+    }
+}
+
+/// Provider adapters over a single model backend. Methods are synchronous on
+/// purpose: the caller must invoke them on the runtime owner thread because
+/// current model hosts and schedulers are not Send/Sync.
+pub struct ApiService<B: InferenceBackend> {
+    backend: B,
+}
+
+impl<B: InferenceBackend> ApiService<B> {
+    pub fn new(backend: B) -> Self {
+        Self { backend }
+    }
+
+    pub fn handle_models(&self) -> ApiResponse {
+        ApiResponse::success(list_models(&self.backend.available_models()))
+    }
+
+    pub fn handle_openai_chat(&mut self, body: &Value) -> ApiResponse {
+        let request = match parse_openai_chat(body) {
+            Ok(request) => request,
+            Err(error) => return ApiResponse::failure(&error, false),
+        };
+        self.execute(request, false)
+    }
+
+    pub fn handle_anthropic_messages(&mut self, body: &Value) -> ApiResponse {
+        let request = match parse_anthropic_messages(body) {
+            Ok(request) => request,
+            Err(error) => return ApiResponse::failure(&error, true),
+        };
+        self.execute(request, true)
+    }
+
+    fn execute(&mut self, request: NormalizedRequest, anthropic: bool) -> ApiResponse {
+        let available = self.backend.available_models();
+        if !available.iter().any(|model| model.id == request.model) {
+            return ApiResponse::failure(&ApiError::ModelNotFound(request.model), anthropic);
+        }
+        let model = request.model.clone();
+        let request_id = format!("local-{}", std::process::id());
+        match self.backend.generate(&request) {
+            Ok(output) if anthropic => ApiResponse::success(anthropic_response(
+                &model, &output.text, &request_id, output.input_tokens, output.output_tokens,
+            )),
+            Ok(output) => ApiResponse::success(openai_response(&model, &output.text, &request_id)),
+            Err(error) => ApiResponse::failure(&error, anthropic),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
