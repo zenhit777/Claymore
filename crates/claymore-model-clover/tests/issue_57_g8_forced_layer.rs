@@ -2439,12 +2439,8 @@ mod g85_tests {
             hidden: 4,
             final_norm_calls: 0,
         };
-        let raw_hidden = CloverActivation::new(
-            1,
-            4,
-            vec![Bf16::from_f32(3.0); 4],
-        )
-        .expect("raw residual hidden");
+        let raw_hidden =
+            CloverActivation::new(1, 4, vec![Bf16::from_f32(3.0); 4]).expect("raw residual hidden");
         let normalized_hidden = {
             let mut recorder = FullGraphRecorder::new(&mut backend, None);
             recorder.final_norm(&raw_hidden).expect("final norm")
