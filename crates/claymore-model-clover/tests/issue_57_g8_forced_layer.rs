@@ -2147,7 +2147,8 @@ fn g8_5_full_graph_natural_vs_injected() {
                 let mut row = Map::new();
                 row.insert("kind".to_owned(), Value::from("full_graph"));
                 row.insert("pass".to_owned(), Value::from(pass_id.as_str()));
-                row.insert("arm".to_owned(), Value::from(arm));
+                row.insert("arm".to_owned(), Value::from(arm.as_str()));
+                row.insert("variant".to_owned(), Value::from(variant.label()));
                 row.insert("attention".to_owned(), Value::from(attention_label));
                 row.insert("subpass".to_owned(), Value::from(subpass.as_str()));
                 row.insert("layer".to_owned(), Value::from("final_logits"));
