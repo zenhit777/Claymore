@@ -1962,6 +1962,12 @@ fn g8_5_full_graph_natural_vs_injected() {
             );
             let vocabulary = logits_shape[1];
             assert_eq!(upstream_logits.len(), tokens * vocabulary);
+            let upstream_state = g85_upstream_state(&dump, subpass, &config);
+            let mut baseline_injected: Option<(
+                Vec<Vec<Bf16>>,
+                Vec<f32>,
+                G85StateSnapshot,
+            )> = None;
             let mut arms: Vec<(String, G85Variant, bool)> = vec![
                 ("natural".to_owned(), G85Variant::Baseline, false),
                 ("injected".to_owned(), G85Variant::Baseline, true),
@@ -2015,7 +2021,10 @@ fn g8_5_full_graph_natural_vs_injected() {
                 let normalized = backend.final_norm(&activation).expect("final norm");
                 let logits = backend.lm_head(&normalized).expect("lm_head");
                 let layer_outputs = g85_layer_outputs(&hidden_before, activation.values());
+                let state = g85_snapshot(&backend, layers);
                 let mut worst = 0.0f64;
+                let mut worst_state = 0.0f64;
+                let mut worst_variant_delta = 0.0f64;
                 for (layer, (actual, reference)) in
                     layer_outputs.iter().zip(references.iter()).enumerate()
                 {
@@ -2055,6 +2064,53 @@ fn g8_5_full_graph_natural_vs_injected() {
                         Value::from(metrics.non_finite as u64),
                     );
                     journal_rows.push(Value::Object(row));
+                }
+                for layer in 0..layers {
+                    let state_metrics: Vec<(&str, &[f32], &[f32])> =
+                        if config.layer_types[layer] == LayerType::LinearAttention {
+                            vec![
+                                (
+                                    "gdn_conv_state",
+                                    &state.conv[layer],
+                                    &upstream_state.conv[layer],
+                                ),
+                                (
+                                    "gdn_ssm_state",
+                                    &state.ssm[layer],
+                                    &upstream_state.ssm[layer],
+                                ),
+                            ]
+                        } else {
+                            vec![
+                                ("kv_key", &state.keys[layer], &upstream_state.keys[layer]),
+                                ("kv_value", &state.values[layer], &upstream_state.values[layer]),
+                            ]
+                        };
+                    for (metric, actual, reference) in state_metrics {
+                        let measured = measure(actual, reference);
+                        worst = worst.max(measured.rel_l2);
+                        worst_state = worst_state.max(measured.rel_l2);
+                        if measured.non_finite > 0 {
+                            non_finite.push(format!(
+                                "{pass_id}/{subpass}/{attention_label}/{arm}/L{layer:02}/{metric}"
+                            ));
+                        }
+                        journal_rows.push(json!({
+                            "kind": "full_graph_state",
+                            "pass": pass_id,
+                            "arm": arm,
+                            "variant": variant.label(),
+                            "attention": attention_label,
+                            "subpass": subpass,
+                            "layer": layer,
+                            "metric": metric,
+                            "values": measured.values,
+                            "rel_l2": measured.rel_l2,
+                            "norm_ratio": measured.norm_ratio,
+                            "max_abs": measured.max_abs,
+                            "non_finite": measured.non_finite,
+                        }));
+                    }
                 }
                 let logits_metrics = measure(&logits, &upstream_logits);
                 if logits_metrics.non_finite > 0 {
@@ -2115,13 +2171,99 @@ fn g8_5_full_graph_natural_vs_injected() {
                 );
                 row.insert("top10_overlap".to_owned(), Value::from(overlap as u64));
                 journal_rows.push(Value::Object(row));
+
+                if arm == "injected" {
+                    baseline_injected = Some((
+                        layer_outputs.clone(),
+                        logits.clone(),
+                        state.clone(),
+                    ));
+                } else if arm.starts_with("g3_variant:") {
+                    let (base_layers, base_logits, base_state) = baseline_injected
+                        .as_ref()
+                        .expect("G3 variants must run after the injected baseline");
+                    for (layer, (actual, baseline)) in
+                        layer_outputs.iter().zip(base_layers).enumerate()
+                    {
+                        let measured = measure(&widened(actual), &widened(baseline));
+                        worst_variant_delta = worst_variant_delta.max(measured.rel_l2);
+                        journal_rows.push(json!({
+                            "kind": "g3_variant_delta",
+                            "pass": pass_id,
+                            "arm": arm,
+                            "variant": variant.label(),
+                            "attention": attention_label,
+                            "subpass": subpass,
+                            "layer": layer,
+                            "metric": "layer_output",
+                            "values": measured.values,
+                            "rel_l2": measured.rel_l2,
+                            "norm_ratio": measured.norm_ratio,
+                            "max_abs": measured.max_abs,
+                            "non_finite": measured.non_finite,
+                        }));
+                    }
+                    for layer in 0..layers {
+                        let pairs: Vec<(&str, &[f32], &[f32])> =
+                            if config.layer_types[layer] == LayerType::LinearAttention {
+                                vec![
+                                    ("gdn_conv_state", &state.conv[layer], &base_state.conv[layer]),
+                                    ("gdn_ssm_state", &state.ssm[layer], &base_state.ssm[layer]),
+                                ]
+                            } else {
+                                vec![
+                                    ("kv_key", &state.keys[layer], &base_state.keys[layer]),
+                                    ("kv_value", &state.values[layer], &base_state.values[layer]),
+                                ]
+                            };
+                        for (metric, actual, baseline) in pairs {
+                            let measured = measure(actual, baseline);
+                            worst_variant_delta = worst_variant_delta.max(measured.rel_l2);
+                            journal_rows.push(json!({
+                                "kind": "g3_variant_delta",
+                                "pass": pass_id,
+                                "arm": arm,
+                                "variant": variant.label(),
+                                "attention": attention_label,
+                                "subpass": subpass,
+                                "layer": layer,
+                                "metric": metric,
+                                "values": measured.values,
+                                "rel_l2": measured.rel_l2,
+                                "norm_ratio": measured.norm_ratio,
+                                "max_abs": measured.max_abs,
+                                "non_finite": measured.non_finite,
+                            }));
+                        }
+                    }
+                    let logits_delta = measure(&logits, base_logits);
+                    worst_variant_delta = worst_variant_delta.max(logits_delta.rel_l2);
+                    journal_rows.push(json!({
+                        "kind": "g3_variant_delta",
+                        "pass": pass_id,
+                        "arm": arm,
+                        "variant": variant.label(),
+                        "attention": attention_label,
+                        "subpass": subpass,
+                        "layer": "final_logits",
+                        "metric": "lm_head_logits",
+                        "values": logits_delta.values,
+                        "rel_l2": logits_delta.rel_l2,
+                        "norm_ratio": logits_delta.norm_ratio,
+                        "max_abs": logits_delta.max_abs,
+                        "non_finite": logits_delta.non_finite,
+                    }));
+                }
+
                 summaries.push(json!({
                     "pass": pass_id,
                     "arm": arm,
                     "variant": variant.label(),
                     "attention": attention_label,
                     "subpass": subpass,
-                    "worst_rel_l2_including_logits": worst,
+                    "worst_rel_l2_including_states_and_logits": worst,
+                    "worst_state_rel_l2_vs_upstream": worst_state,
+                    "worst_g3_variant_delta_rel_l2_vs_injected_baseline": worst_variant_delta,
                 }));
                 println!(
                     "[issue-57][G8.5] arm={arm} attention={attention_label} \
