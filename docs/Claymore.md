@@ -737,7 +737,7 @@ Critères d'acceptation :
 
 ### M9 — Orchestration de diffusion modulaire commune
 
-**État :** cœur d'orchestration livré par la PR #32 ; les compléments CPU-only de couverture et de documentation sont livrés dans cette contribution (issue #31). Les follow-ups d'équité, de hooks de stratégie, de rétention et de convergence des schedulers restent suivis séparément (#33 à #38).
+**État :** cœur d'orchestration livré par la PR #32, complété par la contribution CPU-only de couverture (issue #31) et clos par le lot consolidé #33 à #38 : rotation inter-sessions équitable (#33), contrat d'erreur d'étape typée avec rejeu borné (#34), exemple exécutable, audit de métriques et documentation d'intégration (#35), durcissement des invariants d'index, de rollback et de rétention (#38). Les follow-ups #36 (rétention) et #37 (graphe unifié) sont livrés séparément sur `main` ; le contrat complet est dans `docs/m9-diffusion-orchestration.md`.
 
 Travaux livrés dans le cœur :
 - cycle de génération par blocs, plan validé et transitions explicites ;
@@ -745,6 +745,20 @@ Travaux livrés dans le cœur :
 - annulation coopérative aux frontières sûres et propagation d'échec ;
 - métriques CPU de sessions, étapes, blocs et durées d'exécution par phase ;
 - tests unitaires et d'intégration synthétiques CPU multi-blocs.
+
+Compléments du lot consolidé (#33 à #38) :
+- équité inter-sessions à priorité égale : la chaîne complète reste pré-admise (contrat #37), mais chaque étape terminée renvoie son successeur en fin de file prête ; une rotation à l'équité (`ready_steps`) produit un entrelacement déterministe prouvé sans starvation par `tests/issue_33_fair_round_robin.rs` ;
+- `DiffusionStepError` (`Retryable` / `BlockRejected` / `Fatal`) à la frontière `execute_step` ; rejeu borné sur la même tâche et la même instance d'adaptateur (`DiffusionRetryPolicy`, rejeu interdit hors phase de préparation et après extinction de session) ; rejet de bloc explicite à `ValidateBlock` sans commit ni comptage de bloc, distinct des pannes — `tests/issue_34_strategy_contract.rs` ;
+- exemple synthétique CPU de bout en bout (plans, clés, rotation équitable, rejeu, annulation, métriques, rétention bornée) : `cargo run -p claymore-runtime --example diffusion_synthetic` ;
+- audit de comptabilité des métriques : algèbre d'étapes fermée (aucun pas doublement compté), rejeux visibles sans gonfler `steps_started`/`steps_failed`, blocs commités/rejetés/toujours dus exacts — `tests/issue_35_metrics_accounting.rs` ;
+- rollback d'admission partielle purgé du graphe partagé, identités retirées après récupération, cohérence index/graphe sous charge longue déterministe — `tests/issue_38_orchestration_hardening.rs`.
+
+Guide d'intégration (résumé ; contrat complet dans `docs/m9-diffusion-orchestration.md`) :
+- l'hôte déclare chaque instance d'adaptateur (`register_executor` → `DiffusionExecutorKey`), soumet un `DiffusionPlan` validé (`submit`, chaîne de tâches connue dès l'admission via `session_tasks`), puis pilote au plus une étape bornée par appel (`run_one(key, &mut adapter)`), avec la **même instance** adaptateur à chaque appel ;
+- pour l'équité, piloter la tête de `ready_steps()` vers la session propriétaire ; pour le rejeu, le `run_one` suivant sur la clé rejoue l'étape en attente avant toute nouvelle sélection ;
+- l'annulation est coopérative (`cancel`/`CancellationToken`, observée aux frontières) ; après terminaison, `on_session_end` livre la notification à l'adaptateur propriétaire (idempotente et retentable), puis `reclaim_closed_sessions()` libère la rétention et retire la clé ;
+- parcours reproductible de bout en bout : `cargo run -p claymore-runtime --example diffusion_synthetic` (sortie épinglée dans `docs/audits/logs/issue-35-example-2026-12-01.txt`) ;
+- les compteurs (`metrics()`) sont exacts et déterministes pour une séquence donnée ; les durées par phase sont diagnostiques et leur somme est le temps d'exécuteur mesuré.
 
 Critères de validation CPU-only :
 - tests d'intégration couvrant progression multi-blocs, commit, erreur isolée, annulation, session indépendante et nouvelle session après annulation ;
