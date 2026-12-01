@@ -1785,6 +1785,9 @@ fn g8_5_full_graph_natural_vs_injected() {
     document.insert("summaries".to_owned(), Value::Array(summaries));
     document.insert("rows".to_owned(), Value::Array(journal_rows));
     let text = serde_json::to_string_pretty(&Value::Object(document)).expect("journal JSON");
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).expect("create G8.5 journal directory");
+    }
     fs::write(&out_path, text).expect("write G8.5 journal");
     println!("[issue-57][G8.5] journal written to {}", out_path.display());
 }

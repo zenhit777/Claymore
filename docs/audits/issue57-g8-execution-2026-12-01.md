@@ -47,13 +47,14 @@ le code de production ne peut pas la relâcher.
   `run-a.manifest.json` `eeff9f76…`, `run-b.manifest.json` `a5d5d962…`
   (hors repo, trop volumineux pour un commit ; les SHA-256 de chaque fichier
   sont dans les manifestes et les digests agrégés sont repris §9).
-- Sub-passes : `preview` (4 tok, causal_mask=False, propre), `prefill`
-  (4 tok, causal), `continuation` (1 tok, préfixe 4, positions [4]),
-  `g3_p8`/`g3_p16`/`g3_p31` (3 prompts G3 supplémentaires épinglés + le
-  prompt épinglé, préfixe 0 causal — G8.5 exigeait ≥ 3 prompts G3).
+- Sub-passes (6) : `preview` (4 tok, causal_mask=False, propre), `prefill`
+  (= prompt épinglé, 4 tok, causal), `continuation` (1 tok, préfixe 4,
+  positions [4]), `g3_p8`/`g3_p16`/`g3_p31` (3 prompts G3 supplémentaires
+  épinglés, préfixe 0 causal — G8.5 exigeait ≥ 3 prompts G3 ; le prompt
+  épinglé est le sub-passe `prefill`, ce qui fait 6 sub-passes au total).
   Les 3 prompts G3 additionnels : prompts du jeu G3
-  (`docs/audits/fixtures/issue57-g3-prompts.json`, index 1..3), tokens
-  répliqués depuis le prompt 0 ; journalisés dans les manifestes.
+  (`docs/audits/fixtures/issue57-g3-prompts.json`, index 1..3), token_ids
+  exacts journalisés dans la provenance des manifestes.
 - Deux passes d'exécution Claymore sur dumps indépendants : run-a et run-b,
   verdicts identiques (§4) ; le pipeline de dump est donc déterministe byte à
   byte et les métriques reproductibles (worst relL2 identique au bit près).
@@ -79,27 +80,37 @@ normes `‖a‖₂/‖r‖₂` est `null` quand `‖r‖` est sous le plancher
 paire gated (SdpaBf16, 2 passes), `|norm_ratio−1| ≤ 2⁻⁷` et `max_abs ≤ 2⁻⁵`
 informatifs.
 
-**Résultat run-a (passe 1, 2026-12-01) — identique pour run-b (passe 2) :**
+**Résultat (HEAD de réexécution `c4020bdff9`, après correctif d'ordre des
+opérandes KV des commits develop `e065639`/`ae5fa11`/`415ee32`) :**
 
 ```
-[issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7.812500e-3 verdict=G8.4 satisfied
+run-a: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7.812500e-3 verdict=G8.4 satisfied
+run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7.812500e-3 verdict=G8.4 satisfied
 ```
 
-- 700 paires gated SdpaBf16 (40 `layer_output` + 60 états GDN + 20 KV pour
-  prefill/continuation/g3_p8/g3_p16/g3_p31, 40+60 pour preview — le KV de
-  preview n'est pas une référence requise : contrat production = cache
-  read-only en preview, l'invariance est vérifiée localement), plus 280
-  paires F32 journalisées comme informatives, plus les diagnostics
-  intermédiaires journalisés.
-- 0 paire hors borne ; `relL2` maximal 3,992538e-3 (≈ 2⁻⁸), marge ×2 sous la
-  borne ; worst identique au bit près sur les deux passes.
+- 700 paires gated SdpaBf16 par passe, exactement la matrice publiée
+  (`g8_4_matrix` des journaux : 6 sub-passes × 40 `layer_output` = 240 ;
+  6 × 30 GDN × 2 états = 360 ; 5 sub-passes × 10 couches d'attention × 2 KV
+  = 100 — le KV de preview n'est pas une référence requise : contrat
+  production = cache read-only en preview, l'invariance est vérifiée
+  localement). Plus 280 paires F32 journalisées comme informatives, plus les
+  diagnostics intermédiaires journalisés. `tools/m11/g8_report.py` recalcule
+  cette matrice et **refuse** le verdict (exit 2) sur paire manquante,
+  dupliquée ou sub-passe absent.
+- 0 paire hors borne ; `relL2` maximal 3,992538e-3 (≈ 2⁻⁸, `layer_output`
+  L39 / `continuation`), marge ×2 sous la borne. Les **700 paires gated sont identiques
+  au bit près entre run-a et run-b** (comparaison directe des deux journaux).
+- Ordres de grandeur par métrique (gated, deux passes confondues, identiques) :
+  `kv_key` relL2 max 7,05e-4, `kv_value` 5,58e-4, rapports de normes dans
+  [0,999978 ; 1,000020] — l'inversion du ratio KV pré-correctif (≈ 1/err) a
+  disparu ; `gdn_conv_state` max 6,31e-4, `gdn_ssm_state` max 1,02e-3 ;
+  `layer_output` max 3,99e-3.
 - Aucun NaN/Inf : 0 ligne `NON-FINITE` dans les deux journaux.
-- G8.5 : les sub-passes `g3_p8`/`g3_p16`/`g3_p31` (3 prompts G3 épinglés)
-  sous routage injecté sont **toutes inside** → l'amplification décrite par
-  G3/G7 ne provient pas des formules par couche mais de l'accumulation sous
-  routage naturel. Les journaux G3/G7 publiés restent la référence pour les
-  passes naturelles (le harness G3 complet n'a pas de mode injection : la
-  caractérisation G8.5 est portée par ces sub-passes forçés).
+- Sous routage injecté, toutes les sub-passes G3 (`g3_p8`/`g3_p16`/`g3_p31`)
+  sont inside : les formules par couche ne reproduisent pas l'amplification
+  G3/G7. La comparaison cumulative plein-graphe naturel vs injecté est
+  exécutée séparément (§5) ; elle ne résout pas les écarts naturels résiduels
+  documentés par G3/G7.
 - Table complète couche×métrique : `docs/audits/issue57-g8-table-2026-12-01.md`
   (`tools/m11/g8_report.py`, merge worst-wins des deux passes — pas de moyenne).
 
@@ -170,26 +181,85 @@ runs forcés ≈ 8,5 min/passe ; contrôles A3 46–63 s. Exit codes : tous 0
 (lignes `G8_*_EXIT`/`A3_PREFILL_EXIT`/`PINNED_EXIT`/`SDPA_EXIT` dans les
 consoles).
 
+Refs fixes (jamais `git rev-parse HEAD`, qui dérive avec les commits de code) :
+`CLAYMORE_M11_G8_PROTOCOL_SHA=53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09` et
+`CLAYMORE_M11_G8_BASE_SHA=d134681e37ab7246c051196580d87bd3e52fedfa` sont passés
+littéralement.
+
 ```sh
-# G8.1 dumps (CPU, ~26 s par passe)
-python3 tools/m11/g8_dump.py --checkpoint ~/models/Clover-35B-A3B-Preview-4b0402b \
+# G8.1 dump run-a (CPU, ~13 s ; idem run-b avec --pass-id run-b --out …/run-b)
+python3 tools/m11/g8_dump.py \
+    --checkpoint ~/models/Clover-35B-A3B-Preview-4b0402b \
     --out ~/g8-dumps/issue57-g8-2026-12-01/run-a --pass-id run-a \
     --g3-prompts docs/audits/fixtures/issue57-g3-prompts.json --g3-count 4
-# idem run-b (indépendant)
 
-# G8.2/G8.3 runs (CPU, ~8,5 min par passe)
+# comparaison des manifestes des deux passes (attendu : identique byte à byte)
+python3 - <<'PY'
+import json, sys
+sys.path.insert(0, "tools/m11")
+import g8_dump
+a = json.load(open("/home/sjteb/g8-dumps/issue57-g8-2026-12-01/run-a.manifest.json"))
+b = json.load(open("/home/sjteb/g8-dumps/issue57-g8-2026-12-01/run-b.manifest.json"))
+g8_dump.compare_manifests(a, b)
+print("byte-identical", len(a["files"]), "files")
+PY
+
+# G8.2/G8.3 run forcé run-a (CPU, ~9,5 min ; idem run-b avec PASS_IDS=run-b
+# et OUT=…run-b…)
 CLAYMORE_M11_G8_OUT=docs/audits/logs/issue-57-g8-run-a-2026-12-01.json \
-CLAYMORE_M11_CHECKPOINT=~/models/Clover-35B-A3B-Preview-4b0402b \
-CLAYMORE_M11_G8_DIR=~/g8-dumps/issue57-g8-2026-12-01 \
+CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
+CLAYMORE_M11_G8_DIR=$HOME/g8-dumps/issue57-g8-2026-12-01 \
 CLAYMORE_M11_G8_PASS_IDS=run-a \
-CLAYMORE_M11_G8_PROTOCOL_SHA=$(git rev-parse HEAD) \
-CLAYMORE_M11_G8_BASE_SHA=$(git rev-parse HEAD^) \
+CLAYMORE_M11_G8_PROTOCOL_SHA=53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09 \
+CLAYMORE_M11_G8_BASE_SHA=d134681e37ab7246c051196580d87bd3e52fedfa \
+RAYON_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 \
 cargo test -p claymore-model-clover --release --locked \
-    --test issue_57_g8_forced_layer -- --ignored --nocapture --test-threads 1
+    --test issue_57_g8_forced_layer -- --ignored --nocapture --test-threads 1 \
+    g8_forced_layer_differential
 
-# table + verdict
-python3 tools/m11/g8_report.py --journal …run-a.json --journal …run-b.json \
-    --manifest …/run-a.manifest.json --manifest …/run-b.manifest.json \
+# G8.5 full-graph naturel vs injecté (CPU, ~25 min ; journal JSON via OUT)
+CLAYMORE_M11_G85_OUT=docs/audits/logs/issue-57-g8-full-graph-2026-12-01.json \
+CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
+CLAYMORE_M11_G8_DIR=$HOME/g8-dumps/issue57-g8-2026-12-01 \
+CLAYMORE_M11_G8_PASS_IDS=run-a \
+CLAYMORE_M11_G8_PROTOCOL_SHA=53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09 \
+CLAYMORE_M11_G8_BASE_SHA=d134681e37ab7246c051196580d87bd3e52fedfa \
+RAYON_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 \
+cargo test -p claymore-model-clover --release --locked \
+    --test issue_57_g8_forced_layer -- --ignored --nocapture --test-threads 1 \
+    g8_5_full_graph_natural_vs_injected
+
+# contrôles A3 naturels (bras distincts, jamais la preuve des formules)
+CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
+RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
+cargo test -p claymore-model-clover --release --locked \
+    --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \
+    natural_routing_matches_upstream_to_the_routing_frontier
+CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
+RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
+cargo test -p claymore-model-clover --release --locked \
+    --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \
+    natural_routing_matches_upstream_with_attention_sdpa_bf16
+CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
+RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
+cargo test -p claymore-model-clover --release --locked \
+    --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \
+    pinned_upstream_routing_matches_the_full_numeric_chain
+
+# preuves des points 8 (section 8 du protocole)
+cargo test -p claymore-tensor
+cargo test -p claymore-model-clover --release --locked \
+    --test issue_57_bf16_silu_up_rounding
+cargo test -p claymore-model-clover --release --locked --test issue_57_gdn_lifecycle
+cargo test -p claymore-model-clover --release --locked --test issue_57_gdn_causal_stage_isolation
+cargo test -p claymore-model-clover --release --locked --test m11_5_wp0_router_parity
+
+# table + verdict (refuse le verdict si matrice non exhaustive — exit 2)
+python3 tools/m11/g8_report.py \
+    --journal docs/audits/logs/issue-57-g8-run-a-2026-12-01.json \
+    --journal docs/audits/logs/issue-57-g8-run-b-2026-12-01.json \
+    --manifest ~/g8-dumps/issue57-g8-2026-12-01/run-a.manifest.json \
+    --manifest ~/g8-dumps/issue57-g8-2026-12-01/run-b.manifest.json \
     --out docs/audits/issue57-g8-table-2026-12-01.md
 ```
 
