@@ -367,3 +367,6 @@ mod tests {
         assert_eq!(parse_openai_chat(&stream), Err(ApiError::UnsupportedParameter("stream")));
     }
 }
+
+pub mod server;
+pub use server::{LocalHttpConfig, LocalHttpServer, ServerError};
