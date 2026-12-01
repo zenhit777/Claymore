@@ -2418,16 +2418,21 @@ mod g85_tests {
         };
         let raw_hidden =
             CloverActivation::new(1, 4, vec![Bf16::from_f32(3.0); 4]).expect("raw residual hidden");
-        let captured = {
+        let (normalized_hidden, captured) = {
             let mut recorder = FullGraphRecorder::new(&mut backend, None);
-            recorder.final_norm(&raw_hidden).expect("final norm");
+            let normalized_hidden = recorder.final_norm(&raw_hidden).expect("final norm");
             let (_hidden_before, final_hidden_before_norm, _swapped) = recorder.take();
-            final_hidden_before_norm
+            (normalized_hidden, final_hidden_before_norm)
         };
+        assert_ne!(
+            normalized_hidden.values(),
+            raw_hidden.values(),
+            "the test backend must make final_norm observably non-identity"
+        );
         assert_eq!(
             captured,
             Some(raw_hidden.values().to_vec()),
-            "layer 39 must be compared before final_norm"
+            "layer 39 must capture final_norm's input, not its output"
         );
     }
 
@@ -2564,7 +2569,16 @@ mod g85_tests {
         }
         fn final_norm(&mut self, input: &CloverActivation) -> Result<CloverActivation, String> {
             self.final_norm_calls += 1;
-            Ok(input.clone())
+            CloverActivation::new(
+                input.tokens(),
+                input.hidden_size(),
+                input
+                    .values()
+                    .iter()
+                    .map(|value| Bf16::from_f32(value.to_f32() * 2.0))
+                    .collect(),
+            )
+            .map_err(|error| error.to_string())
         }
         fn lm_head(&mut self, _input: &CloverActivation) -> Result<Vec<f32>, String> {
             Ok(vec![0.0])
