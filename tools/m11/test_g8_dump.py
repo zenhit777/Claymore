@@ -215,6 +215,7 @@ class ProvenanceKeys(unittest.TestCase):
             tool.provenance_skeleton("../escape", [1], 2)
 
 
+@needs_torch
 class SubpassLevelTensors(unittest.TestCase):
     def test_write_subpass_layout_and_manifest_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
