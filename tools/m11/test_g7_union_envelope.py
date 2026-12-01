@@ -197,11 +197,15 @@ class BoundDerivation(unittest.TestCase):
             g3_path.write_text(json.dumps(g3_layer_metric(STATE, {33: 1.4})), encoding="utf-8")
             att["inputs"]["g3_report"]["sha256"] = tool.sha256_file(g3_path)
             (root / "g4.json").write_text(json.dumps(att), encoding="utf-8")
+            config_path = root / "config.json"
+            config_path.write_text(
+                json.dumps({"layer_types": synthetic_layer_types()}), encoding="utf-8")
             out = root / "out.json"
             argv = [
                 "g7_union_envelope.py",
                 "--g3-report", str(g3_path),
                 "--g4-attribution", str(root / "g4.json"),
+                "--config", str(config_path),
                 "--out", str(out),
             ]
             with contextlib.redirect_stderr(io.StringIO()) as err:
@@ -250,11 +254,15 @@ class ProvenanceGuards(unittest.TestCase):
             # computed against; make it truthful so only the drift is under test.
             att["inputs"]["g3_report"]["sha256"] = tool.sha256_file(g3_path)
             (root / "g4.json").write_text(json.dumps(att), encoding="utf-8")
+            config_path = root / "config.json"
+            config_path.write_text(
+                json.dumps({"layer_types": synthetic_layer_types()}), encoding="utf-8")
             out = root / "out.json"
             argv = [
                 "g7_union_envelope.py",
                 "--g3-report", str(g3_path),
                 "--g4-attribution", str(root / "g4.json"),
+                "--config", str(config_path),
                 "--out", str(out),
             ]
             stderr = io.StringIO()
@@ -271,6 +279,178 @@ class ProvenanceGuards(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 code = _main_with_argv(argv + ["--check"])
             self.assertEqual(code, 3, err.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# G7.5 (issue #57, architect decision of 2026-12-01, option A): the committed
+# union must carry only the (metric, layer) pairs whose state tensor the layer
+# type physically owns. The invariants I1–I5 below are mechanical restatements
+# of that decision; they run against the committed artefacts, not synthetic
+# stand-ins.
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = REPO_ROOT / "docs" / "audits" / "fixtures"
+G3_REPORT_PATH = FIXTURES / "issue57-g3-noise-floor-combined-2026-11-30.json"
+G4_ATTRIBUTION_PATH = FIXTURES / "issue57-g4-dtype-attribution-2026-11-30.json"
+COMMITTED_UNION_PATH = FIXTURES / "issue57-g7-state-envelope-union-2026-11-30.json"
+CLOVER_CONFIG_PATH = FIXTURES / "clover-config.json"
+
+# The union this file regenerates: `g7_union_envelope.py` still re-derives it
+# byte-for-byte from the committed G3 report and G4 attribution record (the
+# re-derivation `--check` proves), so the original fingerprint stays verifiable
+# from committed inputs alone.
+ORIGINAL_UNION_SHA256 = "95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98"
+
+GDN_METRICS = ("gdn_conv_state", "gdn_ssm_state")
+KV_METRICS = ("kv_key", "kv_value")
+
+
+def load_committed_inputs() -> tuple[dict, dict, list[str]]:
+    g3 = json.loads(G3_REPORT_PATH.read_text(encoding="utf-8"))
+    attribution = json.loads(G4_ATTRIBUTION_PATH.read_text(encoding="utf-8"))
+    config = json.loads(CLOVER_CONFIG_PATH.read_text(encoding="utf-8"))
+    return g3, attribution, config["layer_types"]
+
+
+def full_union_from_committed_inputs() -> dict:
+    """The 40x4 union of SHA `95b507e7…`, re-derived from committed inputs."""
+    g3, attribution, _types = load_committed_inputs()
+    return tool.build(g3, attribution)
+
+
+def physical_set(layer_types: list[str]) -> dict[str, list[int]]:
+    linear = [i for i, kind in enumerate(layer_types) if kind == "linear_attention"]
+    full = [i for i, kind in enumerate(layer_types) if kind == "full_attention"]
+    return {**{metric: linear for metric in GDN_METRICS},
+            **{metric: full for metric in KV_METRICS}}
+
+
+def synthetic_layer_types(count: int = 40) -> list[str]:
+    return ["full_attention" if (i + 1) % 4 == 0 else "linear_attention"
+            for i in range(count)]
+
+
+class PhysicalRestriction(unittest.TestCase):
+    """The tool-side mechanics of the architect's coverage decision (option A)."""
+
+    def test_restriction_keeps_exactly_the_physical_pairs_of_the_config(self):
+        # I1: the retained set comes from the config's `layer_types`, never from
+        # hard-coded indices.
+        g3, attribution, layer_types = load_committed_inputs()
+        restricted = tool.physical_union(tool.build(g3, attribution), layer_types)
+        for metric, want in physical_set(layer_types).items():
+            self.assertEqual(sorted(int(layer) for layer in restricted["per_layer"][metric]),
+                             want, metric)
+
+    def test_retained_set_follows_the_config_not_a_hard_coded_index(self):
+        # Same rows, a flipped `layer_types`: the kept layers flip with the
+        # config. Full upstream coverage here so only the layer kind decides.
+        layers = {i: 0.10 + 0.001 * i for i in range(40)}
+        g3 = g3_report([{field: dict(layers)} for field in FIELDS.values()])
+        att = attribution({metric: dict(layers) for metric in FIELDS})
+        flipped = ["full_attention" if (i + 1) % 4 != 0 else "linear_attention"
+                   for i in range(40)]
+        restricted = tool.physical_union(tool.build(g3, att), flipped)
+        for metric, want in physical_set(flipped).items():
+            self.assertEqual(
+                sorted(int(layer) for layer in restricted["per_layer"][metric]),
+                want,
+                metric,
+            )
+
+    def test_restriction_never_touches_a_retained_pair(self):
+        # I2: `envelope_union`, `g3`, `upstream_fp32`, `source` are identical to
+        # the union of SHA 95b507e7… — restriction only removes pairs.
+        g3, attribution, layer_types = load_committed_inputs()
+        full = tool.build(g3, attribution)
+        restricted = tool.physical_union(full, layer_types)
+        for metric, rows in restricted["per_layer"].items():
+            for layer, pair in rows.items():
+                self.assertEqual(pair, full["per_layer"][metric][layer],
+                                 f"{metric} L{layer} was altered by restriction")
+        self.assertNotIn("provenance", full)
+
+    def test_physical_pair_without_upstream_measurement_is_refused(self):
+        # I3: a pair the contract keeps but upstream never measured is a hole,
+        # not a zero — refuse it instead of silently bounding on a phantom.
+        types = synthetic_layer_types()
+        g3 = g3_layer_metric(STATE, {5: 0.30})  # L5 physical (linear) for ssm
+        att = attribution({STATE: {7: 0.40}})   # upstream measured only L7
+        with self.assertRaisesRegex(ValueError, "upstream_fp32"):
+            tool.physical_union(tool.build(g3, att), types)
+
+    def test_bounds_and_escalations_survive_the_restriction_unchanged(self):
+        # I4: the architect pinned these four numbers to the layers, and the
+        # restriction must not move them (the phantoms were never the maxima).
+        g3, attribution, layer_types = load_committed_inputs()
+        restricted = tool.physical_union(tool.build(g3, attribution), layer_types)
+        self.assertAlmostEqual(
+            restricted["bounds"]["gdn_conv_state"]["candidate_bound"], 0.5839099185610239)
+        self.assertAlmostEqual(
+            restricted["bounds"]["gdn_conv_state"]["envelope_union"], 0.5839099185610239)
+        self.assertEqual(restricted["bounds"]["gdn_conv_state"]["worst_layer"], 28)
+        self.assertAlmostEqual(
+            restricted["bounds"]["kv_key"]["candidate_bound"], 0.7240191247557651)
+        self.assertEqual(restricted["bounds"]["kv_key"]["worst_layer"], 35)
+        self.assertAlmostEqual(
+            restricted["escalations"]["gdn_ssm_state"]["envelope_union"], 2.6707336646182718)
+        self.assertEqual(restricted["escalations"]["gdn_ssm_state"]["worst_layer"], 33)
+        self.assertAlmostEqual(
+            restricted["escalations"]["kv_value"]["envelope_union"], 1.3709930183681083)
+        self.assertEqual(restricted["escalations"]["kv_value"]["worst_layer"], 35)
+        self.assertEqual(set(restricted["escalations"]), {"gdn_ssm_state", "kv_value"})
+
+    def test_restriction_never_invents_a_value_on_the_way_out(self):
+        # The re-derived bounds must be the ones the §1 rule produces from the
+        # restricted rows themselves, not carried over unverified.
+        g3, attribution, layer_types = load_committed_inputs()
+        restricted = tool.physical_union(tool.build(g3, attribution), layer_types)
+        for metric, bound in restricted["bounds"].items():
+            envelope = max(row["envelope_union"]
+                           for row in restricted["per_layer"][metric].values())
+            self.assertEqual(bound["envelope_union"], envelope)
+            self.assertGreaterEqual(bound["candidate_bound"], envelope)
+
+
+class CommittedRegeneratedUnion(unittest.TestCase):
+    """The committed fixture must be the physical restriction of 95b507e7…"""
+
+    def test_original_fingerprint_still_re_derives_from_committed_inputs(self):
+        # Provenance anchor: the full 40x4 union is still exactly the artefact
+        # the architect hashed on 2026-12-01.
+        payload = json.dumps(full_union_from_committed_inputs(), sort_keys=True,
+                             indent=1) + "\n"
+        import hashlib
+
+        self.assertEqual(hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+                         ORIGINAL_UNION_SHA256)
+
+    def test_committed_union_is_the_physical_restriction(self):
+        _g3, _attribution, layer_types = load_committed_inputs()
+        restricted = tool.physical_union(full_union_from_committed_inputs(), layer_types)
+        committed = json.loads(COMMITTED_UNION_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(committed, restricted)
+
+    def test_committed_union_coverage_is_thirty_thirty_ten_ten(self):
+        # I5: physical coverage, and the original fingerprint recorded as the
+        # provenance of the regenerated file.
+        committed = json.loads(COMMITTED_UNION_PATH.read_text(encoding="utf-8"))
+        for metric, want in (("gdn_conv_state", 30), ("gdn_ssm_state", 30),
+                             ("kv_key", 10), ("kv_value", 10)):
+            self.assertEqual(committed["coverage"][metric]["layers"], want, metric)
+            self.assertEqual(len(committed["per_layer"][metric]), want, metric)
+        self.assertEqual(committed["provenance"]["superseded_union"]["sha256"],
+                         ORIGINAL_UNION_SHA256)
+        self.assertEqual(committed["issue"], 57)
+        self.assertEqual(committed["gate"], "G7.2 / G7.4")
+        self.assertEqual(committed["status"], "proposed_unapproved")
+
+    def test_committed_union_keeps_no_pair_without_upstream_measurement(self):
+        # I3 on the committed artefact itself.
+        committed = json.loads(COMMITTED_UNION_PATH.read_text(encoding="utf-8"))
+        for metric, rows in committed["per_layer"].items():
+            for layer, pair in rows.items():
+                self.assertIsNotNone(pair["upstream_fp32"], f"{metric} L{layer}")
 
 
 def _main_with_argv(argv: list[str]) -> int:

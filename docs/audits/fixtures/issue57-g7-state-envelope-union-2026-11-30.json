@@ -23,36 +23,36 @@
  },
  "coverage": {
   "gdn_conv_state": {
-   "from_g3_only": 10,
+   "from_g3_only": 0,
    "from_union": 30,
    "from_upstream_only": 0,
-   "layer_max": 39,
+   "layer_max": 38,
    "layer_min": 0,
-   "layers": 40
+   "layers": 30
   },
   "gdn_ssm_state": {
-   "from_g3_only": 10,
+   "from_g3_only": 0,
    "from_union": 30,
    "from_upstream_only": 0,
-   "layer_max": 39,
+   "layer_max": 38,
    "layer_min": 0,
-   "layers": 40
+   "layers": 30
   },
   "kv_key": {
-   "from_g3_only": 30,
+   "from_g3_only": 0,
    "from_union": 10,
    "from_upstream_only": 0,
    "layer_max": 39,
-   "layer_min": 0,
-   "layers": 40
+   "layer_min": 3,
+   "layers": 10
   },
   "kv_value": {
-   "from_g3_only": 30,
+   "from_g3_only": 0,
    "from_union": 10,
    "from_upstream_only": 0,
    "layer_max": 39,
-   "layer_min": 0,
-   "layers": 40
+   "layer_min": 3,
+   "layers": 10
   }
  },
  "escalations": {
@@ -106,7 +106,7 @@
    "g4_stage": "kv_value"
   }
  },
- "note": "Union, per layer and per metric, of the G3 measured envelope and of the pinned upstream release run on its FP32 attention branch (carried by the G4 dtype attribution). A layer/metric present in only one source keeps that source's value: the union never drops a measurement. No tolerance is proposed here; the bounds below are candidates derived by the \u00a71 rule and stay unapproved until the architect decides in writing (G7.5).",
+ "note": "Union, per layer and per metric, of the G3 measured envelope and of the pinned upstream release run on its FP32 attention branch (carried by the G4 dtype attribution). A layer/metric present in only one source keeps that source's value: the union never drops a measurement. No tolerance is proposed here; the bounds below are candidates derived by the \u00a71 rule and stay unapproved until the architect decides in writing (G7.5). G7.5 (option A, 2026-12-01): coverage is restricted to the pairs the layer type physically owns \u2014 the state tensors a layer does not own cannot carry a contract pair, and the 0.0 records the G3 fixture keeps for them are absence of measurement, not measurement.",
  "per_layer": {
   "gdn_conv_state": {
    "0": {
@@ -127,12 +127,6 @@
     "source": "union",
     "upstream_fp32": 0.014911153257976819
    },
-   "11": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "12": {
     "envelope_union": 0.166565124587502,
     "g3": 0.166565124587502,
@@ -151,12 +145,6 @@
     "source": "union",
     "upstream_fp32": 0.1543159704579739
    },
-   "15": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "16": {
     "envelope_union": 0.24303275980379577,
     "g3": 0.24303275980379577,
@@ -174,12 +162,6 @@
     "g3": 0.2650269781560719,
     "source": "union",
     "upstream_fp32": 0.2551154757236485
-   },
-   "19": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "2": {
     "envelope_union": 0.044704385806301455,
@@ -205,12 +187,6 @@
     "source": "union",
     "upstream_fp32": 0.10846962733549684
    },
-   "23": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "24": {
     "envelope_union": 0.41695916355253976,
     "g3": 0.392414393045659,
@@ -229,12 +205,6 @@
     "source": "union",
     "upstream_fp32": 0.3628084876545362
    },
-   "27": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "28": {
     "envelope_union": 0.5839099185610239,
     "g3": 0.4735567947997204,
@@ -247,23 +217,11 @@
     "source": "union",
     "upstream_fp32": 0.29100098249081585
    },
-   "3": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "30": {
     "envelope_union": 0.48302442646803423,
     "g3": 0.463535238453198,
     "source": "union",
     "upstream_fp32": 0.48302442646803423
-   },
-   "31": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "32": {
     "envelope_union": 0.41697058726276987,
@@ -283,12 +241,6 @@
     "source": "union",
     "upstream_fp32": 0.33320798115274114
    },
-   "35": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "36": {
     "envelope_union": 0.3841912983764493,
     "g3": 0.30382028241672226,
@@ -307,12 +259,6 @@
     "source": "union",
     "upstream_fp32": 0.1745818336503527
    },
-   "39": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "4": {
     "envelope_union": 0.07531019407371596,
     "g3": 0.07531019407371596,
@@ -330,12 +276,6 @@
     "g3": 0.0915278721917834,
     "source": "union",
     "upstream_fp32": 0.05305179721497317
-   },
-   "7": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "8": {
     "envelope_union": 0.12945604833640528,
@@ -369,12 +309,6 @@
     "source": "union",
     "upstream_fp32": 0.15269511372512917
    },
-   "11": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "12": {
     "envelope_union": 0.1596572770750836,
     "g3": 0.1596572770750836,
@@ -393,12 +327,6 @@
     "source": "union",
     "upstream_fp32": 0.07235380942203802
    },
-   "15": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "16": {
     "envelope_union": 0.22841021144191845,
     "g3": 0.22841021144191845,
@@ -416,12 +344,6 @@
     "g3": 0.2612109468475541,
     "source": "union",
     "upstream_fp32": 0.31224693062048714
-   },
-   "19": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "2": {
     "envelope_union": 0.042752892998614594,
@@ -447,12 +369,6 @@
     "source": "union",
     "upstream_fp32": 1.3413308188004245
    },
-   "23": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "24": {
     "envelope_union": 0.7526097989214214,
     "g3": 0.4972689143753036,
@@ -471,12 +387,6 @@
     "source": "union",
     "upstream_fp32": 0.5009731539713245
    },
-   "27": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "28": {
     "envelope_union": 0.48672384123348944,
     "g3": 0.48672384123348944,
@@ -489,23 +399,11 @@
     "source": "union",
     "upstream_fp32": 0.14663486139266219
    },
-   "3": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "30": {
     "envelope_union": 0.6362106210751766,
     "g3": 0.5703372623307551,
     "source": "union",
     "upstream_fp32": 0.6362106210751766
-   },
-   "31": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "32": {
     "envelope_union": 0.6608223896649077,
@@ -525,12 +423,6 @@
     "source": "union",
     "upstream_fp32": 0.425040869188698
    },
-   "35": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "36": {
     "envelope_union": 0.47920092849093243,
     "g3": 0.47920092849093243,
@@ -548,12 +440,6 @@
     "g3": 0.4633656058282111,
     "source": "union",
     "upstream_fp32": 0.6681658272835155
-   },
-   "39": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "4": {
     "envelope_union": 0.06407739905124109,
@@ -573,12 +459,6 @@
     "source": "union",
     "upstream_fp32": 0.07513210716441991
    },
-   "7": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "8": {
     "envelope_union": 0.14019455743873555,
     "g3": 0.14019455743873555,
@@ -593,47 +473,11 @@
    }
   },
   "kv_key": {
-   "0": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "1": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "10": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "11": {
     "envelope_union": 0.18432347984617944,
     "g3": 0.18432347984617944,
     "source": "union",
     "upstream_fp32": 0.07292318538790647
-   },
-   "12": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "13": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "14": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "15": {
     "envelope_union": 0.2850366366504994,
@@ -641,53 +485,11 @@
     "source": "union",
     "upstream_fp32": 0.17956374982876386
    },
-   "16": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "17": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "18": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "19": {
     "envelope_union": 0.5315807137344557,
     "g3": 0.3164143221268614,
     "source": "union",
     "upstream_fp32": 0.5315807137344557
-   },
-   "2": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "20": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "21": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "22": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "23": {
     "envelope_union": 0.37233080178443995,
@@ -695,41 +497,11 @@
     "source": "union",
     "upstream_fp32": 0.33467320340467566
    },
-   "24": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "25": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "26": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "27": {
     "envelope_union": 0.5838920270925854,
     "g3": 0.48766069266591267,
     "source": "union",
     "upstream_fp32": 0.5838920270925854
-   },
-   "28": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "29": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "3": {
     "envelope_union": 0.04258351955848789,
@@ -737,35 +509,11 @@
     "source": "union",
     "upstream_fp32": 0.0
    },
-   "30": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "31": {
     "envelope_union": 0.699381623565016,
     "g3": 0.573014836284333,
     "source": "union",
     "upstream_fp32": 0.699381623565016
-   },
-   "32": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "33": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "34": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "35": {
     "envelope_union": 0.7240191247557651,
@@ -773,109 +521,25 @@
     "source": "union",
     "upstream_fp32": 0.7240191247557651
    },
-   "36": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "37": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "38": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "39": {
     "envelope_union": 0.45250940273188434,
     "g3": 0.39607454064101566,
     "source": "union",
     "upstream_fp32": 0.45250940273188434
    },
-   "4": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "5": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "6": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "7": {
     "envelope_union": 0.11196375725194345,
     "g3": 0.11196375725194345,
     "source": "union",
     "upstream_fp32": 0.053730094982908
-   },
-   "8": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "9": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    }
   },
   "kv_value": {
-   "0": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "1": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "10": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "11": {
     "envelope_union": 0.26872951361644826,
     "g3": 0.2129634155197909,
     "source": "union",
     "upstream_fp32": 0.26872951361644826
-   },
-   "12": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "13": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "14": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "15": {
     "envelope_union": 0.47594548756338445,
@@ -883,53 +547,11 @@
     "source": "union",
     "upstream_fp32": 0.47594548756338445
    },
-   "16": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "17": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "18": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "19": {
     "envelope_union": 0.3555775018017987,
     "g3": 0.3555775018017987,
     "source": "union",
     "upstream_fp32": 0.2288709778092657
-   },
-   "2": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "20": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "21": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "22": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "23": {
     "envelope_union": 0.8627812567138051,
@@ -937,41 +559,11 @@
     "source": "union",
     "upstream_fp32": 0.8627812567138051
    },
-   "24": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "25": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "26": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "27": {
     "envelope_union": 0.977089160907827,
     "g3": 0.5980154301663726,
     "source": "union",
     "upstream_fp32": 0.977089160907827
-   },
-   "28": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "29": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "3": {
     "envelope_union": 0.05605270929688859,
@@ -979,35 +571,11 @@
     "source": "union",
     "upstream_fp32": 0.0
    },
-   "30": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "31": {
     "envelope_union": 0.9107807757870098,
     "g3": 0.5802564955935576,
     "source": "union",
     "upstream_fp32": 0.9107807757870098
-   },
-   "32": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "33": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "34": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    },
    "35": {
     "envelope_union": 1.3709930183681083,
@@ -1015,66 +583,27 @@
     "source": "union",
     "upstream_fp32": 1.3709930183681083
    },
-   "36": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "37": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "38": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "39": {
     "envelope_union": 0.2289032994030408,
     "g3": 0.1501824998452025,
     "source": "union",
     "upstream_fp32": 0.2289032994030408
    },
-   "4": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "5": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "6": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
    "7": {
     "envelope_union": 0.13760958000977624,
     "g3": 0.13760958000977624,
     "source": "union",
     "upstream_fp32": 0.10172765245913701
-   },
-   "8": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
-   },
-   "9": {
-    "envelope_union": 0.0,
-    "g3": 0.0,
-    "source": "g3_only",
-    "upstream_fp32": null
    }
+  }
+ },
+ "provenance": {
+  "superseded_union": {
+   "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7297401994",
+   "path": "docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json",
+   "reason": "The 40x4 table carried 0.0 records for state tensors the layer type does not own (KV at linear layers, conv/ssm at full layers). Architect decision G7.5 option A: the contract covers only physically existing pairs; the restriction removes those phantom pairs and alters no retained value.",
+   "sha256": "95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98",
+   "superseded_on": "2026-12-01"
   }
  },
  "rounding_rule": "measured envelope; rounded up to the next power of two only while that stays strictly below 1.0, otherwise the envelope itself without margin (architect decision on issue #57, 2026-11-30)",
