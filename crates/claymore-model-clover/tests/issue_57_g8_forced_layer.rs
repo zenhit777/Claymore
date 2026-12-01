@@ -1635,10 +1635,9 @@ fn g85_snapshot(reader: &impl G85StateReader, layers: usize) -> G85StateSnapshot
 }
 
 fn g85_upstream_state(dump: &Dump, subpass: &str, config: &CloverConfig) -> G85StateSnapshot {
-    let layers = config.layer_types.len();
     let mut state = G85StateSnapshot::default();
-    for layer in 0..layers {
-        if config.layer_types[layer] == LayerType::LinearAttention {
+    for (layer, layer_type) in config.layer_types.iter().enumerate() {
+        if *layer_type == LayerType::LinearAttention {
             let (conv, _) = dump.bf16s(&format!("{subpass}/L{layer:02}_gdn/conv_state_post"));
             let (ssm, _) = dump.f32s(&format!("{subpass}/L{layer:02}_gdn/ssm_state_post"));
             state.conv.push(widened(&conv));

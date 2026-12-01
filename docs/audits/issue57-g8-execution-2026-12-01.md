@@ -368,7 +368,7 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `tools/m11/g8_dump.py` (version avec logits `lm_head` par sub-passe) | `d1f0d0d3d30c2bc0a9ab448de8879f04ff7bf9142306b8381e7584f046d82031` |
 | `tools/m11/g8_report.py` (gate d'exhaustivité durci, fail-closed sur artefacts) | `9427f29eb76e1d990e084094616fd30511bd5a5484c11b0aa23a07add3d6677e` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
-| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (avec bras G8.5 + campagne G3 de variantes, fmt inclus) | `614fe0cedd23ba0508faeccf7fbfc79de72e2c074342101c42594b9a0c579029` |
+| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (avec bras G8.5 + campagne G3 de variantes, fmt inclus) | `b407fbcadceccaeb48903f32a7b828a0153b03126090075c11faa7407f6c3226` |
 | dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
 | dump `run-b.manifest.json` (hors repo, 2 486 entrées) | `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519` |
 
