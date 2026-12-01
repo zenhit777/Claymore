@@ -1578,6 +1578,91 @@ fn g85_project_router_logits_ordered(
     logits
 }
 
+#[derive(Clone, Default)]
+struct G85StateSnapshot {
+    conv: Vec<Vec<f32>>,
+    ssm: Vec<Vec<f32>>,
+    keys: Vec<Vec<f32>>,
+    values: Vec<Vec<f32>>,
+}
+
+trait G85StateReader {
+    fn g85_conv_state(&self, layer: usize) -> Vec<f32>;
+    fn g85_ssm_state(&self, layer: usize) -> Vec<f32>;
+    fn g85_kv_keys(&self, layer: usize) -> Vec<f32>;
+    fn g85_kv_values(&self, layer: usize) -> Vec<f32>;
+}
+
+impl G85StateReader for CloverCpuBackend<claymore_device::CpuDevice> {
+    fn g85_conv_state(&self, layer: usize) -> Vec<f32> {
+        widened(self.gdn_conv_history(layer))
+    }
+
+    fn g85_ssm_state(&self, layer: usize) -> Vec<f32> {
+        self.gdn_ssm_state(layer).to_vec()
+    }
+
+    fn g85_kv_keys(&self, layer: usize) -> Vec<f32> {
+        self.kv_cache(layer).0.to_vec()
+    }
+
+    fn g85_kv_values(&self, layer: usize) -> Vec<f32> {
+        self.kv_cache(layer).1.to_vec()
+    }
+}
+
+fn g85_snapshot(reader: &impl G85StateReader, layers: usize) -> G85StateSnapshot {
+    G85StateSnapshot {
+        conv: (0..layers).map(|layer| reader.g85_conv_state(layer)).collect(),
+        ssm: (0..layers).map(|layer| reader.g85_ssm_state(layer)).collect(),
+        keys: (0..layers).map(|layer| reader.g85_kv_keys(layer)).collect(),
+        values: (0..layers).map(|layer| reader.g85_kv_values(layer)).collect(),
+    }
+}
+
+fn g85_upstream_state(
+    dump: &Dump,
+    subpass: &str,
+    config: &CloverConfig,
+) -> G85StateSnapshot {
+    let layers = config.layer_types.len();
+    let mut state = G85StateSnapshot::default();
+    for layer in 0..layers {
+        if config.layer_types[layer] == LayerType::LinearAttention {
+            let (conv, _) =
+                dump.bf16s(&format!("{subpass}/L{layer:02}_gdn/conv_state_post"));
+            let (ssm, _) = dump.f32s(&format!("{subpass}/L{layer:02}_gdn/ssm_state_post"));
+            state.conv.push(widened(&conv));
+            state.ssm.push(ssm);
+            state.keys.push(Vec::new());
+            state.values.push(Vec::new());
+        } else {
+            let (keys, shape) =
+                dump.bf16s(&format!("{subpass}/L{layer:02}_full_attention/kv_key_post"));
+            let (values, _) =
+                dump.bf16s(&format!("{subpass}/L{layer:02}_full_attention/kv_value_post"));
+            let tokens = shape[2];
+            let heads = shape[1];
+            let head_dim = shape[3];
+            state.conv.push(Vec::new());
+            state.ssm.push(Vec::new());
+            state.keys.push(kv_token_major(
+                &widened(&keys),
+                tokens,
+                heads,
+                head_dim,
+            ));
+            state.values.push(kv_token_major(
+                &widened(&values),
+                tokens,
+                heads,
+                head_dim,
+            ));
+        }
+    }
+    state
+}
+
 /// Backend decorator that injects upstream's routing plan at every layer and
 /// captures the hidden state entering each layer (the previous layer's
 /// output) without perturbing any other stage.
