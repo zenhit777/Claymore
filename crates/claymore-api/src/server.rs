@@ -6,10 +6,10 @@
 
 use crate::{anthropic_error, openai_error, ApiError, ApiResponse, ApiService, InferenceBackend};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
@@ -22,6 +22,7 @@ pub struct LocalHttpConfig {
     /// Required when allow_remote is true. No shared key is provided by default.
     pub api_key: Option<String>,
     pub max_request_bytes: usize,
+    pub rate_limit_per_minute: usize,
     pub read_timeout: Duration,
 }
 
@@ -32,6 +33,7 @@ impl Default for LocalHttpConfig {
             allow_remote: false,
             api_key: None,
             max_request_bytes: 1024 * 1024,
+            rate_limit_per_minute: 60,
             read_timeout: Duration::from_secs(30),
         }
     }
@@ -63,11 +65,12 @@ pub struct LocalHttpServer<B: InferenceBackend> {
     listener: Option<TcpListener>,
     service: ApiService<B>,
     config: LocalHttpConfig,
+    recent_requests: VecDeque<Instant>,
 }
 
 impl<B: InferenceBackend> LocalHttpServer<B> {
     pub fn bind(config: LocalHttpConfig, backend: B) -> Result<Self, ServerError> {
-        if config.max_request_bytes == 0 {
+        if config.max_request_bytes == 0 || config.rate_limit_per_minute == 0 {
             return Err(ServerError::InvalidRequestLimit);
         }
         if !config.bind_addr.ip().is_loopback() && !config.allow_remote {
@@ -82,6 +85,7 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
             listener: Some(listener),
             service: ApiService::new(backend),
             config,
+            recent_requests: VecDeque::new(),
         })
     }
 
@@ -111,6 +115,20 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         self.listener.take();
     }
 
+    fn admit_request(&mut self) -> bool {
+        let now = Instant::now();
+        while self.recent_requests.front()
+            .is_some_and(|timestamp| now.duration_since(*timestamp) >= Duration::from_secs(60))
+        {
+            self.recent_requests.pop_front();
+        }
+        if self.recent_requests.len() >= self.config.rate_limit_per_minute {
+            return false;
+        }
+        self.recent_requests.push_back(now);
+        true
+    }
+
     fn serve_stream(&mut self, stream: &mut TcpStream) -> Result<(), ServerError> {
         let request = match read_request(stream, self.config.max_request_bytes) {
             Ok(request) => request,
@@ -128,6 +146,14 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
                 return write_response(stream, provider_error(&ApiError::Unauthorized,
                     request.path == "/v1/messages", 401));
             }
+        }
+
+        if !self.admit_request() {
+            return write_response(stream, provider_error(
+                &ApiError::RateLimited,
+                request.path == "/v1/messages",
+                429,
+            ));
         }
 
         let is_anthropic = request.path == "/v1/messages";
