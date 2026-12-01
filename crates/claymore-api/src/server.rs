@@ -173,7 +173,10 @@ fn read_request(
         bytes.extend_from_slice(&chunk[..count]);
     };
 
-    if header_end > MAX_HEADER_BYTES {\n        return Err((400, ApiError::InvalidField("http_headers")));\n    }\n    let header_text = std::str::from_utf8(&bytes[..header_end])
+    if header_end > MAX_HEADER_BYTES {\n        return Err((400, ApiError::InvalidField("http_headers")));\n    }\n    if header_end > MAX_HEADER_BYTES {
+        return Err((400, ApiError::InvalidField("http_headers")));
+    }
+    let header_text = std::str::from_utf8(&bytes[..header_end])
         .map_err(|_| (400, ApiError::InvalidField("http_headers")))?;
     let mut lines = header_text.split("\r\n");
     let request_line = lines.next().ok_or((400, ApiError::InvalidField("http_request")))?;
