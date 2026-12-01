@@ -1326,6 +1326,10 @@ amplificateur, jamais source.
 option A, intégrale et sans réinterprétation. Aucune borne n'est modifiée, aucune métrique
 requalifiée, aucune tolérance primitive touchée, aucun GPU utilisé.
 
+**Constat de gate : G7.5 non satisfait — 16 cas hors borne en `SdpaBf16` et 12 en `F32`.**
+Ces nombres sont des constats de comparaison ; ils n'entraînent ni relèvement de borne,
+ni requalification de métrique, ni changement de statut.
+
 ### R.1 Union régénérée sur les seules paires physiquement pertinentes
 
 `tools/m11/g7_union_envelope.py` gagne `physical_union(artifact, layer_types)` et un argument
@@ -1382,9 +1386,11 @@ Métriques escaladées, informatif : `gdn_ssm_state` max 5,154995 (continuation 
 au-dessus de l'enveloppe union 2,6707, ce qui est une observation diagnostique, jamais
 un gate ; `kv_value` max 1,150179 (continuation L23), sous son enveloppe 1,3710.
 Profondeur des flips d'ensemble identique au F32 (preview L06, prefill L01,
-continuation L03) — la trajectoire naturelle reste dans le régime de bruit G3 ; la
-sensibilité du chemin complet aux moindres bits, déjà actée, est ce qui déplace les
-couches hors borne d'un dtype à l'autre.
+continuation L03). Ces mesures ne permettent pas d'attribuer les déplacements de couches
+hors borne à la sensibilité du dtype. Le plancher G3 n'est pas considéré comme adapté à
+l'évaluation des états profonds. Leur interprétation et leur traitement relèvent des
+constats et dispositions de la décision G7.5b, puis du protocole G8 ; aucune conclusion
+causale supplémentaire n'est tirée ici.
 
 ### R.3 bis Comparaison informative de chaque valeur naturelle à l'**enveloppe par couche** de l'union (jamais un gate)
 
