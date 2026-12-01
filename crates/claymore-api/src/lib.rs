@@ -89,7 +89,7 @@ fn reject_unknown_message_fields(messages: &[Value]) -> Result<(), ApiError> {
 
 fn reject_unsupported(value: &Value, fields: &[(&'static str, bool)]) -> Result<(), ApiError> {
     for (field, false_is_supported) in fields {
-        if let Some(setting) = value.get(field) {
+        if let Some(setting) = value.get(*field) {
             if !(*false_is_supported && setting == &Value::Bool(false)) && !setting.is_null() {
                 return Err(ApiError::UnsupportedParameter(*field));
             }
@@ -171,6 +171,13 @@ pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiE
     let messages = value.get("messages").and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
     reject_unknown_message_fields(messages)?;
+    for message in messages {
+        match message.get("role").and_then(Value::as_str) {
+            Some("user" | "assistant") => {}
+            Some(role) => return Err(ApiError::UnsupportedRole(role.to_owned())),
+            None => return Err(ApiError::MissingField("messages[].role")),
+        }
+    }
     let system = match value.get("system") {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(text.as_str()),
@@ -294,6 +301,8 @@ impl ApiResponse {
     }
 }
 
+static REQUEST_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// Provider adapters over a single model backend. Methods are synchronous on
 /// purpose: the caller must invoke them on the runtime owner thread because
 /// current model hosts and schedulers are not Send/Sync.
@@ -332,7 +341,7 @@ impl<B: InferenceBackend> ApiService<B> {
             return ApiResponse::failure(&ApiError::ModelNotFound(request.model), anthropic);
         }
         let model = request.model.clone();
-        let request_id = format!("local-{}", std::process::id());
+        let request_id = format!("local-{}-{}", std::process::id(), REQUEST_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         match self.backend.generate(&request) {
             Ok(output) if anthropic => ApiResponse::success(anthropic_response(
                 &model, &output.text, &request_id, output.input_tokens, output.output_tokens,
