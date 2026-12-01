@@ -161,6 +161,38 @@ prompts G3 (1340/1340, 198/198, 12/12) mais divergent sur le prompt
 la divergence des logits du prompt épinglé déjà documentée en G7.5 ;
 recouvrement top-10 5–9/10 (injecté) contre 2–5/10 (naturel).
 
+**Campagne G3 de variantes sous routage injecté (commits `a6db8f2`..`c67ef25`,
+exécutée sur `c67ef25313`/`bb14a99103`, exit 0, 4 915 s, journal
+`issue-57-g8-g85-g3-variants-run-a-2026-12-01.json`, 13 552 lignes)** :
+64 forwards complet = 4 prompts (épinglé + 3 G3) × {naturel, injecté} ×
+{SdpaBf16, F32} + 4 prompts × 12 variantes SdpaBf16 sous **routage amont
+injecté à chacune des 40 couches** (affirmé par compteur de swaps dans le
+test). Les 12 variantes = 4 perturbations ULP BF16 des logits du routeur
+(seeds 1/2, ±1 ULP), 4 ordres de réduction du produit scalaire du routeur
+(bloqué 64/256, pairwise, inverse), 4 perturbations ULP BF16 de l'entrée
+de L00. Référence : baseline injectée du même prompt. Résultats (pires
+`relL2` variante vs baseline injectée, jamais bornés) :
+
+- les 8 variantes routeur (logits ULP × 4, ordres × 4) donnent un delta
+  **exactement nul** sur les 4 prompts : sous routage amont injecté,
+  aucune substitution par un routage recalculé à partir des logits
+  perturbés n'est possible — la chaîne aval est bit à bit inchangée ;
+- les 4 variantes entrée L00 donnent des deltas non nuls (9,5e-2 à
+  3,6e-1 en pire) : à routage fixé, la sensibilité aux opérandes de la
+  couche 0 se propage dans la chaîne résiduelle — cohérent avec
+  l'attribution de l'amplification à la chaîne numérique (§5, premier
+  constat).
+
+Les comparaisons naturel vs injecté du bras historique sont **inchangées
+au bit près** (ratios 0,980–1,014) entre l'exécution `41e0fc1` et cette
+exécution `c67ef25` : déterminisme inter-versions du harnais. Le journal
+historique (`issue-57-g8-g85-run-a-2026-12-01.json`) est conservé
+inchangé ; la campagne est un artefact distinct. Mesures journalisées :
+sorties de couche (`full_graph`), états GDN/KV vs amont
+(`full_graph_state`), deltas variante/baseline (`g3_variant_delta`),
+logits + top-1/top-10 — distinction explicite `arm` naturel / injecté /
+g3_variant, `variant` par ligne.
+
 Bras A3 naturel re-joués sur le HEAD final (exit 0) :
 `issue-57-g8-a3-natural-prefill-console-2026-12-01.txt`
 (`natural_routing_matches_upstream_to_the_routing_frontier`, F32
@@ -264,6 +296,9 @@ cargo test -p claymore-model-clover --release --locked \
     g8_forced_layer_differential
 
 # G8.5 full-graph naturel vs injecté (CPU, ~25 min ; journal JSON via OUT)
+# (campagne de variantes G3 : même commande avec
+#  CLAYMORE_M11_G85_OUT=docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-2026-12-01.json
+#  — le test exécute alors les 12 variantes en plus, ~82 min)
 CLAYMORE_M11_G85_OUT=docs/audits/logs/issue-57-g8-full-graph-2026-12-01.json \
 CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
 CLAYMORE_M11_G8_DIR=$HOME/g8-dumps/issue57-g8-2026-12-01 \
@@ -322,16 +357,18 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `docs/audits/logs/issue-57-g8-run-a-2026-12-01.json` | `a5f74dfb4fb64560291a42fa030641340fe483aacafce0c53a22073d763f9d9e` |
 | `docs/audits/logs/issue-57-g8-run-b-2026-12-01.json` | `a1db66541ac5f4aa4bc73f5bd180a16eb5ab651e11ec9be8c2105a171118db29` |
 | `docs/audits/logs/issue-57-g8-g85-run-a-console-2026-12-01.txt` | `7d8b56fb259ac35814bd2074934d92189384ce3cb752f92c59f25f95d4a6d0bc` |
-| `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json` | `2c1a84fd4bad33abdcd08c26da7c70b6fcd8f4e61b982af7baa852ef16517c82` |
+| `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json` (bras historique, conservé) | `2c1a84fd4bad33abdcd08c26da7c70b6fcd8f4e61b982af7baa852ef16517c82` |
+| `docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-console-2026-12-01.txt` | `f1d37491325141a305c445c788cc44692600291bdee5151704fa5fe1950c39e7` |
+| `docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-2026-12-01.json` (campagne 12 variantes) | `acf84546c4ba4c57c34c2df262cf83217b6284ae94b5608544727aeb38cd2f15` |
 | `docs/audits/logs/issue-57-g8-a3-natural-prefill-console-2026-12-01.txt` | `48d5c27addc002f7536624e589c57520c3c07c8989dbe1d3e025e2063ddade3c` |
 | `docs/audits/logs/issue-57-g8-a3-sdpa-console-2026-12-01.txt` | `eb94072024f5b780575666a91935127055da9aed44a25204e10bb6e5b4ff60c0` |
 | `docs/audits/logs/issue-57-g8-a3-pinned-console-2026-12-01.txt` | `cf7e842cdfaa31099694f216063ae89f01c4d1c65085f71b1068b940c6d7acea` |
 | `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` | `ae2344d7d22019518115755997c80128a10ad1c8e8b1d82831f5345026972bcd` |
 | `docs/audits/issue57-g8-table-2026-12-01.md` | `ce3ab4ed261018250eca85dad1cd44d413814814feea1473bea60478db34dc2b` |
 | `tools/m11/g8_dump.py` (version avec logits `lm_head` par sub-passe) | `d1f0d0d3d30c2bc0a9ab448de8879f04ff7bf9142306b8381e7584f046d82031` |
-| `tools/m11/g8_report.py` (version avec gate d'exhaustivité de matrice) | `0ef0c65e7a1ccbcde9e53f79df311e1590faf3f125d44bb9df6ffd7d14193b3d` |
+| `tools/m11/g8_report.py` (gate d'exhaustivité durci, fail-closed sur artefacts) | `9427f29eb76e1d990e084094616fd30511bd5a5484c11b0aa23a07add3d6677e` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
-| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (avec bras G8.5) | `2535b73b7d8cfeb05a263faf045c274f7e011df8f3dcbb7afde91927fb6c0e88` |
+| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (avec bras G8.5 + campagne G3 de variantes, fmt inclus) | `614fe0cedd23ba0508faeccf7fbfc79de72e2c074342101c42594b9a0c579029` |
 | dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
 | dump `run-b.manifest.json` (hors repo, 2 486 entrées) | `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519` |
 
