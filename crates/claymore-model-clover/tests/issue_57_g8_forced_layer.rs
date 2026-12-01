@@ -1772,6 +1772,28 @@ fn g8_5_full_graph_natural_vs_injected() {
     let config = CloverConfig::from_json(PINNED_CONFIG_JSON).expect("pinned config must parse");
     config.validate_pinned().unwrap();
     let layers = config.layer_types.len();
+    let router_inventory = CloverCheckpointInventory::inspect_pinned(&root, &config)
+        .expect("pinned inventory inspection failed for G3 router-order variants");
+    router_inventory
+        .validate_pinned_tensor_schema()
+        .expect("pinned router-order inventory schema");
+    let router_store = CloverCpuWeightStore::new(&router_inventory);
+    let router_weights: Vec<Vec<Bf16>> = (0..layers)
+        .map(|layer| {
+            let name = format!("model.layers.{layer}.mlp.gate.weight");
+            let shape = router_store
+                .tensor_shape(&name)
+                .unwrap_or_else(|| panic!("{name}: missing from pinned inventory"));
+            assert_eq!(
+                shape,
+                &[config.num_experts, config.hidden_size],
+                "{name}: router weight shape"
+            );
+            router_store
+                .read_bf16(&name, config.num_experts * config.hidden_size)
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+        })
+        .collect();
     let role = |layer: usize| {
         if config.layer_types[layer] == LayerType::LinearAttention {
             "gdn"
@@ -1855,12 +1877,35 @@ fn g8_5_full_graph_natural_vs_injected() {
             );
             let vocabulary = logits_shape[1];
             assert_eq!(upstream_logits.len(), tokens * vocabulary);
-            for (arm, pinned) in [("natural", None), ("injected", Some(pinned_layers))] {
+            let mut arms: Vec<(String, G85Variant, bool)> = vec![
+                ("natural".to_owned(), G85Variant::Baseline, false),
+                ("injected".to_owned(), G85Variant::Baseline, true),
+            ];
+            // G8.5's normative G3 campaign uses the architect-selected
+            // SdpaBf16 attention branch. F32 remains the informative natural /
+            // injected control above; it is not multiplied across all variants.
+            if attention == CloverAttentionDtype::SdpaBf16 {
+                arms.extend(
+                    G85Variant::all()
+                        .into_iter()
+                        .skip(1)
+                        .map(|variant| (format!("g3_variant:{}", variant.label()), variant, true)),
+                );
+            }
+            for (arm, variant, pin_routes) in arms {
                 backend
                     .reset_session()
                     .expect("reset between full-graph runs");
+                let pinned = pin_routes.then(|| pinned_layers.clone());
                 let (final_hidden, hidden_before, swapped) = {
-                    let mut recorder = FullGraphRecorder::new(&mut backend, pinned);
+                    let mut recorder = FullGraphRecorder::with_variant(
+                        &mut backend,
+                        pinned,
+                        variant,
+                        router_weights.clone(),
+                        config.hidden_size,
+                        config.num_experts,
+                    );
                     let output = graph
                         .forward_causal(&mut recorder, token_ids, &valid, &[], &positions)
                         .unwrap_or_else(|error| {
@@ -1875,7 +1920,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                     layers,
                     "{subpass}/{attention_label}/{arm}: one entry capture per layer"
                 );
-                if arm == "injected" {
+                if pin_routes {
                     assert_eq!(swapped, layers, "{arm}: every layer must inject");
                 } else {
                     assert_eq!(swapped, 0, "{arm}: the natural arm injects nothing");
@@ -1908,7 +1953,8 @@ fn g8_5_full_graph_natural_vs_injected() {
                     let mut row = Map::new();
                     row.insert("kind".to_owned(), Value::from("full_graph"));
                     row.insert("pass".to_owned(), Value::from(pass_id.as_str()));
-                    row.insert("arm".to_owned(), Value::from(arm));
+                    row.insert("arm".to_owned(), Value::from(arm.as_str()));
+                    row.insert("variant".to_owned(), Value::from(variant.label()));
                     row.insert("attention".to_owned(), Value::from(attention_label));
                     row.insert("subpass".to_owned(), Value::from(subpass.as_str()));
                     row.insert("layer".to_owned(), Value::from(layer as u64));
@@ -1987,6 +2033,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                 summaries.push(json!({
                     "pass": pass_id,
                     "arm": arm,
+                    "variant": variant.label(),
                     "attention": attention_label,
                     "subpass": subpass,
                     "worst_rel_l2_including_logits": worst,
