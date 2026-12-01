@@ -290,7 +290,7 @@ fn a_task_index_is_complete_and_disjoint_across_sessions() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), all.len(), "task identities are disjoint");
-    assert_eq!(driver.orchestrator.retained_tasks() as usize, all.len());
+    assert_eq!(driver.orchestrator.retained_tasks(), all.len());
 
     // The rotation head is always one of the registered session tasks, and
     // the index never drifts while steps advance.
