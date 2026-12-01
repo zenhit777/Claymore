@@ -137,3 +137,21 @@ fn invalid_json_values_are_not_coerced() {
     });
     assert!(matches!(parse_openai_chat(&value), Err(ApiError::InvalidField("max_tokens"))));
 }
+
+#[test]
+fn unknown_top_level_and_message_fields_are_rejected() {
+    let top_level = parse_openai_chat(&json!({
+        "model": "clover-local",
+        "messages": [{"role": "user", "content": "Hello"}],
+        "max_tokens": 8,
+        "vendor_extension": true
+    }));
+    assert!(matches!(top_level, Err(ApiError::InvalidField("unknown"))));
+
+    let message_field = parse_anthropic_messages(&json!({
+        "model": "clover-local",
+        "messages": [{"role": "user", "content": "Hello", "cache_control": {"type": "ephemeral"}}],
+        "max_tokens": 8
+    }));
+    assert!(matches!(message_field, Err(ApiError::InvalidField("unknown"))));
+}
