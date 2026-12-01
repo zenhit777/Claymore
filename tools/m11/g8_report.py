@@ -231,7 +231,7 @@ def main() -> int:
         rows, matrix = assemble(journals)
         table = per_layer_table(rows)
         summary = verdict(rows, matrix)
-    except (IncompleteGateError, ValueError) as error:
+    except (IncompleteGateError, ValueError, KeyError, TypeError, IndexError) as error:
         print(f"G8.4 verdict refused: {error}", file=sys.stderr)
         return 2
     report = [
