@@ -1395,7 +1395,12 @@ impl G85Order {
     }
 
     fn all() -> [Self; 4] {
-        [Self::Blocked64, Self::Blocked256, Self::Pairwise, Self::Reverse]
+        [
+            Self::Blocked64,
+            Self::Blocked256,
+            Self::Pairwise,
+            Self::Reverse,
+        ]
     }
 }
 
@@ -1567,10 +1572,13 @@ fn g85_project_router_logits_ordered(
                 G85Order::Blocked64 => g85_dot_blocked(row, weights, 64),
                 G85Order::Blocked256 => g85_dot_blocked(row, weights, 256),
                 G85Order::Pairwise => g85_dot_pairwise(row, weights),
-                G85Order::Reverse => row.iter().zip(weights).rev().fold(
-                    0.0f32,
-                    |sum, (left, right)| sum + left.to_f32() * right.to_f32(),
-                ),
+                G85Order::Reverse => row
+                    .iter()
+                    .zip(weights)
+                    .rev()
+                    .fold(0.0f32, |sum, (left, right)| {
+                        sum + left.to_f32() * right.to_f32()
+                    }),
             };
             logits.push(Bf16::from_f32(sum).to_f32());
         }
@@ -1613,24 +1621,25 @@ impl G85StateReader for CloverCpuBackend<claymore_device::CpuDevice> {
 
 fn g85_snapshot(reader: &impl G85StateReader, layers: usize) -> G85StateSnapshot {
     G85StateSnapshot {
-        conv: (0..layers).map(|layer| reader.g85_conv_state(layer)).collect(),
-        ssm: (0..layers).map(|layer| reader.g85_ssm_state(layer)).collect(),
+        conv: (0..layers)
+            .map(|layer| reader.g85_conv_state(layer))
+            .collect(),
+        ssm: (0..layers)
+            .map(|layer| reader.g85_ssm_state(layer))
+            .collect(),
         keys: (0..layers).map(|layer| reader.g85_kv_keys(layer)).collect(),
-        values: (0..layers).map(|layer| reader.g85_kv_values(layer)).collect(),
+        values: (0..layers)
+            .map(|layer| reader.g85_kv_values(layer))
+            .collect(),
     }
 }
 
-fn g85_upstream_state(
-    dump: &Dump,
-    subpass: &str,
-    config: &CloverConfig,
-) -> G85StateSnapshot {
+fn g85_upstream_state(dump: &Dump, subpass: &str, config: &CloverConfig) -> G85StateSnapshot {
     let layers = config.layer_types.len();
     let mut state = G85StateSnapshot::default();
     for layer in 0..layers {
         if config.layer_types[layer] == LayerType::LinearAttention {
-            let (conv, _) =
-                dump.bf16s(&format!("{subpass}/L{layer:02}_gdn/conv_state_post"));
+            let (conv, _) = dump.bf16s(&format!("{subpass}/L{layer:02}_gdn/conv_state_post"));
             let (ssm, _) = dump.f32s(&format!("{subpass}/L{layer:02}_gdn/ssm_state_post"));
             state.conv.push(widened(&conv));
             state.ssm.push(ssm);
@@ -1639,25 +1648,20 @@ fn g85_upstream_state(
         } else {
             let (keys, shape) =
                 dump.bf16s(&format!("{subpass}/L{layer:02}_full_attention/kv_key_post"));
-            let (values, _) =
-                dump.bf16s(&format!("{subpass}/L{layer:02}_full_attention/kv_value_post"));
+            let (values, _) = dump.bf16s(&format!(
+                "{subpass}/L{layer:02}_full_attention/kv_value_post"
+            ));
             let tokens = shape[2];
             let heads = shape[1];
             let head_dim = shape[3];
             state.conv.push(Vec::new());
             state.ssm.push(Vec::new());
-            state.keys.push(kv_token_major(
-                &widened(&keys),
-                tokens,
-                heads,
-                head_dim,
-            ));
-            state.values.push(kv_token_major(
-                &widened(&values),
-                tokens,
-                heads,
-                head_dim,
-            ));
+            state
+                .keys
+                .push(kv_token_major(&widened(&keys), tokens, heads, head_dim));
+            state
+                .values
+                .push(kv_token_major(&widened(&values), tokens, heads, head_dim));
         }
     }
     state
@@ -1963,11 +1967,7 @@ fn g8_5_full_graph_natural_vs_injected() {
             let vocabulary = logits_shape[1];
             assert_eq!(upstream_logits.len(), tokens * vocabulary);
             let upstream_state = g85_upstream_state(&dump, subpass, &config);
-            let mut baseline_injected: Option<(
-                Vec<Vec<Bf16>>,
-                Vec<f32>,
-                G85StateSnapshot,
-            )> = None;
+            let mut baseline_injected: Option<(Vec<Vec<Bf16>>, Vec<f32>, G85StateSnapshot)> = None;
             let mut arms: Vec<(String, G85Variant, bool)> = vec![
                 ("natural".to_owned(), G85Variant::Baseline, false),
                 ("injected".to_owned(), G85Variant::Baseline, true),
@@ -2083,7 +2083,11 @@ fn g8_5_full_graph_natural_vs_injected() {
                         } else {
                             vec![
                                 ("kv_key", &state.keys[layer], &upstream_state.keys[layer]),
-                                ("kv_value", &state.values[layer], &upstream_state.values[layer]),
+                                (
+                                    "kv_value",
+                                    &state.values[layer],
+                                    &upstream_state.values[layer],
+                                ),
                             ]
                         };
                     for (metric, actual, reference) in state_metrics {
@@ -2174,11 +2178,8 @@ fn g8_5_full_graph_natural_vs_injected() {
                 journal_rows.push(Value::Object(row));
 
                 if arm == "injected" {
-                    baseline_injected = Some((
-                        layer_outputs.clone(),
-                        logits.clone(),
-                        state.clone(),
-                    ));
+                    baseline_injected =
+                        Some((layer_outputs.clone(), logits.clone(), state.clone()));
                 } else if arm.starts_with("g3_variant:") {
                     let (base_layers, base_logits, base_state) = baseline_injected
                         .as_ref()
@@ -2208,7 +2209,11 @@ fn g8_5_full_graph_natural_vs_injected() {
                         let pairs: Vec<(&str, &[f32], &[f32])> =
                             if config.layer_types[layer] == LayerType::LinearAttention {
                                 vec![
-                                    ("gdn_conv_state", &state.conv[layer], &base_state.conv[layer]),
+                                    (
+                                        "gdn_conv_state",
+                                        &state.conv[layer],
+                                        &base_state.conv[layer],
+                                    ),
                                     ("gdn_ssm_state", &state.ssm[layer], &base_state.ssm[layer]),
                                 ]
                             } else {
@@ -2564,7 +2569,11 @@ mod g85_tests {
         let labels: Vec<String> = variants.iter().map(|variant| variant.label()).collect();
         let unique: std::collections::BTreeSet<String> = labels.iter().cloned().collect();
 
-        assert_eq!(variants.len(), 13, "one baseline plus twelve G3 perturbations");
+        assert_eq!(
+            variants.len(),
+            13,
+            "one baseline plus twelve G3 perturbations"
+        );
         assert_eq!(variants[0], G85Variant::Baseline);
         assert_eq!(unique.len(), labels.len(), "variant labels must be unique");
         for expected in [
@@ -2581,7 +2590,10 @@ mod g85_tests {
             "layer0_input_ulp_up_s2",
             "layer0_input_ulp_down_s2",
         ] {
-            assert!(labels.iter().any(|label| label == expected), "missing {expected}");
+            assert!(
+                labels.iter().any(|label| label == expected),
+                "missing {expected}"
+            );
         }
     }
 
@@ -2589,27 +2601,38 @@ mod g85_tests {
     fn g85_router_logit_ulp_is_deterministic_and_layer_zero_only() {
         let original = vec![1.0f32; 16];
         let mut layer_zero = original.clone();
-        assert!(g85_apply_router_ulp_perturbation(&mut layer_zero, 0, 1, true));
+        assert!(g85_apply_router_ulp_perturbation(
+            &mut layer_zero,
+            0,
+            1,
+            true
+        ));
         assert_ne!(layer_zero, original);
-        assert!(layer_zero.iter().all(|value| Bf16::from_f32(*value).to_f32() == *value));
+        assert!(layer_zero
+            .iter()
+            .all(|value| Bf16::from_f32(*value).to_f32() == *value));
 
         let mut later_layer = original.clone();
-        assert!(!g85_apply_router_ulp_perturbation(&mut later_layer, 1, 1, true));
+        assert!(!g85_apply_router_ulp_perturbation(
+            &mut later_layer,
+            1,
+            1,
+            true
+        ));
         assert_eq!(later_layer, original);
 
         let mut repeated = original.clone();
         assert!(g85_apply_router_ulp_perturbation(&mut repeated, 0, 1, true));
-        assert_eq!(layer_zero, repeated, "fixed seed must reproduce identical ULP steps");
+        assert_eq!(
+            layer_zero, repeated,
+            "fixed seed must reproduce identical ULP steps"
+        );
     }
 
     #[test]
     fn g85_layer_zero_input_variant_changes_the_block_operand() {
-        let input = CloverActivation::new(
-            1,
-            16,
-            vec![Bf16::from_f32(1.0); 16],
-        )
-        .expect("test activation");
+        let input =
+            CloverActivation::new(1, 16, vec![Bf16::from_f32(1.0); 16]).expect("test activation");
         let perturbed = g85_apply_layer_zero_input_perturbation(&input, 1, true)
             .expect("the deterministic fixture must perturb at least one value");
         assert_ne!(perturbed.values(), input.values());
@@ -2645,7 +2668,12 @@ mod g85_tests {
                     .expect("injected moe");
                 recorder.take()
             };
-            assert_eq!(swapped, 1, "{} must retain injected routing", variant.label());
+            assert_eq!(
+                swapped,
+                1,
+                "{} must retain injected routing",
+                variant.label()
+            );
             assert_eq!(
                 backend.seen,
                 vec![(2, 3, 3)],
@@ -2662,8 +2690,8 @@ mod g85_tests {
             tokens: 1,
             hidden: 16,
         };
-        let input = CloverActivation::new(1, 16, vec![Bf16::from_f32(1.0); 16])
-            .expect("test activation");
+        let input =
+            CloverActivation::new(1, 16, vec![Bf16::from_f32(1.0); 16]).expect("test activation");
         let output = {
             let mut recorder = FullGraphRecorder::with_variant(
                 &mut backend,
@@ -2679,5 +2707,4 @@ mod g85_tests {
         };
         assert_ne!(output.values(), input.values());
     }
-
 }
