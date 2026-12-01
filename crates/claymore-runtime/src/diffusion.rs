@@ -1279,6 +1279,23 @@ impl DiffusionOrchestrator {
             .ok_or(DiffusionError::UnknownSession(id))
     }
 
+    /// Whether the terminal notification of `id` is still owed to its owning
+    /// adapter (issue #36 contract C2, issue #61 host integration).
+    ///
+    /// The lifecycle order is *termination → terminal notification delivered →
+    /// result consumed → reclamation*. A host that consumes a terminal result
+    /// while this flag is `true` breaks that order, so the state has to be
+    /// observable from outside the orchestrator.
+    pub fn terminal_notification_pending(
+        &self,
+        id: DiffusionSessionId,
+    ) -> Result<bool, DiffusionError> {
+        self.sessions
+            .get(&id)
+            .map(|session| session.terminal_notification_pending)
+            .ok_or(DiffusionError::UnknownSession(id))
+    }
+
     pub fn metrics(&self) -> DiffusionMetrics {
         let mut metrics = self.metrics;
         metrics.blocks_pending = self.sessions.values().fold(0_u64, |pending, session| {
