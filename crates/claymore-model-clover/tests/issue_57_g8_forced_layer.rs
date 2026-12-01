@@ -1595,7 +1595,7 @@ trait G85StateReader {
 
 impl G85StateReader for CloverCpuBackend<claymore_device::CpuDevice> {
     fn g85_conv_state(&self, layer: usize) -> Vec<f32> {
-        widened(self.gdn_conv_history(layer))
+        self.gdn_conv_history(layer).to_vec()
     }
 
     fn g85_ssm_state(&self, layer: usize) -> Vec<f32> {
