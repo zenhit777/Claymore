@@ -1153,3 +1153,31 @@ fn residual_add_rounds_once_in_f32_like_the_graph() {
     let sum = residual_add(&left, &right);
     assert_eq!(widened(&sum), vec![1.5, 0.75]);
 }
+
+
+#[test]
+fn kv_metric_operands_keep_claymore_values_as_actual_and_upstream_as_reference() {
+    // Upstream is head-major; Claymore cache is already token-major.
+    // Distinct norms make an accidental argument reversal observable.
+    let actual_keys = [3.0f32, 0.0];
+    let actual_values = [2.0f32, 0.0];
+    let upstream_keys = [1.0f32, 0.0];
+    let upstream_values = [1.0f32, 0.0];
+
+    let pairs = kv_metric_operands(
+        &actual_keys,
+        &actual_values,
+        &upstream_keys,
+        &upstream_values,
+        1,
+        1,
+        2,
+    );
+    let key_metrics = measure(&pairs[0].1, &pairs[0].2);
+    let value_metrics = measure(&pairs[1].1, &pairs[1].2);
+
+    assert_eq!(pairs[0].0, "kv_key");
+    assert_eq!(pairs[1].0, "kv_value");
+    assert_eq!(key_metrics.norm_ratio, Some(3.0));
+    assert_eq!(value_metrics.norm_ratio, Some(2.0));
+}
