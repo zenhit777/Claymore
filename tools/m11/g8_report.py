@@ -94,8 +94,17 @@ def assemble(journals: list[dict]) -> tuple[list[dict], dict]:
 
 def verdict(rows: list[dict], matrix: dict) -> dict:
     expected_pairs = expected_gated(matrix)
-    gated = [record for record in rows
-             if record.get("gating") and record.get("attention") == "sdpa_bf16"]
+    declared_gated = [record for record in rows if record.get("gating")]
+    wrong_attention = [record for record in declared_gated
+                       if record.get("attention") != "sdpa_bf16"]
+    if wrong_attention:
+        sample = wrong_attention[0]
+        raise IncompleteGateError(
+            "a gated row uses non-SdpaBf16 attention: "
+            f"{sample.get('pass')}/{sample.get('subpass')}/"
+            f"{sample.get('layer')}/{sample.get('metric')}"
+        )
+    gated = declared_gated
     if not gated:
         raise ValueError("the gated G8.4 set is empty; a run without gated pairs is not evidence")
     seen = set()
@@ -176,8 +185,10 @@ def render_markdown(table: dict, summary: dict) -> str:
 
 
 def manifest_diff(first: dict, second: dict) -> dict:
-    left = {entry["file"]: entry["sha256"] for entry in first["files"]}
-    right = {entry["file"]: entry["sha256"] for entry in second["files"]}
+    # Compare complete per-file records, not only payload digests: dtype,
+    # shape and byte-count metadata are part of the dump's interpretation.
+    left = {entry["file"]: entry for entry in first["files"]}
+    right = {entry["file"]: entry for entry in second["files"]}
     drift = sorted(name for name in left if left[name] != right.get(name))
     drift += sorted(name for name in right if name not in left)
     return {"status": "identical" if not drift else "drift",
@@ -191,9 +202,18 @@ def require_identical_manifests(first: dict, second: dict) -> dict:
         files = manifest.get("files")
         if not isinstance(files, list):
             raise ValueError(f"{label} manifest has no files list")
-        names = [entry.get("file") for entry in files]
-        if any(not isinstance(name, str) or not name for name in names):
-            raise ValueError(f"{label} manifest contains an invalid file name")
+        names = []
+        for entry in files:
+            if not isinstance(entry, dict):
+                raise ValueError(f"{label} manifest contains a malformed file entry")
+            name = entry.get("file")
+            if not isinstance(name, str) or not name:
+                raise ValueError(f"{label} manifest contains an invalid file name")
+            digest = entry.get("sha256")
+            if (not isinstance(digest, str) or len(digest) != 64
+                    or any(char not in "0123456789abcdefABCDEF" for char in digest)):
+                raise ValueError(f"{label} manifest contains an invalid SHA-256 for {name}")
+            names.append(name)
         if len(names) != len(set(names)):
             raise ValueError(f"{label} manifest contains duplicate file entries")
     result = manifest_diff(first, second)
