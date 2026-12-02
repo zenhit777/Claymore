@@ -90,8 +90,7 @@ A `GemmaChatTokenizer` implementation must validate the tokenizer files and
 chat template against the exact checkpoint revision. The backend remains
 unavailable to `ModelRegistry` until its real one-token `preflight()` succeeds.
 
-No concrete tokenizer/chat-template implementation is currently bundled. The backend remains
-unavailable to `ModelRegistry` until its real one-token `preflight()` succeeds.
+No concrete tokenizer/chat-template implementation is currently bundled.
 Real checkpoint execution also requires hardware validation on the target CUDA
 device; the CPU CI contract tests do not establish hardware correctness.
 
