@@ -151,7 +151,7 @@ fn request_body_limit_is_enforced_before_json_parsing() {
     );
     let response = exchange(&mut server, &request);
     assert!(response.starts_with("HTTP/1.1 413"));
-    assert!(response.contains("\\"type\\":\\"error\\""));
+    assert!(response.contains(r#""type":"error""#));
 }
 
 #[test]
