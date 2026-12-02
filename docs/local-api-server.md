@@ -6,7 +6,7 @@ to a real Claymore model host.
 
 ## Implemented in `claymore-api`
 
-- Provider-neutral text request contract and strict request validation.
+- Provider-neutral request contract that preserves ordered message roles and text content; model adapters are responsible for applying their own audited chat templates.\n- Strict request validation and a multi-model `ModelRegistry` that routes stable model IDs to independent adapters, distinguishes unknown models from configured-but-unavailable models, and lists only loaded/available models.
 - OpenAI Chat Completions request/response and error envelopes.
 - Anthropic Messages request/response and error envelopes.
 - A synchronous HTTP/1.1 listener exposing:
