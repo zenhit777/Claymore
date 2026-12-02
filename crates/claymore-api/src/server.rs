@@ -46,7 +46,9 @@ pub enum ServerError {
     RemoteBindNotAllowed,
     #[error("remote bind requires a configured local API key")]
     RemoteBindRequiresApiKey,
-    #[error("max_request_bytes must be greater than zero")]
+    #[error("API key must not be empty")]
+    InvalidApiKey,
+    #[error("max_request_bytes and rate_limit_per_minute must be greater than zero")]
     InvalidRequestLimit,
     #[error("HTTP server has been stopped")]
     Stopped,
@@ -71,6 +73,9 @@ pub struct LocalHttpServer<B: InferenceBackend> {
 
 impl<B: InferenceBackend> LocalHttpServer<B> {
     pub fn bind(config: LocalHttpConfig, backend: B) -> Result<Self, ServerError> {
+        if config.api_key.as_deref().is_some_and(str::is_empty) {
+            return Err(ServerError::InvalidApiKey);
+        }
         if config.max_request_bytes == 0 || config.rate_limit_per_minute == 0 {
             return Err(ServerError::InvalidRequestLimit);
         }
