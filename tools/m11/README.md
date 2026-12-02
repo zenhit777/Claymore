@@ -393,14 +393,14 @@ reads, and a file written to it is refused. The comparator requires `issue`,
 `approved_bound` in any form, `null` included; `notes` and `natural_log` are not
 read. Ask the architect in the terms above, not in the terms of that comment.
 
-The architect's 2026-12-02 C2 amendment classifies all four metrics as `diagnostic_only`. The commands below regenerate the published comparisons from the unchanged union and natural logs; the result is informational, with zero approved-bound cases and 160 diagnostic cases per journal. The original 2026-12-01 decision remains available at the `-original-2026-12-01.json` path for historical reference. CI pins reproducibility and coverage in `test_g7_state_compare.py`, not a numerical acceptance verdict:
+The architect's 2026-12-02 C2 amendment classifies all four metrics as `diagnostic_only`. The commands below generate new C2 comparison snapshots from the unchanged union and natural logs; the result is informational, with zero approved-bound cases and 160 diagnostic cases per journal. The original 2026-12-01 decision and its original overrun reports remain unchanged at their original paths; the C2 outputs use new `-c2-2026-12-02.json` paths. CI pins reproducibility and coverage in `test_g7_state_compare.py`, not a numerical acceptance verdict:
 
 ```console
 python3 tools/m11/g7_state_compare.py \
   --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
   --approval docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json \
   --natural-log docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt \
-  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json
+  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-sdpa-bf16-c2-2026-12-02.json
 ```
 
 Informative replay (the committed F32 journal; **its exit code is not wired to
@@ -411,7 +411,7 @@ python3 tools/m11/g7_state_compare.py \
   --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
   --approval docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json \
   --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
-  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json
+  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-f32-informative-c2-2026-12-02.json
 ```
 
 The SdpaBf16 journal itself is replayed on the authentic checkpoint (CPU only)
