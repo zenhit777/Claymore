@@ -187,6 +187,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = REPO_ROOT / "docs" / "audits" / "fixtures"
 UNION_PATH = FIXTURES / "issue57-g7-state-envelope-union-2026-11-30.json"
 APPROVAL_PATH = FIXTURES / "issue57-g7-5-architect-decision-2026-12-01.json"
+ORIGINAL_APPROVAL_PATH = FIXTURES / "issue57-g7-5-architect-decision-original-2026-12-01.json"
 DECISION_REFERENCE = ("https://github.com/zenhit777/Claymore/issues/57"
                       "#issuecomment-7341180136")
 # The 40x4 union of 2026-11-30, superseded by the physically restricted one.
@@ -232,6 +233,16 @@ class CommittedArchitectDecision(unittest.TestCase):
         self.assertIn("1.3709930183681083", decisions["kv_value"]["reason"])
         self.assertIn("architectural decision", decisions["gdn_conv_state"]["reason"].lower())
         self.assertIn("architectural decision", decisions["kv_key"]["reason"].lower())
+
+    def test_original_decision_snapshot_preserves_the_2026_12_01_record(self):
+        original = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(original["decision_date"], "2026-12-01")
+        self.assertEqual(original["decision_reference"],
+                         "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7297401994")
+        self.assertEqual(original["decisions"]["gdn_conv_state"]["disposition"], "approved_bound")
+        self.assertEqual(original["decisions"]["kv_key"]["disposition"], "approved_bound")
+        union, union_sha = committed_union()
+        tool.validate_approval(union, original, union_sha)
 
     def test_committed_decision_carries_the_union_fingerprint_it_approves(self):
         _union, union_sha = committed_union()
