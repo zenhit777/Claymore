@@ -194,6 +194,7 @@ impl claymore_api::InferenceBackend for TestBackend {
             text: "Hello from local inference".into(),
             input_tokens: 4,
             output_tokens: 5,
+            finish_reason: claymore_api::FinishReason::Stop,
         })
     }
 }
@@ -316,6 +317,7 @@ impl claymore_api::ModelBackend for RegistryBackend {
             text: self.text.into(),
             input_tokens: 2,
             output_tokens: 3,
+            finish_reason: claymore_api::FinishReason::Stop,
         })
     }
 }
