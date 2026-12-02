@@ -8,8 +8,9 @@ use claymore_api::{
     NormalizedRequest,
 };
 use claymore_memory::{CudaTensorMemory, EvictionPolicy, MemoryBudgets};
+use claymore_model_gemma::cuda_graph::CudaGraph;
 use claymore_model_gemma::{
-    BlockId, Checkpoint, CudaGemmaBackend, CudaGraph, DiffusionGenerationConfig,
+    BlockId, Checkpoint, CudaGemmaBackend, DiffusionGenerationConfig,
     GemmaDiffusionExecutor, GenerationPolicy,
 };
 use claymore_runtime::{
