@@ -107,8 +107,7 @@ run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7
   au bit près entre run-a et run-b** (comparaison directe des deux journaux).
 - Ordres de grandeur par métrique (gated, deux passes confondues, identiques) :
   `kv_key` relL2 max 7,05e-4, `kv_value` 5,58e-4, rapports de normes dans
-  [0,999978 ; 1,000020] — l'inversion du ratio KV pré-correctif (≈ 1/err) a  disparu ; `gdn_conv_state` max 6,31e-4, `gdn_ssm_state` max 1,02e-3 ;
-  `layer_output` max 3,99e-3.
+  [0,999978 ; 1,000020] — l'inversion du ratio KV pré-correctif (≈ 1/err) a  disparu ; `gdn_conv_state` max 6,31e-4, `gdn_ssm_state` max 1,02e-3 ;  `layer_output` max 3,99e-3.
 - Aucun NaN/Inf : 0 ligne `NON-FINITE` dans les deux journaux.
 - Sous routage injecté, toutes les sub-passes G3 (`g3_p8`/`g3_p16`/`g3_p31`)
   sont inside : les formules par couche ne reproduisent pas l'amplification
@@ -196,6 +195,8 @@ Les deux fonctions utilisent bien un plancher `f64::EPSILON`, mais les vecteurs/
 
 Pour rendre cette réconciliation directement vérifiable par l'architecte, il reste utile de publier un tableau de correspondance calculé sur les mêmes indices A3 échantillonnés et, en regard, les métriques full-tensor G8.5. Ne pas comparer numériquement ces deux `relL2` comme s'ils étaient la même statistique. Les ratios G8.5 restent des ratios de maxima full-tensor par bras ; ils ne sont pas des comparaisons du même tenseur/layer et restent une caractérisation, non un seuil d'acceptation.
 
+Le crosswalk TDD a maintenant été implémenté dans le harnais (tests d'abord, commit `955e3bbb6b2f34300bc289a19d66d07114dc6bf5`, puis code `a4333a7ce52281f448b35be4df449c6e9dce4172`). Pour le prompt `prefill`, il lit les strides et les échantillons du fixture A3 épinglé, vérifie que les IDs de prompt et les valeurs de référence échantillonnées correspondent exactement au dump G8 complet, puis journalise `a3_sampled_rel_l2` à côté du `rel_l2` full-tensor pour chaque état GDN/KV. Pour KV, il reproduit l'agrégation A3 par ligne de token (pire ligne), pas une réduction aplatie. **Ce crosswalk n'est pas encore validé par exécution** : il doit compiler et être exécuté par le binôme sur le checkpoint authentique ; toute discordance d'opérandes doit faire échouer le run au point précis.
+
 Autre limite d'interprétation : les 60 paires GDN de `preview` (30 couches × 2 états) comparent l'état propre à l'état propre (0 contre 0) et sont donc triviales ; elles vérifient l'invariance/read-only du preview, pas l'évolution d'un état récurrent non vide. La seule sous-passe G8.4 avec préfixe non vide est `continuation` (1 token après un préfixe de 4 tokens). Ce point doit être explicite dans l'interprétation architecturale de G8.4.
 
 Bras A3 naturel re-joués sur le HEAD final (exit 0) :
@@ -217,7 +218,6 @@ causales G3/G7), les preuves de sous-stade préexistantes sont re-jouées §7 et
 les journaux publiés G3/G7 demeurent la référence.
 
 ## 7. Preuves des points 8 du cadrage
-
 `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` :
 - **arrondis BF16 SiLU/up** : `issue_57_bf16_silu_up_rounding` — 5/5 OK
   (bits épinglés torch, discriminations : un arrondi en amont du SiLU est
@@ -327,8 +327,7 @@ RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
 cargo test -p claymore-model-clover --release --locked \
     --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \
     natural_routing_matches_upstream_with_attention_sdpa_bf16
-CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
-RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
+CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
 cargo test -p claymore-model-clover --release --locked \
     --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \    pinned_upstream_routing_matches_the_full_numeric_chain
 
