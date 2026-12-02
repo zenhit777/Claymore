@@ -178,16 +178,17 @@ class G7StateCompareTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# The architect's written G7.5 decision of 2026-12-01, committed as
-# `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`, and
-# the physically restricted union it approves (issue #57, G7.5 option A).
+# The architect's amended G7.5 decision of 2026-12-02, committed as
+# `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`.
+# The filename and measured union remain historical; the current decision
+# classifies all four state metrics as diagnostic-only.
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = REPO_ROOT / "docs" / "audits" / "fixtures"
 UNION_PATH = FIXTURES / "issue57-g7-state-envelope-union-2026-11-30.json"
 APPROVAL_PATH = FIXTURES / "issue57-g7-5-architect-decision-2026-12-01.json"
 DECISION_REFERENCE = ("https://github.com/zenhit777/Claymore/issues/57"
-                      "#issuecomment-7297401994")
+                      "#issuecomment-7341180136")
 # The 40x4 union of 2026-11-30, superseded by the physically restricted one.
 SUPERSEDED_UNION_SHA256 = "95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98"
 
@@ -219,22 +220,18 @@ class CommittedArchitectDecision(unittest.TestCase):
     def test_committed_approval_validates_against_the_committed_union(self):
         union, union_sha = committed_union()
         validated = tool.validate_approval(union, committed_approval(), union_sha)
-        self.assertEqual(validated["decision_date"], "2026-12-01")
+        self.assertEqual(validated["decision_date"], "2026-12-02")
         self.assertEqual(validated["decision_reference"], DECISION_REFERENCE)
         decisions = validated["decisions"]
-        self.assertEqual(decisions["gdn_conv_state"]["disposition"], "approved_bound")
-        self.assertEqual(decisions["gdn_conv_state"]["approved_bound"],
-                         0.5839099185610239)
-        self.assertEqual(decisions["kv_key"]["disposition"], "approved_bound")
-        self.assertEqual(decisions["kv_key"]["approved_bound"], 0.7240191247557651)
-        self.assertEqual(decisions["gdn_ssm_state"]["disposition"], "diagnostic_only")
-        self.assertNotIn("approved_bound", decisions["gdn_ssm_state"])
-        self.assertEqual(decisions["kv_value"]["disposition"], "diagnostic_only")
-        self.assertNotIn("approved_bound", decisions["kv_value"])
-        # The decision's two diagnostic reasons name the envelope layers the
-        # union carries (L33 ssm, L35 kv_value).
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            self.assertEqual(decisions[metric]["disposition"], "diagnostic_only")
+            self.assertNotIn("approved_bound", decisions[metric])
+            self.assertTrue(decisions[metric]["reason"].strip())
+        # The inherited diagnostic rationales retain their measured envelopes.
         self.assertIn("2.6707336646182718", decisions["gdn_ssm_state"]["reason"])
         self.assertIn("1.3709930183681083", decisions["kv_value"]["reason"])
+        self.assertIn("architectural decision", decisions["gdn_conv_state"]["reason"].lower())
+        self.assertIn("architectural decision", decisions["kv_key"]["reason"].lower())
 
     def test_committed_decision_carries_the_union_fingerprint_it_approves(self):
         _union, union_sha = committed_union()
@@ -252,25 +249,24 @@ class CommittedArchitectDecision(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the approved source union"):
             tool.validate_approval(full, committed_approval(), SUPERSEDED_UNION_SHA256)
 
-    def test_committed_bounds_cannot_be_lowered_below_the_union_envelope(self):
+    def test_committed_decision_keeps_all_four_metrics_diagnostic_only(self):
         union, union_sha = committed_union()
-        for metric, lowered in (("gdn_conv_state", 0.5839099185610238),
-                                ("kv_key", 0.7240191247557650)):
-            approval = json.loads(json.dumps(committed_approval()))
-            approval["decisions"][metric]["approved_bound"] = lowered
-            with self.assertRaisesRegex(ValueError, "below the union envelope"):
-                tool.validate_approval(union, approval, union_sha)
+        approval = committed_approval()
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            self.assertEqual(approval["decisions"][metric]["disposition"], "diagnostic_only")
+            self.assertNotIn("approved_bound", approval["decisions"][metric])
+        tool.validate_approval(union, approval, union_sha)
 
-    def test_committed_approval_may_not_silently_gate_a_diagnostic_metric(self):
-        # gdn_ssm_state and kv_value are `diagnostic_only`: reinstating a bound
-        # without changing the decision text must fail at validation.
-        approval = json.loads(json.dumps(committed_approval()))
-        approval["decisions"]["gdn_ssm_state"] = {
-            "disposition": "approved_bound", "approved_bound": 1.0,
-        }
+    def test_committed_approval_may_not_silently_reinstate_any_bound(self):
+        # C2 explicitly makes all four G7.5 state metrics diagnostic-only.
         union, union_sha = committed_union()
-        with self.assertRaisesRegex(ValueError, "unsupported disposition|below the union envelope"):
-            tool.validate_approval(union, approval, union_sha)
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            approval = json.loads(json.dumps(committed_approval()))
+            approval["decisions"][metric] = {
+                "disposition": "approved_bound", "approved_bound": 10.0,
+            }
+            with self.assertRaisesRegex(ValueError, "unsupported disposition"):
+                tool.validate_approval(union, approval, union_sha)
 
 
 # ---------------------------------------------------------------------------
