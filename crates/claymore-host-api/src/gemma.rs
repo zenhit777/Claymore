@@ -230,7 +230,7 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
         }
 
         let snapshot = self.runtime
-            .session(session)
+            .diffusion_session(session)
             .map_err(|_| ApiError::ExecutionFailed)?;
         if !Self::is_terminal(snapshot.state) {
             return Err(ApiError::ExecutionFailed);
@@ -240,7 +240,7 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
             .map_err(|_| ApiError::ExecutionFailed)?
         {
             self.runtime
-                .run_one(executor_key, &mut executor)
+                .run_diffusion_one(executor_key, &mut executor)
                 .map_err(|_| ApiError::ExecutionFailed)?;
         }
         let retired = self
