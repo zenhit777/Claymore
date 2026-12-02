@@ -67,9 +67,14 @@ pinned checkpoint. The repository does not yet ship a concrete tokenizer and
 chat-template implementation for this adapter.
 
 The adapter remains unavailable to `ModelRegistry` until its real one-token
-`preflight()` succeeds. The synthetic-checkpoint integration test has not yet been rerun after the
-latest adapter changes. Until that test and the full CI matrix pass, this
-adapter is not considered validated for delivery.
+`preflight()` succeeds. The synthetic-checkpoint integration test
+`clover_adapter_runs_real_cpu_generation_host_and_returns_backend_counts`
+passes on the current issue-41 branch HEAD. It exercises the real Clover CPU
+backend, generation host and scheduler path with a synthetic checkpoint; it
+does not validate a production checkpoint or supply a concrete tokenizer.
+The adapter is therefore validated at the CPU integration-contract level,
+while production checkpoint/tokenizer integration remains an embedding-app
+responsibility.
 
 ### DiffusionGemma
 
