@@ -17,7 +17,7 @@ to a real Claymore model host.
   caller's thread. It does not spawn worker threads. This is deliberate: current
   Claymore model hosts and schedulers are owner-thread-bound and must not be
   moved to detached HTTP workers.
-- Loopback bind by default (`127.0.0.1:8080)), configurable request-body limit
+- Loopback bind by default (`127.0.0.1:8080`), configurable request-body limit
   (1 MiB by default), configurable global request rate limit (60 requests/minute
   by default), and read/write timeout (30 seconds by default).
 - Optional bearer-key authentication. Binding a non-loopback address requires
