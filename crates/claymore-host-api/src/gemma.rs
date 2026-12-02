@@ -66,6 +66,7 @@ pub struct GemmaModelBackend<T: GemmaChatTokenizer> {
     vocabulary: usize,
     tokenizer: T,
     options: GemmaApiBackendOptions,
+    ready: bool,
 }
 
 impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
@@ -128,7 +129,27 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
             vocabulary,
             tokenizer,
             options,
+            ready: false,
         })
+    }
+
+    /// Execute a real one-token request before the model is advertised by
+    /// ModelRegistry. This catches device, checkpoint-weight and adapter
+    /// failures before GET /v1/models claims the model is usable.
+    pub fn preflight(&mut self) -> Result<(), String> {
+        let request = NormalizedRequest {
+            model: self.descriptor.id.clone(),
+            system: None,
+            messages: vec![ChatMessage {
+                role: "user".to_owned(),
+                content: "ping".to_owned(),
+            }],
+            max_new_tokens: 1,
+        };
+        self.generate(&request, &CancellationToken::new())
+            .map_err(|error| error.to_string())?;
+        self.ready = true;
+        Ok(())
     }
 
     fn generation_plan(denoising_steps: u32) -> Result<DiffusionPlan, ApiError> {
@@ -162,7 +183,7 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
     }
 
     fn is_available(&self) -> bool {
-        true
+        self.ready
     }
 
     fn generate(
