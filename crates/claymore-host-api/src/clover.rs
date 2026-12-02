@@ -176,7 +176,11 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
     fn generation_options(&self, max_new_tokens: usize) -> CloverGenerationOptions {
         let mut options =
             CloverGenerationOptions::greedy(max_new_tokens, self.tokenizer.vocab_size());
-        options.block_size = self.config.block_size;
+        let maximum_block = self.config.block_size.min(max_new_tokens.max(1));
+        options.block_size = (1..=maximum_block)
+            .rev()
+            .find(|candidate| self.config.block_size % candidate == 0)
+            .unwrap_or(1);
         options.threshold = self.options.threshold;
         options.invalid_token_policy = Some(CloverInvalidTokenPolicy::Mask);
         options.eos_token_ids = Some(self.tokenizer.eos_token_ids());
