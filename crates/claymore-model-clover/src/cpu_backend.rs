@@ -343,6 +343,86 @@ impl<D: Device> CloverCpuBackend<D> {
             .as_ref()
             .map_or(0, |state| state.committed_tokens)
     }
+
+    /// Seed one GDN layer's clean state from foreign tensors.
+    ///
+    /// Issue #57 G8.2 (forced-input single-layer differential) only: the
+    /// harness supplies upstream's prior `conv` history and `ssm` state, in
+    /// the same flat layouts as [`gdn_state`], so a single layer can run
+    /// without any upstream accumulation through Claymore's own earlier
+    /// layers. Production paths never call this; like every other state
+    /// operation it is per backend instance and cleared by `reset_session`.
+    pub fn load_gdn_state(
+        &mut self,
+        layer: usize,
+        conv_history: &[f32],
+        ssm_state: &[f32],
+        committed_tokens: usize,
+    ) -> Result<(), String> {
+        let state = self
+            .gdn
+            .get_mut(layer)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
+        let conv_width = self.gdn_channels * (self.kernel_width - 1);
+        let ssm_width = self.gdn_dims.value_heads * self.gdn_dims.value_dim * self.gdn_dims.key_dim;
+        if conv_history.len() != conv_width {
+            return Err(format!(
+                "conv history holds {} values, expected {conv_width}",
+                conv_history.len()
+            ));
+        }
+        if ssm_state.len() != ssm_width {
+            return Err(format!(
+                "recurrent state holds {} values, expected {ssm_width}",
+                ssm_state.len()
+            ));
+        }
+        state.conv_history.copy_from_slice(conv_history);
+        state.ssm_state.copy_from_slice(ssm_state);
+        state.committed_tokens = committed_tokens;
+        Ok(())
+    }
+
+    /// Seed one full-attention layer's KV cache from foreign tensors.
+    ///
+    /// Issue #57 G8.2 (forced-input single-layer differential) only; same
+    /// token-major `[token, head * head_dim]` layout as [`kv_cache`]. The
+    /// `tokens` count must match the slice lengths, and the caller's
+    /// `prefix_valid` mask must later have exactly that length, which is the
+    /// pre-existing cache-consistency rule of `forward_full_attention`.
+    pub fn load_kv_cache(
+        &mut self,
+        layer: usize,
+        keys: &[f32],
+        values: &[f32],
+        tokens: usize,
+    ) -> Result<(), String> {
+        let state = self
+            .kv
+            .get_mut(layer)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
+        let row_width = self
+            .config
+            .num_key_value_heads
+            .checked_mul(self.config.head_dim)
+            .ok_or("KV row width overflow")?;
+        let expected = tokens
+            .checked_mul(row_width)
+            .ok_or("KV cache length overflow")?;
+        if keys.len() != expected || values.len() != expected {
+            return Err(format!(
+                "KV cache mismatch: keys={}, values={}, expected {expected} for {tokens} tokens",
+                keys.len(),
+                values.len()
+            ));
+        }
+        state.keys = keys.to_vec();
+        state.values = values.to_vec();
+        state.tokens = tokens;
+        Ok(())
+    }
 }
 
 impl CloverCpuBackend<CpuDevice> {
@@ -1542,6 +1622,149 @@ mod tests {
             2f32.powi(-7),
             "rope production",
         );
+    }
+
+    // -- Foreign-state loading (issue #57 G8 forced-input differential) ------
+
+    #[test]
+    fn load_gdn_state_rejects_out_of_range_layer() {
+        let (_root, mut backend) = fixture_backend("gdn-load-state-out-of-range", 16);
+        let conv = vec![0.0f32; backend.gdn_conv_history(0).len()];
+        let ssm = vec![0.0f32; backend.gdn_ssm_state(0).len()];
+        let out_of_range = backend.config.layer_types.len();
+        assert!(backend
+            .load_gdn_state(out_of_range, &conv, &ssm, 0)
+            .is_err());
+    }
+
+    #[test]
+    fn load_gdn_state_seeds_conv_ssm_and_committed_tokens() {
+        let (_root, mut backend) = fixture_backend("gdn-load-state", 16);
+        let conv_len = backend.gdn_conv_history(0).len();
+        let ssm_len = backend.gdn_ssm_state(0).len();
+        // tiny config: channels 2*1*2+2*1 = 6, kernel width 4 -> conv 6*3;
+        // recurrent state value_heads*value_dim*key_dim = 2*1*2.
+        assert_eq!(conv_len, 18);
+        assert_eq!(ssm_len, 4);
+        let conv: Vec<f32> = (0..conv_len).map(|index| index as f32 * 0.01).collect();
+        let ssm: Vec<f32> = (0..ssm_len).map(|index| index as f32 * 0.1 - 0.2).collect();
+        backend.load_gdn_state(0, &conv, &ssm, 7).unwrap();
+        assert_eq!(backend.gdn_conv_history(0), conv.as_slice());
+        assert_eq!(backend.gdn_ssm_state(0), ssm.as_slice());
+        assert_eq!(backend.gdn_committed_tokens(0), 7);
+    }
+
+    #[test]
+    fn load_gdn_state_rejects_wrong_lengths_and_layer_kind() {
+        let (_root, mut backend) = fixture_backend("gdn-load-state-invalid", 16);
+        let conv_len = backend.gdn_conv_history(0).len();
+        let ssm_len = backend.gdn_ssm_state(0).len();
+        let conv = vec![0.25f32; conv_len];
+        let ssm = vec![0.5f32; ssm_len];
+        assert!(backend
+            .load_gdn_state(0, &conv[..conv_len - 1], &ssm, 1)
+            .is_err());
+        let too_long_ssm = {
+            let mut values = ssm.clone();
+            values.push(0.125);
+            values
+        };
+        assert!(backend.load_gdn_state(0, &conv, &too_long_ssm, 1).is_err());
+        // Layer 1 is a full-attention layer: a GDN state load must be refused.
+        assert!(backend.load_gdn_state(1, &conv, &ssm, 1).is_err());
+        // The rejected calls must not have touched anything.
+        assert!(backend
+            .gdn_conv_history(0)
+            .iter()
+            .all(|value| *value == 0.0));
+        assert_eq!(backend.gdn_committed_tokens(0), 0);
+    }
+
+    #[test]
+    fn load_kv_cache_rejects_out_of_range_layer() {
+        let (_root, mut backend) = fixture_backend("kv-load-state-out-of-range", 16);
+        let out_of_range = backend.config.layer_types.len();
+        assert!(backend.load_kv_cache(out_of_range, &[], &[], 0).is_err());
+    }
+
+    #[test]
+    fn load_kv_cache_seeds_keys_values_and_tokens() {
+        let (_root, mut backend) = fixture_backend("kv-load-state", 16);
+        let width = 256; // num_key_value_heads * head_dim of the tiny config
+        let tokens = 3usize;
+        let keys: Vec<f32> = (0..tokens * width)
+            .map(|index| index as f32 * 0.001)
+            .collect();
+        let values: Vec<f32> = (0..tokens * width)
+            .map(|index| -(index as f32) * 0.001)
+            .collect();
+        backend.load_kv_cache(1, &keys, &values, tokens).unwrap();
+        let (cached_keys, cached_values) = backend.kv_cache(1);
+        assert_eq!(cached_keys, keys.as_slice());
+        assert_eq!(cached_values, values.as_slice());
+        assert_eq!(backend.cached_kv_tokens(1), tokens);
+    }
+
+    #[test]
+    fn load_kv_cache_rejects_inconsistent_geometry_and_layer_kind() {
+        let (_root, mut backend) = fixture_backend("kv-load-state-invalid", 16);
+        let width = 256usize;
+        let keys = vec![0.25f32; 2 * width];
+        assert!(backend.load_kv_cache(1, &keys, &keys[..width], 2).is_err());
+        assert!(backend.load_kv_cache(1, &keys, &keys, 3).is_err());
+        // Layer 0 is a GDN layer: a KV load must be refused.
+        assert!(backend.load_kv_cache(0, &keys, &keys, 2).is_err());
+        assert!(backend.kv_cache(1).0.is_empty());
+        assert_eq!(backend.cached_kv_tokens(1), 0);
+    }
+
+    #[test]
+    fn loaded_states_are_read_only_under_preview_and_reset_clears_them() {
+        let (_root, mut backend) = fixture_backend("load-state-discipline", 16);
+        let conv: Vec<f32> = backend
+            .gdn_conv_history(0)
+            .iter()
+            .enumerate()
+            .map(|(index, _)| index as f32 * 0.01 + 0.1)
+            .collect();
+        let ssm = vec![0.5f32; 4];
+        backend.load_gdn_state(0, &conv, &ssm, 2).unwrap();
+        let input = CloverActivation::new(3, 4, vec![Bf16::from_f32(0.25); 12]).unwrap();
+        let valid = [true, true, true];
+        let _ = backend.forward_gdn(0, &input, &valid, true).unwrap();
+        assert_eq!(backend.gdn_conv_history(0), conv.as_slice());
+        assert_eq!(backend.gdn_ssm_state(0), ssm.as_slice());
+        assert_eq!(backend.gdn_committed_tokens(0), 2);
+
+        backend.reset_session().unwrap();
+        assert!(backend
+            .gdn_conv_history(0)
+            .iter()
+            .all(|value| *value == 0.0));
+        assert!(backend.gdn_ssm_state(0).iter().all(|value| *value == 0.0));
+        assert_eq!(backend.gdn_committed_tokens(0), 0);
+    }
+
+    #[test]
+    fn loaded_kv_cache_satisfies_the_prefix_constraint_and_advances_causally() {
+        let (_root, mut backend) = fixture_backend("kv-load-then-forward", 16);
+        let width = 256usize;
+        let prefix_tokens = 3usize;
+        let keys = vec![0.25f32; prefix_tokens * width];
+        let values = vec![-0.25f32; prefix_tokens * width];
+        backend
+            .load_kv_cache(1, &keys, &values, prefix_tokens)
+            .unwrap();
+        let input = CloverActivation::new(1, 4, vec![Bf16::from_f32(0.25); 4]).unwrap();
+        let valid = [true];
+        let prefix_valid = [true; 3];
+        // The pre-existing constraint `state.tokens == prefix_valid.len()`
+        // must accept exactly the token count that was loaded.
+        let _ = backend
+            .forward_full_attention(1, &input, &valid, &prefix_valid, &[3], false)
+            .unwrap();
+        assert_eq!(backend.cached_kv_tokens(1), prefix_tokens + 1);
+        assert_eq!(backend.kv_cache(1).0.len(), (prefix_tokens + 1) * width);
     }
 
     // -- GDN state discipline -------------------------------------------------
