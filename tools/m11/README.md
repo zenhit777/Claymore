@@ -325,6 +325,8 @@ python3 tools/m11/test_g7_union_envelope.py   # 25 cases
 
 ### `g7_state_compare.py` — G7.5, natural-state comparison after written approval
 
+**Portée après la décision C1–C4 du 2026-12-02 :** ce comparateur et le fichier d'approbation G7.5 du 2026-12-01 documentent/reproduisent le gate historique G7.5 ; ils ne constituent plus le gate courant de fidélité CPU/upstream. La décision C2 classe désormais les quatre métriques d'état en `diagnostic_only`. Le fichier JSON d'approbation est conservé inchangé comme instantané historique utilisé par les tests de reproductibilité ; ses anciens statuts `approved_bound` ne doivent pas être lus comme le contrat courant. Le contrat courant fait autorité dans `docs/audits/m11-architect-decisions.md` et l'addendum S du dossier #57.
+
 The G7.2/G7.4 union is a measurement artifact, **not an approved tolerance**.
 Do not re-run the natural comparison against candidate bounds. G7.5 requires a
 separate architect decision tied to the exact SHA-256 of the committed union.
@@ -343,11 +345,10 @@ fingerprint `b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`.
 A natural measurement at a layer the union does not own is refused
 (`unmeasured union layer`): no fictitious state on a layer that owns no tensor.
 
-The written decision is committed at
+The historical G7.5 decision snapshot is committed at
 `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`
-(`gdn_conv_state` `approved_bound` 0.5839099185610239; `kv_key`
-`approved_bound` 0.7240191247557651; `gdn_ssm_state` and `kv_value`
-`diagnostic_only`). The gate is judged on the **SdpaBf16 natural journal**
+(`gdn_conv_state` and `kv_key` were then `approved_bound`; `gdn_ssm_state` and
+`kv_value` were `diagnostic_only`). Its historical comparison used the **SdpaBf16 natural journal**
 (`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`,
 sha256 `6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`),
 replayed by `m11_4_upstream_differential` with the attention dtype selected in
@@ -390,10 +391,7 @@ reads, and a file written to it is refused. The comparator requires `issue`,
 `approved_bound` in any form, `null` included; `notes` and `natural_log` are not
 read. Ask the architect in the terms above, not in the terms of that comment.
 
-The architect has decided all four metrics (2026-12-01). Gating run (SdpaBf16
-journal; exit 1 means at least one approved-bound violation — currently true,
-published pending the architect's separate ruling; CI pins reproducibility and
-coverage in `test_g7_state_compare.py`, not the verdict):
+The architect's 2026-12-01 G7.5 decision snapshot classified the four metrics for that historical gate. The exit-1 result below records the original approved-bound violations; it is retained for historical reproduction only. Under the later C2 decision (2026-12-02), all four state metrics are `diagnostic_only`, so this exit code is not a current acceptance gate. CI pins reproducibility and coverage in `test_g7_state_compare.py`, not the verdict:
 
 ```console
 python3 tools/m11/g7_state_compare.py \
