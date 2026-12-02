@@ -323,99 +323,122 @@ python3 tools/m11/test_g7_union_envelope.py   # 25 cases
 ```
 
 
-### `g7_state_compare.py` — G7.5, natural-state comparison after written approval
+### `g7_state_compare.py` — G7.5, natural-state diagnostic comparison
 
-The G7.2/G7.4 union is a measurement artifact, **not an approved tolerance**.
-Do not re-run the natural comparison against candidate bounds. G7.5 requires a
-separate architect decision tied to the exact SHA-256 of the committed union.
-Every state metric must be explicitly classified as either `approved_bound`
-or `diagnostic_only`; missing decisions, stale union digests, missing layers,
-and incomplete prefill/continuation passes fail closed.
+**Contrat courant — décision architecturale C2 du 2026-12-02 :** les quatre
+métriques `gdn_conv_state`, `gdn_ssm_state`, `kv_key` et `kv_value` ont
+toutes la disposition `diagnostic_only`. Elles sont rapportées et comparées,
+mais aucune ne constitue une borne d'acceptation G7.5. La décision est
+référencée dans
+[le commentaire de l'architecte sur #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136).
+Le fixture courant
+(`issue57-g7-5-architect-decision-2026-12-01.json`) porte cette décision
+datée du 2026-12-02 ; son SHA d'union reste
+`b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`.
 
-**Coverage conflict resolved (architect G7.5 decision of 2026-12-01, option A).**
-The 40x4 union and the natural log did not cover the same `(metric, layer)`
-pairs: a state metric only exists on the layer type that owns it, and the
-upstream reference and the natural log measure exactly those pairs (30, 30,
-10, 10 per pass). The union therefore carries only the physically existing
-pairs (see `g7_union_envelope.py`), the comparator matches the natural log
-pair-for-pair, and the decision file below is tied to the regenerated union's
-fingerprint `b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd`.
-A natural measurement at a layer the union does not own is refused
-(`unmeasured union layer`): no fictitious state on a layer that owns no tensor.
+Le comparateur conserve son rôle de contrôle de couverture et de rapport de
+divergence naturelle. L'union G7.2/G7.4 est un artefact de mesure, **pas une
+tolérance approuvée**. Les quatre métriques doivent figurer explicitement dans
+le fichier de décision ; les décisions absentes, les empreintes d'union
+obsolètes, les couches manquantes et les passes prefill/continuation
+incomplètes sont refusées.
 
-The written decision is committed at
-`docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`
-(`gdn_conv_state` `approved_bound` 0.5839099185610239; `kv_key`
-`approved_bound` 0.7240191247557651; `gdn_ssm_state` and `kv_value`
-`diagnostic_only`). The gate is judged on the **SdpaBf16 natural journal**
-(`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`,
-sha256 `6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`),
-replayed by `m11_4_upstream_differential` with the attention dtype selected in
-the test only; the production default remains `F32`. The pre-existing F32
-journal is replayed **informative only** and its exit code is wired to no CI —
-the architect rules on the published out-of-bound cases separately.
+**Contexte historique — résolution de couverture G7.5 du 2026-12-01
+(option A).** L'union 40x4 et le journal naturel ne couvraient pas les mêmes
+paires `(metric, layer)` : une métrique d'état n'existe que sur le type de
+couche qui la possède, et la référence upstream ainsi que le journal naturel
+mesurent exactement ces paires (30, 30, 10, 10 par passe). L'union ne conserve
+donc que les paires physiquement existantes (voir `g7_union_envelope.py`) ;
+le comparateur apparie le journal naturel paire par paire. Une mesure sur une
+couche absente de l'union est refusée (`unmeasured union layer`) : aucun état
+fictif n'est créé pour une couche qui ne possède pas ce tenseur.
 
-The decision file is separate from the generated union. Its schema is:
+**Décision et rapports historiques.** La décision originale du 2026-12-01 est
+préservée dans
+`docs/audits/fixtures/issue57-g7-5-architect-decision-original-2026-12-01.json`.
+Elle classait alors `gdn_conv_state` et `kv_key` en `approved_bound`, les
+deux autres métriques en `diagnostic_only`. Les rapports de dépassement
+publiés le 2026-12-01 restent inchangés et reproductibles avec cette décision
+originale : ils documentent les résultats historiques, pas le contrat
+d'acceptation courant. Les nouveaux snapshots C2 sont publiés sous des noms
+distincts terminés par `-c2-2026-12-02.json`, à partir des mêmes journaux et
+de la même union. Les journaux, mesures et empreintes expérimentales ne sont
+pas modifiés.
+
+Le journal naturel SdpaBf16 utilisé pour la comparaison historique est
+`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`
+(sha256
+`6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`) ;
+il est rejoué par `m11_4_upstream_differential` avec le dtype d'attention
+sélectionné uniquement dans le test. Le défaut de production reste `F32`.
+Le journal F32 historique reste informatif et ses 12 dépassements des
+anciennes bornes sont conservés dans le rapport original du 2026-12-01.
+
+**Schéma JSON courant.** Le fichier de décision est distinct de l'union
+générée. Chaque métrique porte obligatoirement `disposition: diagnostic_only`
+et une justification non vide ; aucune clé `approved_bound` ne doit être
+présente, même avec la valeur `null`.
 
 ```json
 {
   "issue": 57,
   "gate": "G7.5",
-  "decision_date": "YYYY-MM-DD",
-  "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-...",
+  "decision_date": "2026-12-02",
+  "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136",
   "source_union_sha256": "<sha256 of the exact G7.2/G7.4 union file>",
   "decisions": {
-    "gdn_conv_state": {"disposition": "approved_bound", "approved_bound": 0.0},
-    "gdn_ssm_state": {"disposition": "diagnostic_only", "reason": "<architect decision>"},
-    "kv_key": {"disposition": "approved_bound", "approved_bound": 0.0},
-    "kv_value": {"disposition": "diagnostic_only", "reason": "<architect decision>"}
+    "gdn_conv_state": {"disposition": "diagnostic_only", "reason": "<C2 rationale>"},
+    "gdn_ssm_state": {"disposition": "diagnostic_only", "reason": "<C2 rationale>"},
+    "kv_key": {"disposition": "diagnostic_only", "reason": "<C2 rationale>"},
+    "kv_value": {"disposition": "diagnostic_only", "reason": "<C2 rationale>"}
   }
 }
 ```
 
-The numbers above are schema placeholders, **not approvals or proposed values**.
-The file must reproduce the architect's actual written decision. An approved
-bound must be greater than or equal to the maximum union envelope for that
-metric; an escalated metric can only be bounded if the architect explicitly
-approves that bound. Diagnostic-only metrics are reported but never gate
-acceptance.
+Le format décrit dans le commentaire initial de #57 du 2026-11-30
+(`date`, `architect_decision`, `natural_log`,
+`decisions.<metric>.status` avec `bound`/`diagnostic`) est un format
+historique non consommé par `validate_approval`. Le schéma effectif du
+comparateur utilise `issue`, `gate`, `decision_date`,
+`decision_reference`, `source_union_sha256` et
+`decisions.<metric>.disposition`. Une entrée `diagnostic_only` doit avoir
+un `reason` non vide et ne peut contenir `approved_bound`. Les champs
+`notes` et `natural_log` ne sont pas lus.
 
-The decision format published on #57 on 2026-11-30 (`date`, `architect_decision`,
-`natural_log`, `decisions.<metric>.status` ∈ {`bound`, `diagnostic`}, with
-`approved_bound: null` for diagnostics) is **not** the schema `validate_approval`
-reads, and a file written to it is refused. The comparator requires `issue`,
-`gate`, `decision_date`, `decision_reference`, `source_union_sha256` and
-`decisions.<metric>.disposition` ∈ {`approved_bound`, `diagnostic_only`}; a
-`diagnostic_only` entry must carry a non-empty `reason` and must not carry
-`approved_bound` in any form, `null` included; `notes` and `natural_log` are not
-read. Ask the architect in the terms above, not in the terms of that comment.
+**Ancienne procédure G7.5 (historique, remplacée par C2).** Les instructions
+ci-dessous concernant la recherche de bornes candidates, l'obtention d'une
+approbation architecturale séparée et la classification mixte
+`approved_bound`/`diagnostic_only` décrivent le processus qui a conduit à
+la décision du 2026-12-01. Elles sont conservées pour expliquer la provenance
+des anciens rapports et ne constituent plus des étapes à exécuter. Aucune
+nouvelle décision architecturale G7.5 n'est attendue : C2 du 2026-12-02 est
+la décision applicable.
 
-The architect has decided all four metrics (2026-12-01). Gating run (SdpaBf16
-journal; exit 1 means at least one approved-bound violation — currently true,
-published pending the architect's separate ruling; CI pins reproducibility and
-coverage in `test_g7_state_compare.py`, not the verdict):
+Les commandes suivantes régénèrent les snapshots C2 depuis l'union et les
+journaux inchangés. Chaque journal produit 160 cas diagnostiques et zéro cas
+avec borne approuvée ; le résultat est informatif et ne démontre aucune
+conformité numérique à une tolérance G7.5 :
 
 ```console
 python3 tools/m11/g7_state_compare.py \
   --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
   --approval docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json \
   --natural-log docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt \
-  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json
+  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-sdpa-bf16-c2-2026-12-02.json
 ```
 
-Informative replay (the committed F32 journal; **its exit code is not wired to
-any CI**, per the G7.5 decision):
+Rejeu informatif du journal F32 :
 
 ```console
 python3 tools/m11/g7_state_compare.py \
   --union docs/audits/fixtures/issue57-g7-state-envelope-union-2026-11-30.json \
   --approval docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json \
   --natural-log docs/audits/logs/issue-57-checkpoint-differential-2026-11-30.txt \
-  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json
+  --out docs/audits/fixtures/issue57-g7-5-natural-comparison-f32-informative-c2-2026-12-02.json
 ```
 
-The SdpaBf16 journal itself is replayed on the authentic checkpoint (CPU only)
-by:
+Le journal SdpaBf16 peut être rejoué sur le checkpoint authentique (CPU
+uniquement) avec :
 
 ```console
 CLAYMORE_M11_CHECKPOINT=/path/to/Clover-35B-A3B-Preview-4b0402b \
@@ -423,8 +446,13 @@ CLAYMORE_M11_CHECKPOINT=/path/to/Clover-35B-A3B-Preview-4b0402b \
     -- --ignored --nocapture natural_routing_matches_upstream_with_attention_sdpa_bf16
 ```
 
-Use `--check` to re-derive the output. Exit 1 means at least one natural
-measurement exceeds an architect-approved bound. A successful comparison is
-still `measured_pending_architect_review`: the tool never auto-approves a
-contract, closes #57, or lifts gate #52. It performs no checkpoint loading,
-CUDA initialization, VRAM allocation, or tolerance change.
+`--check` vérifie la reproductibilité du snapshot choisi. Le code de sortie
+1 signale des mesures hors d'une borne explicitement approuvée ; avec la
+décision C2 courante, aucune métrique n'a de borne approuvée et les résultats
+sont donc tous diagnostiques. Le statut technique
+`measured_pending_architect_review` conservé dans la sortie du comparateur
+est un libellé historique générique du format de résultat : il ne signifie
+pas qu'une décision G7.5 reste attendue. Le comparateur n'approuve jamais
+automatiquement un contrat, ne clôt pas #57 et ne lève pas le gate #52. Il
+n'effectue aucun chargement de checkpoint, initialisation CUDA, allocation
+VRAM ni changement de tolérance.

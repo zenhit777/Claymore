@@ -178,16 +178,18 @@ class G7StateCompareTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# The architect's written G7.5 decision of 2026-12-01, committed as
-# `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`, and
-# the physically restricted union it approves (issue #57, G7.5 option A).
+# The architect's amended G7.5 decision of 2026-12-02, committed as
+# `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json`.
+# The filename and measured union remain historical; the current decision
+# classifies all four state metrics as diagnostic-only.
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = REPO_ROOT / "docs" / "audits" / "fixtures"
 UNION_PATH = FIXTURES / "issue57-g7-state-envelope-union-2026-11-30.json"
 APPROVAL_PATH = FIXTURES / "issue57-g7-5-architect-decision-2026-12-01.json"
+ORIGINAL_APPROVAL_PATH = FIXTURES / "issue57-g7-5-architect-decision-original-2026-12-01.json"
 DECISION_REFERENCE = ("https://github.com/zenhit777/Claymore/issues/57"
-                      "#issuecomment-7297401994")
+                      "#issuecomment-7341180136")
 # The 40x4 union of 2026-11-30, superseded by the physically restricted one.
 SUPERSEDED_UNION_SHA256 = "95b507e7a705664362999c44b277b1de9bcb035af968118e31d9ef0ac8b90e98"
 
@@ -219,22 +221,31 @@ class CommittedArchitectDecision(unittest.TestCase):
     def test_committed_approval_validates_against_the_committed_union(self):
         union, union_sha = committed_union()
         validated = tool.validate_approval(union, committed_approval(), union_sha)
-        self.assertEqual(validated["decision_date"], "2026-12-01")
+        self.assertEqual(validated["decision_date"], "2026-12-02")
         self.assertEqual(validated["decision_reference"], DECISION_REFERENCE)
         decisions = validated["decisions"]
-        self.assertEqual(decisions["gdn_conv_state"]["disposition"], "approved_bound")
-        self.assertEqual(decisions["gdn_conv_state"]["approved_bound"],
-                         0.5839099185610239)
-        self.assertEqual(decisions["kv_key"]["disposition"], "approved_bound")
-        self.assertEqual(decisions["kv_key"]["approved_bound"], 0.7240191247557651)
-        self.assertEqual(decisions["gdn_ssm_state"]["disposition"], "diagnostic_only")
-        self.assertNotIn("approved_bound", decisions["gdn_ssm_state"])
-        self.assertEqual(decisions["kv_value"]["disposition"], "diagnostic_only")
-        self.assertNotIn("approved_bound", decisions["kv_value"])
-        # The decision's two diagnostic reasons name the envelope layers the
-        # union carries (L33 ssm, L35 kv_value).
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            self.assertEqual(decisions[metric]["disposition"], "diagnostic_only")
+            self.assertNotIn("approved_bound", decisions[metric])
+            self.assertTrue(decisions[metric]["reason"].strip())
+        # The inherited diagnostic rationales retain their measured envelopes.
         self.assertIn("2.6707336646182718", decisions["gdn_ssm_state"]["reason"])
         self.assertIn("1.3709930183681083", decisions["kv_value"]["reason"])
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            reason = decisions[metric]["reason"].lower()
+            self.assertIn("c2 architectural decision", reason)
+            self.assertIn("g8.4", reason)
+            self.assertIn("non-discriminating", reason)
+
+    def test_original_decision_snapshot_preserves_the_2026_12_01_record(self):
+        original = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(original["decision_date"], "2026-12-01")
+        self.assertEqual(original["decision_reference"],
+                         "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7297401994")
+        self.assertEqual(original["decisions"]["gdn_conv_state"]["disposition"], "approved_bound")
+        self.assertEqual(original["decisions"]["kv_key"]["disposition"], "approved_bound")
+        union, union_sha = committed_union()
+        tool.validate_approval(union, original, union_sha)
 
     def test_committed_decision_carries_the_union_fingerprint_it_approves(self):
         _union, union_sha = committed_union()
@@ -252,39 +263,39 @@ class CommittedArchitectDecision(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the approved source union"):
             tool.validate_approval(full, committed_approval(), SUPERSEDED_UNION_SHA256)
 
-    def test_committed_bounds_cannot_be_lowered_below_the_union_envelope(self):
+    def test_committed_decision_keeps_all_four_metrics_diagnostic_only(self):
         union, union_sha = committed_union()
-        for metric, lowered in (("gdn_conv_state", 0.5839099185610238),
-                                ("kv_key", 0.7240191247557650)):
-            approval = json.loads(json.dumps(committed_approval()))
-            approval["decisions"][metric]["approved_bound"] = lowered
-            with self.assertRaisesRegex(ValueError, "below the union envelope"):
-                tool.validate_approval(union, approval, union_sha)
+        approval = committed_approval()
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            self.assertEqual(approval["decisions"][metric]["disposition"], "diagnostic_only")
+            self.assertNotIn("approved_bound", approval["decisions"][metric])
+        tool.validate_approval(union, approval, union_sha)
 
-    def test_committed_approval_may_not_silently_gate_a_diagnostic_metric(self):
-        # gdn_ssm_state and kv_value are `diagnostic_only`: reinstating a bound
-        # without changing the decision text must fail at validation.
-        approval = json.loads(json.dumps(committed_approval()))
-        approval["decisions"]["gdn_ssm_state"] = {
-            "disposition": "approved_bound", "approved_bound": 1.0,
-        }
+    def test_diagnostic_decision_cannot_carry_a_hidden_approved_bound(self):
+        # C2 explicitly makes all four G7.5 state metrics diagnostic-only.
+        # A bound must not remain attached as dormant metadata.
         union, union_sha = committed_union()
-        with self.assertRaisesRegex(ValueError, "unsupported disposition|below the union envelope"):
-            tool.validate_approval(union, approval, union_sha)
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            approval = json.loads(json.dumps(committed_approval()))
+            approval["decisions"][metric]["approved_bound"] = 10.0
+            with self.assertRaisesRegex(ValueError, "must not carry a bound"):
+                tool.validate_approval(union, approval, union_sha)
 
 
 # ---------------------------------------------------------------------------
 # The committed G7.5 journals and comparisons. These tests pin reproducibility
-# and coverage; they deliberately assert nothing about the *verdict* of the
-# informative F32 replay, whose exit code is wired to no CI (architect G7.5
-# §3: the out-of-bound cases are published pending a separate decision).
+# and coverage. The original overrun reports remain immutable historical
+# evidence; C2's new comparison snapshots carry the current diagnostic-only
+# interpretation. The informative F32 replay remains outside the CI exit gate.
 
 SDPA_JOURNAL = REPO_ROOT / "docs" / "audits" / "logs" \
     / "issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt"
 F32_JOURNAL = REPO_ROOT / "docs" / "audits" / "logs" \
     / "issue-57-checkpoint-differential-2026-11-30.txt"
-SDPA_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json"
-F32_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json"
+SDPA_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-sdpa-bf16-c2-2026-12-02.json"
+HISTORICAL_SDPA_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json"
+F32_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-f32-informative-c2-2026-12-02.json"
+HISTORICAL_F32_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json"
 
 
 class CommittedJournalsAndComparisons(unittest.TestCase):
@@ -305,10 +316,32 @@ class CommittedJournalsAndComparisons(unittest.TestCase):
                         f"{journal.name} {pass_name} {metric}",
                     )
 
-    def test_committed_gating_comparison_re_derives_from_committed_inputs(self):
-        # `g7_state_compare.py ... --check` as a unit test: the published
-        # SdpaBf16 comparison is exactly what the committed union, approval
-        # and journal produce. Reproducibility, not verdict.
+    def test_historical_sdpa_overrun_report_remains_reproducible(self):
+        # The original published overrun report and its 2026-12-01 decision
+        # are immutable historical evidence; C2 gets a separate output file.
+        union, union_sha = committed_union()
+        approval = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
+        natural = g4_compare.parse_natural_log(SDPA_JOURNAL)
+        rebuilt = tool.build(union, approval, natural, union_sha,
+                             hashlib.sha256(SDPA_JOURNAL.read_bytes()).hexdigest())
+        published = json.loads(HISTORICAL_SDPA_COMPARISON.read_text(encoding="utf-8"))
+        self.assertEqual(published, rebuilt)
+        self.assertEqual(published["summary"]["outside_approved_bounds"], 16)
+
+    def test_historical_f32_overrun_report_remains_reproducible(self):
+        union, union_sha = committed_union()
+        approval = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
+        natural = g4_compare.parse_natural_log(F32_JOURNAL)
+        rebuilt = tool.build(union, approval, natural, union_sha,
+                             hashlib.sha256(F32_JOURNAL.read_bytes()).hexdigest())
+        published = json.loads(HISTORICAL_F32_COMPARISON.read_text(encoding="utf-8"))
+        self.assertEqual(published, rebuilt)
+        self.assertEqual(published["summary"]["outside_approved_bounds"], 12)
+
+    def test_committed_c2_sdpa_comparison_re_derives_from_committed_inputs(self):
+        # `g7_state_compare.py ... --check` as a unit test: the C2 diagnostic
+        # snapshot is exactly what the committed union, decision and journal
+        # produce. Reproducibility, not a numerical acceptance verdict.
         union, union_sha = committed_union()
         natural = g4_compare.parse_natural_log(SDPA_JOURNAL)
         rebuilt = tool.build(union, committed_approval(), natural, union_sha,
