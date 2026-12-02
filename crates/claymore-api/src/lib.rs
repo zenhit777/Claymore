@@ -4,6 +4,7 @@
 //! requests and translates them into a small common request contract; a host
 //! must connect that contract to a real, loaded model before advertising it.
 
+use claymore_runtime::CancellationToken;
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
@@ -59,6 +60,8 @@ pub enum ApiError {
     RateLimited,
     #[error("request execution failed")]
     ExecutionFailed,
+    #[error("request was cancelled")]
+    Cancelled,
 }
 
 fn required_string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, ApiError> {
@@ -435,6 +438,12 @@ fn error_parts(
             None,
             Some("rate_limit_exceeded"),
         ),
+        ApiError::Cancelled => (
+            error.to_string(),
+            "server_error",
+            None,
+            Some("request_cancelled"),
+        ),
         ApiError::ExecutionFailed => (
             error.to_string(),
             "server_error",
@@ -466,7 +475,7 @@ pub struct GeneratedText {
 pub trait ModelBackend {
     fn descriptor(&self) -> ModelDescriptor;
     fn is_available(&self) -> bool;
-    fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError>;
+    fn generate(\n        &mut self,\n        request: &NormalizedRequest,\n        cancellation: &CancellationToken,\n    ) -> Result<GeneratedText, ApiError>;
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -521,7 +530,7 @@ pub trait InferenceBackend {
         self.available_models().iter().any(|model| model.id == model_id)
     }
 
-    fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError>;
+    fn generate(\n        &mut self,\n        request: &NormalizedRequest,\n        cancellation: &CancellationToken,\n    ) -> Result<GeneratedText, ApiError>;
 }
 
 impl InferenceBackend for ModelRegistry {
@@ -537,14 +546,14 @@ impl InferenceBackend for ModelRegistry {
         ModelRegistry::is_configured(self, model_id)
     }
 
-    fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError> {
+    fn generate(\n        &mut self,\n        request: &NormalizedRequest,\n        cancellation: &CancellationToken,\n    ) -> Result<GeneratedText, ApiError> {
         let backend = self.models.iter_mut()
             .find(|model| model.descriptor().id == request.model)
             .ok_or_else(|| ApiError::ModelNotFound(request.model.clone()))?;
         if !backend.is_available() {
             return Err(ApiError::ModelUnavailable);
         }
-        backend.generate(request)
+        backend.generate(request, cancellation)
     }
 }
 
@@ -566,7 +575,7 @@ impl ApiResponse {
             ApiError::RequestTooLarge => 413,
             ApiError::Unauthorized => 401,
             ApiError::RateLimited => 429,
-            ApiError::ExecutionFailed => 500,
+            ApiError::ExecutionFailed => 500,\n            ApiError::Cancelled => 499,
             _ => 400,
         };
         let body = if anthropic {
@@ -597,22 +606,45 @@ impl<B: InferenceBackend> ApiService<B> {
     }
 
     pub fn handle_openai_chat(&mut self, body: &Value) -> ApiResponse {
+        let cancellation = CancellationToken::new();
+        self.handle_openai_chat_with_cancellation(body, &cancellation)
+    }
+
+    pub fn handle_openai_chat_with_cancellation(
+        &mut self,
+        body: &Value,
+        cancellation: &CancellationToken,
+    ) -> ApiResponse {
         let request = match parse_openai_chat(body) {
             Ok(request) => request,
             Err(error) => return ApiResponse::failure(&error, false),
         };
-        self.execute(request, false)
+        self.execute(request, false, cancellation)
     }
 
     pub fn handle_anthropic_messages(&mut self, body: &Value) -> ApiResponse {
+        let cancellation = CancellationToken::new();
+        self.handle_anthropic_messages_with_cancellation(body, &cancellation)
+    }
+
+    pub fn handle_anthropic_messages_with_cancellation(
+        &mut self,
+        body: &Value,
+        cancellation: &CancellationToken,
+    ) -> ApiResponse {
         let request = match parse_anthropic_messages(body) {
             Ok(request) => request,
             Err(error) => return ApiResponse::failure(&error, true),
         };
-        self.execute(request, true)
+        self.execute(request, true, cancellation)
     }
 
-    fn execute(&mut self, request: NormalizedRequest, anthropic: bool) -> ApiResponse {
+    fn execute(
+        &mut self,
+        request: NormalizedRequest,
+        anthropic: bool,
+        cancellation: &CancellationToken,
+    ) -> ApiResponse {
         let available = self.backend.available_models();
         if !self.backend.is_configured(&request.model) {
             return ApiResponse::failure(&ApiError::ModelNotFound(request.model), anthropic);
@@ -626,7 +658,7 @@ impl<B: InferenceBackend> ApiService<B> {
             std::process::id(),
             REQUEST_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
-        match self.backend.generate(&request) {
+        match self.backend.generate(&request, cancellation) {
             Ok(output) if anthropic => ApiResponse::success(anthropic_response(
                 &model,
                 &output.text,
