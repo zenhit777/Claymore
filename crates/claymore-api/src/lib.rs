@@ -9,9 +9,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedRequest {
     pub model: String,
-    pub prompt: String,
+    /// Provider-level system instruction (Anthropic's top-level system field).
+    pub system: Option<String>,
+    /// Original roles are preserved so the model adapter can apply its own
+    /// pinned chat template. The protocol layer must not invent one.
+    pub messages: Vec<ChatMessage>,
     pub max_new_tokens: u32,
 }
 
@@ -106,39 +116,39 @@ fn reject_unsupported(value: &Value, fields: &[(&'static str, bool)]) -> Result<
     Ok(())
 }
 
-fn text_message(role: &str, content: &Value) -> Result<String, ApiError> {
-    let text = content.as_str().ok_or(ApiError::UnsupportedContent)?;
-    Ok(format!("{role}: {text}"))
-}
-
-fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String, ApiError> {
+fn normalize_messages(messages: &[Value]) -> Result<Vec<ChatMessage>, ApiError> {
     if messages.is_empty() {
         return Err(ApiError::EmptyMessages);
     }
-    let mut parts = Vec::with_capacity(messages.len() + if system.is_some() { 1 } else { 0 });
-    if let Some(system) = system {
-        if !system.trim().is_empty() {
-            parts.push(format!("System: {system}"));
-        }
+    messages
+        .iter()
+        .map(|message| {
+            let role = message
+                .get("role")
+                .and_then(Value::as_str)
+                .ok_or(ApiError::MissingField("messages[].role"))?;
+            match role {
+                "system" | "developer" | "user" | "assistant" => {}
+                other => return Err(ApiError::UnsupportedRole(other.to_owned())),
+            }
+            let content = message
+                .get("content")
+                .and_then(Value::as_str)
+                .ok_or(ApiError::UnsupportedContent)?;
+            Ok(ChatMessage {
+                role: role.to_owned(),
+                content: content.to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn validate_stream_flag(value: &Value) -> Result<(), ApiError> {
+    match value.get("stream") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(()),
+        Some(Value::Bool(true)) => Err(ApiError::UnsupportedParameter("stream")),
+        Some(_) => Err(ApiError::InvalidField("stream")),
     }
-    for message in messages {
-        let role = message
-            .get("role")
-            .and_then(Value::as_str)
-            .ok_or(ApiError::MissingField("messages[].role"))?;
-        let normalized_role = match role {
-            "system" => "System",
-            "developer" => "Developer",
-            "user" => "User",
-            "assistant" => "Assistant",
-            other => return Err(ApiError::UnsupportedRole(other.to_owned())),
-        };
-        let content = message
-            .get("content")
-            .ok_or(ApiError::MissingField("messages[].content"))?;
-        parts.push(text_message(normalized_role, content)?);
-    }
-    Ok(parts.join("\n\n"))
 }
 
 /// Validate an OpenAI Chat Completions request.
@@ -193,8 +203,9 @@ pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
             ("frequency_penalty", false),
         ],
     )?;
-    if value.get("stream") == Some(&Value::Bool(true)) {
-        return Err(ApiError::UnsupportedParameter("stream"));
+    validate_stream_flag(value)?;
+    if value.get("max_tokens").is_some() && value.get("max_completion_tokens").is_some() {
+        return Err(ApiError::InvalidField("max_tokens"));
     }
     let model = required_string(value, "model")?.to_owned();
     let messages = value
@@ -202,10 +213,11 @@ pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
         .and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
     reject_unknown_message_fields(messages)?;
-    let prompt = normalize_messages(None, messages)?;
+    let messages = normalize_messages(messages)?;
     Ok(NormalizedRequest {
         model,
-        prompt,
+        system: None,
+        messages,
         max_new_tokens: max_tokens(value)?,
     })
 }
@@ -244,9 +256,7 @@ pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiE
             ("thinking", false),
         ],
     )?;
-    if value.get("stream") == Some(&Value::Bool(true)) {
-        return Err(ApiError::UnsupportedParameter("stream"));
-    }
+    validate_stream_flag(value)?;
     let model = required_string(value, "model")?.to_owned();
     let messages = value
         .get("messages")
@@ -265,15 +275,22 @@ pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiE
         Some(Value::String(text)) => Some(text.as_str()),
         Some(_) => return Err(ApiError::UnsupportedContent),
     };
-    let prompt = normalize_messages(system, messages)?;
+    let messages = normalize_messages(messages)?;
     Ok(NormalizedRequest {
         model,
-        prompt,
+        system: system.map(str::to_owned),
+        messages,
         max_new_tokens: max_tokens(value)?,
     })
 }
 
-pub fn openai_response(model: &str, text: &str, request_id: &str) -> Value {
+pub fn openai_response(
+    model: &str,
+    text: &str,
+    request_id: &str,
+    input_tokens: u32,
+    output_tokens: u32,
+) -> Value {
     let created = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
@@ -288,6 +305,11 @@ pub fn openai_response(model: &str, text: &str, request_id: &str) -> Value {
             "message": {"role": "assistant", "content": text},
             "finish_reason": "stop"
         }],
+        "usage": {
+            "prompt_tokens": input_tokens,
+            "completion_tokens": output_tokens,
+            "total_tokens": input_tokens + output_tokens
+        }
     })
 }
 
@@ -513,7 +535,13 @@ impl<B: InferenceBackend> ApiService<B> {
                 output.input_tokens,
                 output.output_tokens,
             )),
-            Ok(output) => ApiResponse::success(openai_response(&model, &output.text, &request_id)),
+            Ok(output) => ApiResponse::success(openai_response(
+                &model,
+                &output.text,
+                &request_id,
+                output.input_tokens,
+                output.output_tokens,
+            )),
             Err(error) => ApiResponse::failure(&error, anthropic),
         }
     }
