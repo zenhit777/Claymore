@@ -290,6 +290,7 @@ pub fn openai_response(
     request_id: &str,
     input_tokens: u32,
     output_tokens: u32,
+    finish_reason: FinishReason,
 ) -> Value {
     let created = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -303,7 +304,10 @@ pub fn openai_response(
         "choices": [{
             "index": 0,
             "message": {"role": "assistant", "content": text},
-            "finish_reason": "stop"
+            "finish_reason": match finish_reason {
+                FinishReason::Stop => "stop",
+                FinishReason::Length => "length",
+            }
         }],
         "usage": {
             "prompt_tokens": input_tokens,
@@ -319,6 +323,7 @@ pub fn anthropic_response(
     request_id: &str,
     input_tokens: u32,
     output_tokens: u32,
+    finish_reason: FinishReason,
 ) -> Value {
     json!({
         "id": format!("msg_{request_id}"),
@@ -326,7 +331,10 @@ pub fn anthropic_response(
         "role": "assistant",
         "model": model,
         "content": [{"type": "text", "text": text}],
-        "stop_reason": "end_turn",
+        "stop_reason": match finish_reason {
+            FinishReason::Stop => "end_turn",
+            FinishReason::Length => "max_tokens",
+        },
         "stop_sequence": null,
         "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens}
     })
@@ -438,11 +446,18 @@ fn error_parts(
 
 /// Result produced by a real model backend. Token counts are supplied by the
 /// backend tokenizer and are never guessed by the protocol layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FinishReason {
+    Stop,
+    Length,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedText {
     pub text: String,
     pub input_tokens: u32,
     pub output_tokens: u32,
+    pub finish_reason: FinishReason,
 }
 
 /// A model-specific execution adapter. Implementations must use the model's
@@ -618,6 +633,7 @@ impl<B: InferenceBackend> ApiService<B> {
                 &request_id,
                 output.input_tokens,
                 output.output_tokens,
+                output.finish_reason,
             )),
             Ok(output) => ApiResponse::success(openai_response(
                 &model,
@@ -625,6 +641,7 @@ impl<B: InferenceBackend> ApiService<B> {
                 &request_id,
                 output.input_tokens,
                 output.output_tokens,
+                output.finish_reason,
             )),
             Err(error) => ApiResponse::failure(&error, anthropic),
         }
