@@ -268,15 +268,14 @@ class CommittedArchitectDecision(unittest.TestCase):
             self.assertNotIn("approved_bound", approval["decisions"][metric])
         tool.validate_approval(union, approval, union_sha)
 
-    def test_committed_approval_may_not_silently_reinstate_any_bound(self):
+    def test_diagnostic_decision_cannot_carry_a_hidden_approved_bound(self):
         # C2 explicitly makes all four G7.5 state metrics diagnostic-only.
+        # A bound must not remain attached as dormant metadata.
         union, union_sha = committed_union()
         for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
             approval = json.loads(json.dumps(committed_approval()))
-            approval["decisions"][metric] = {
-                "disposition": "approved_bound", "approved_bound": 10.0,
-            }
-            with self.assertRaisesRegex(ValueError, "unsupported disposition"):
+            approval["decisions"][metric]["approved_bound"] = 10.0
+            with self.assertRaisesRegex(ValueError, "must not carry a bound"):
                 tool.validate_approval(union, approval, union_sha)
 
 
