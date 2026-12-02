@@ -57,6 +57,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "claymore-host-api"
+version = "0.5.0"
+dependencies = [
+ "claymore-api",
+ "claymore-device",
+ "claymore-host-clover",
+ "claymore-memory",
+ "claymore-model-clover",
+ "claymore-runtime",
+ "claymore-scheduler",
+ "thiserror",
+]
+
+[[package]]
 name = "claymore-host-clover"
 version = "0.5.0"
 dependencies = [
