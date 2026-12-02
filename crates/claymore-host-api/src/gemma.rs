@@ -14,8 +14,8 @@ use claymore_model_gemma::{
     GemmaDiffusionExecutor, GenerationPolicy,
 };
 use claymore_runtime::{
-    CancellationToken, DiffusionOrchestrator, DiffusionPlan, DiffusionSessionReclaim,
-    DiffusionSessionState, DiffusionStep,
+    CancellationToken, DiffusionPlan, DiffusionSessionState, DiffusionStep, ExecutionContext,
+    GenerationStrategy, RequestInput, RequestOutput, RuntimeConfig, ScheduledRuntime,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -44,12 +44,24 @@ pub struct GemmaApiBackendOptions {
 
 /// CUDA-backed DiffusionGemma adapter. It reuses one resident CudaGraph and
 /// drives every request through GemmaDiffusionExecutor and the shared
-/// DiffusionOrchestrator scheduler. Generation remains block diffusion; it is
+/// ScheduledRuntime scheduler. Generation remains block diffusion; it is
 /// not converted into an autoregressive loop.
+struct DiffusionOnlyRequestStrategy;
+
+impl GenerationStrategy for DiffusionOnlyRequestStrategy {
+    fn execute(
+        &mut self,
+        _: &mut ExecutionContext<'_>,
+        _: &RequestInput,
+    ) -> Result<RequestOutput, String> {
+        Err("DiffusionGemma accepts block-diffusion sessions, not autoregressive compute requests".to_owned())
+    }
+}
+
 pub struct GemmaModelBackend<T: GemmaChatTokenizer> {
     descriptor: ModelDescriptor,
     graph: Rc<RefCell<CudaGraph>>,
-    orchestrator: DiffusionOrchestrator,
+    runtime: ScheduledRuntime<DiffusionOnlyRequestStrategy>,
     policy: GenerationPolicy,
     vocabulary: usize,
     tokenizer: T,
@@ -98,8 +110,12 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
         )
         .map_err(|error| error.to_string())?;
         let graph = Rc::new(RefCell::new(CudaGraph::new(memory, checkpoint)));
-        let orchestrator = DiffusionOrchestrator::new(SchedulerConfig::default())
-            .map_err(|error| error.to_string())?;
+        let runtime = ScheduledRuntime::new(
+            RuntimeConfig::default(),
+            SchedulerConfig::default(),
+            DiffusionOnlyRequestStrategy,
+        )
+        .map_err(|error| error.to_string())?;
 
         Ok(Self {
             descriptor: ModelDescriptor {
@@ -107,7 +123,7 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
                 owned_by: "claymore".to_owned(),
             },
             graph,
-            orchestrator,
+            runtime,
             policy,
             vocabulary,
             tokenizer,
@@ -189,11 +205,11 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
         let step_count = plan.steps().len();
 
         let executor_key = self
-            .orchestrator
-            .register_executor(&executor)
+            .runtime
+            .register_diffusion_executor(&executor)
             .map_err(|_| ApiError::ExecutionFailed)?;
-        let session = self.orchestrator
-            .submit(
+        let session = self.runtime
+            .submit_diffusion(
                 plan,
                 cancellation.clone(),
                 TaskPriority::Normal,
@@ -202,40 +218,41 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
             .map_err(|_| ApiError::ExecutionFailed)?;
 
         for _ in 0..step_count.saturating_add(2) {
-            let snapshot = self.orchestrator
-                .session(session)
+            let snapshot = self.runtime
+                .diffusion_session(session)
                 .map_err(|_| ApiError::ExecutionFailed)?;
             if Self::is_terminal(snapshot.state) {
                 break;
             }
-            self.orchestrator
-                .run_one(executor_key, &mut executor)
+            self.runtime
+                .run_diffusion_one(executor_key, &mut executor)
                 .map_err(|_| ApiError::ExecutionFailed)?;
         }
 
-        let snapshot = self.orchestrator
+        let snapshot = self.runtime
             .session(session)
             .map_err(|_| ApiError::ExecutionFailed)?;
         if !Self::is_terminal(snapshot.state) {
             return Err(ApiError::ExecutionFailed);
         }
-        if self.orchestrator
-            .terminal_notification_pending(session)
+        if self.runtime
+            .diffusion_terminal_notification_pending(session)
             .map_err(|_| ApiError::ExecutionFailed)?
         {
-            self.orchestrator
+            self.runtime
                 .run_one(executor_key, &mut executor)
                 .map_err(|_| ApiError::ExecutionFailed)?;
         }
-        if self.orchestrator
-            .reclaim_session(session)
+        let retired = self
+            .runtime
+            .retire_diffusion_session(session)
             .map_err(|_| ApiError::ExecutionFailed)?
-            != DiffusionSessionReclaim::Reclaimed
-        {
+            .ok_or(ApiError::ExecutionFailed)?;
+        if !retired.reclaimed {
             return Err(ApiError::ExecutionFailed);
         }
 
-        match snapshot.state {
+        match retired.result.state {
             DiffusionSessionState::Cancelled => return Err(ApiError::Cancelled),
             DiffusionSessionState::Failed => return Err(ApiError::ExecutionFailed),
             DiffusionSessionState::Completed => {}
