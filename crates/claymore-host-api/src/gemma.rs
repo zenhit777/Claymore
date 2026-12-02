@@ -23,6 +23,9 @@ use claymore_scheduler::{SchedulerConfig, TaskPriority};
 /// checkpoint's audited Gemma conversation template and use the exact
 /// tokenizer vocabulary associated with the pinned model revision.
 pub trait GemmaChatTokenizer {
+    /// Verify the tokenizer files and chat template against this exact pinned
+    /// checkpoint revision. Vocabulary-size equality alone is insufficient.
+    fn validate_checkpoint(&self, root: &Path) -> Result<(), String>;
     fn vocab_size(&self) -> usize;
     fn encode_chat(
         &self,
@@ -67,6 +70,7 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
             return Err("model identifier must not be empty".to_owned());
         }
         let root = root.as_ref();
+        tokenizer.validate_checkpoint(root)?;
         let checkpoint = Checkpoint::open_pinned(root).map_err(|error| error.to_string())?;
         let vocabulary = checkpoint
             .config()
@@ -282,6 +286,10 @@ mod tests {
     struct TestTokenizer;
 
     impl GemmaChatTokenizer for TestTokenizer {
+        fn validate_checkpoint(&self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+
         fn vocab_size(&self) -> usize {
             8
         }
