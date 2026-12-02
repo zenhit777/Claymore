@@ -291,15 +291,17 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
         let eos_position = generated
             .iter()
             .position(|token| policy.eos_token_ids.contains(token));
-        if let Some(position) = eos_position {
+        let output_token_count = if let Some(position) = eos_position {
             generated.truncate(position);
+            position + 1
         } else {
             while generated.last() == Some(&policy.pad_token_id) {
                 generated.pop();
             }
-        }
+            generated.len()
+        };
         let output_tokens =
-            u32::try_from(generated.len()).map_err(|_| ApiError::ExecutionFailed)?;
+            u32::try_from(output_token_count).map_err(|_| ApiError::ExecutionFailed)?;
         let input_tokens =
             u32::try_from(prompt.len()).map_err(|_| ApiError::ExecutionFailed)?;
         let text = self
