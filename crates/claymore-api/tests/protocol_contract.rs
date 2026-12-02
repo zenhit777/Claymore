@@ -383,3 +383,36 @@ fn registry_rejects_duplicate_stable_model_ids() {
         Err(claymore_api::ModelRegistryError::DuplicateModel(id)) if id == "clover"
     ));
 }
+
+#[test]
+fn cancellation_token_is_forwarded_to_the_selected_model_backend() {
+    struct CancelAware;
+    impl claymore_api::InferenceBackend for CancelAware {
+        fn available_models(&self) -> Vec<ModelDescriptor> {
+            models()
+        }
+
+        fn generate(
+            &mut self,
+            _: &claymore_api::NormalizedRequest,
+            cancellation: &claymore_runtime::CancellationToken,
+        ) -> Result<claymore_api::GeneratedText, ApiError> {
+            assert!(cancellation.is_cancelled());
+            Err(ApiError::Cancelled)
+        }
+    }
+
+    let mut service = claymore_api::ApiService::new(CancelAware);
+    let cancellation = claymore_runtime::CancellationToken::new();
+    cancellation.cancel();
+    let response = service.handle_openai_chat_with_cancellation(
+        &json!({
+            "model":"clover-local",
+            "messages":[{"role":"user","content":"Hi"}],
+            "max_tokens":8
+        }),
+        &cancellation,
+    );
+    assert_eq!(response.status, 499);
+    assert_eq!(response.body["error"]["code"], "request_cancelled");
+}
