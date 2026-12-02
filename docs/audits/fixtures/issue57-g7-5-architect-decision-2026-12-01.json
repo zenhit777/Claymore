@@ -1,25 +1,25 @@
 {
   "issue": 57,
   "gate": "G7.5",
-  "decision_date": "2026-12-01",
-  "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7297401994",
+  "decision_date": "2026-12-02",
+  "decision_reference": "https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136",
   "source_union_sha256": "b84e13626ff7d13db2e3ab32e41c06919443a292f21c8658faf6d7c4062848cd",
   "decisions": {
     "gdn_conv_state": {
-      "disposition": "approved_bound",
-      "approved_bound": 0.5839099185610239
+      "disposition": "diagnostic_only",
+      "reason": "C2 architectural decision (2026-12-02): the former G7.5 approved bound is retired. Preserve and report natural divergence per layer; this metric is diagnostic-only and is not an acceptance gate."
     },
     "gdn_ssm_state": {
       "disposition": "diagnostic_only",
-      "reason": "Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5)."
+      "reason": "C2 architectural decision (2026-12-02): remains diagnostic-only. Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5)."
     },
     "kv_key": {
-      "disposition": "approved_bound",
-      "approved_bound": 0.7240191247557651
+      "disposition": "diagnostic_only",
+      "reason": "C2 architectural decision (2026-12-02): the former G7.5 approved bound is retired. Preserve and report natural divergence per layer; this metric is diagnostic-only and is not an acceptance gate."
     },
     "kv_value": {
       "disposition": "diagnostic_only",
-      "reason": "Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5)."
+      "reason": "C2 architectural decision (2026-12-02): remains diagnostic-only. Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5)."
     }
   }
 }
