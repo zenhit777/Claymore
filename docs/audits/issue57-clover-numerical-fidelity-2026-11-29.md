@@ -1531,9 +1531,9 @@ défaut pendant la même session (sortie inchangée).
 
 Cette section complète les constats historiques ; elle ne remplace ni les tableaux de mesures, ni les journaux, ni leurs empreintes. La section R décrit l'état de la décision G7.5 au 2026-12-01 et doit désormais être lue avec la décision architecturale du 2026-12-02 sur [l'issue #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70.
 
-Le constat expérimental G7.5 reste inchangé : **16 cas hors borne en `SdpaBf16` et 12 cas hors borne en `F32`**. Les valeurs, couches, journaux et fixtures historiques sont conservés sans suppression ni modification. C2 requalifie désormais les quatre métriques (`gdn_conv_state`, `gdn_ssm_state`, `kv_key`, `kv_value`) en `diagnostic_only`. Les dépassements ne sont plus bloquants automatiquement, mais ne sont pas déclarés conformes ; il n'y a ni amélioration numérique ni satisfaction rétroactive de G7.5.
+Le constat expérimental G7.5 reste inchangé : **16 cas hors borne en `SdpaBf16` et 12 cas hors borne en `F32`**. Les valeurs, couches, journaux et empreintes expérimentales restent strictement inchangés. C2 requalifie les quatre métriques (`gdn_conv_state`, `gdn_ssm_state`, `kv_key`, `kv_value`) en `diagnostic_only`. Les dépassements ne sont plus bloquants automatiquement, mais ne sont pas déclarés conformes ; il n'y a ni amélioration numérique ni satisfaction rétroactive de G7.5.
 
-L'instantané `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json` reste inchangé et conserve la décision G7.5 telle qu'elle existait à sa date. Ses statuts historiques ne sont plus le contrat courant après C2 ; il demeure une référence de reproductibilité du comparateur historique. Le contrat courant est consigné dans `docs/audits/m11-architect-decisions.md`.
+Le fichier de décision courant `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json` est amendé au 2026-12-02 conformément à C2. L'original du 2026-12-01 est préservé séparément dans `docs/audits/fixtures/issue57-g7-5-architect-decision-original-2026-12-01.json`. Les comparaisons JSON dérivées sont régénérées pour refléter les quatre métriques diagnostiques ; elles ne modifient aucune mesure source. Le contrat courant est consigné dans `docs/audits/m11-architect-decisions.md`.
 
 
 
