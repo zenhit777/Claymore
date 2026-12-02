@@ -12,7 +12,7 @@ fn models() -> Vec<ModelDescriptor> {
 }
 
 #[test]
-fn openai_chat_request_normalizes_system_and_user_messages() {
+fn openai_chat_request_preserves_system_and_user_messages() {
     let request = parse_openai_chat(&json!({
         "model": "clover-local",
         "messages": [
@@ -24,7 +24,7 @@ fn openai_chat_request_normalizes_system_and_user_messages() {
     .unwrap();
 
     assert_eq!(request.model, "clover-local");
-    assert_eq!(request.system.as_deref(), Some("Be concise."));
+    assert_eq!(request.system, None);
     assert_eq!(request.messages[0].role, "system");
     assert_eq!(request.messages[0].content, "Be concise.");
     assert_eq!(request.messages[1].role, "user");
