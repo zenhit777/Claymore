@@ -145,6 +145,65 @@ class ManifestProvenanceBinding(unittest.TestCase):
         tool.require_identical_manifests(manifest("run-a"), manifest("run-b"))
 
 
+class JournalReferenceValidation(unittest.TestCase):
+    def _refs(self, protocol=tool.EXPECTED_PROTOCOL_SHA, base=tool.EXPECTED_BASE_SHA):
+        return {"protocol_sha": protocol, "base_sha": base}
+
+    def test_pinned_references_are_the_preregistered_revisions(self):
+        self.assertEqual(tool.EXPECTED_PROTOCOL_SHA,
+                         "53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09")
+        self.assertEqual(tool.EXPECTED_BASE_SHA,
+                         "d134681e37ab7246c051196580d87bd3e52fedfa")
+
+    def test_preregistered_references_are_accepted(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs()},
+                    {"pass_ids": ["run-b"], **self._refs()}]
+        tool.require_journal_references(journals)
+
+    def test_absent_protocol_reference_is_rejected(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs()},
+                    {"pass_ids": ["run-b"], "base_sha": tool.EXPECTED_BASE_SHA}]
+        with self.assertRaisesRegex(ValueError, "protocol_sha is missing"):
+            tool.require_journal_references(journals)
+
+    def test_incorrect_protocol_reference_is_rejected(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs(protocol="e" * 40)},
+                    {"pass_ids": ["run-b"], **self._refs(protocol="e" * 40)}]
+        with self.assertRaisesRegex(ValueError, "protocol_sha mismatch"):
+            tool.require_journal_references(journals)
+
+    def test_unknown_protocol_reference_is_rejected(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs(protocol="unknown")},
+                    {"pass_ids": ["run-b"], **self._refs(protocol="unknown")}]
+        with self.assertRaisesRegex(ValueError, "protocol_sha is 'unknown'"):
+            tool.require_journal_references(journals)
+
+    def test_absent_base_reference_is_rejected(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs()},
+                    {"pass_ids": ["run-b"], "protocol_sha": tool.EXPECTED_PROTOCOL_SHA}]
+        with self.assertRaisesRegex(ValueError, "base_sha is missing"):
+            tool.require_journal_references(journals)
+
+    def test_incorrect_base_reference_is_rejected(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs(base="f" * 40)},
+                    {"pass_ids": ["run-b"], **self._refs(base="f" * 40)}]
+        with self.assertRaisesRegex(ValueError, "base_sha mismatch"):
+            tool.require_journal_references(journals)
+
+    def test_references_differ_between_journals_is_rejected(self):
+        journals = [{"pass_ids": ["run-a"], **self._refs(protocol="a" * 40)},
+                    {"pass_ids": ["run-b"], **self._refs(protocol="b" * 40)}]
+        with self.assertRaisesRegex(ValueError, "disagree on protocol_sha"):
+            tool.require_journal_references(journals)
+
+    def test_authentic_g8_journals_are_accepted(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        paths = [repo_root / "docs/audits/logs/issue-57-g8-run-a-2026-12-01.json",
+                 repo_root / "docs/audits/logs/issue-57-g8-run-b-2026-12-01.json"]
+        journals = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+        tool.require_journal_references(journals)
+
+
 def matrix(subpasses=("prefill",), gdn_layers=(0,), attn_layers=(1,),
            kv_preview_excluded=("preview",), all_layers=None):
     return {

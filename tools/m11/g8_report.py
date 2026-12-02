@@ -26,6 +26,17 @@ class IncompleteGateError(Exception):
     """
 
 
+# Pre-registered protocol and base revisions. These mirror the Rust harness
+# (issue_57_g8_forced_layer.rs) and are deliberately hardcoded: the report must
+# refuse journals produced against any other revision. Not configurable.
+EXPECTED_PROTOCOL_SHA = "53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09"
+EXPECTED_BASE_SHA = "d134681e37ab7246c051196580d87bd3e52fedfa"
+JOURNAL_REFERENCES = (
+    ("protocol_sha", EXPECTED_PROTOCOL_SHA),
+    ("base_sha", EXPECTED_BASE_SHA),
+)
+
+
 def as_float(value):
     if isinstance(value, str):  # journals serialize "inf" as a string
         return float(value)
@@ -285,6 +296,35 @@ def require_manifest_journal_binding(manifests: list[dict], journals: list[dict]
     return {"passes": manifest_ids}
 
 
+def _present_reference(field: str, value):
+    """Refuse an absent, blank or 'unknown' reference value."""
+    if value is None:
+        raise ValueError(f"{field} is missing")
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} is empty")
+    value = value.strip()
+    if value == "unknown":
+        raise ValueError(f"{field} is 'unknown'")
+    return value
+
+
+def require_journal_references(journals: list[dict]) -> dict:
+    """Refuse journals whose pre-registered protocol/base references are absent,
+    blank, 'unknown', differ between the two passes, or disagree with the pin."""
+    references = {}
+    for field, _expected in JOURNAL_REFERENCES:
+        references[field] = {_present_reference(field, document.get(field))
+                             for document in journals}
+    for field, values in references.items():
+        if len(values) != 1:
+            raise ValueError(f"journals disagree on {field}: {sorted(values)}")
+    for field, expected in JOURNAL_REFERENCES:
+        value = next(iter(references[field]))
+        if value != expected:
+            raise ValueError(f"{field} mismatch: got {value}, expected {expected}")
+    return {field: next(iter(values)) for field, values in references.items()}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--journal", required=True, action="append", type=Path,
@@ -302,6 +342,11 @@ def main() -> int:
             journals.append(document)
     except (OSError, ValueError, TypeError) as error:
         print(f"G8.4 journal check refused: {error}", file=sys.stderr)
+        return 2
+    try:
+        require_journal_references(journals)
+    except (ValueError, TypeError) as error:
+        print(f"G8.4 journal reference check refused: {error}", file=sys.stderr)
         return 2
     if len(args.manifest) != 2:
         print("exactly two pass manifests are required", file=sys.stderr)
