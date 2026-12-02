@@ -326,7 +326,7 @@ class CommittedJournalsAndComparisons(unittest.TestCase):
                              hashlib.sha256(SDPA_JOURNAL.read_bytes()).hexdigest())
         published = json.loads(HISTORICAL_SDPA_COMPARISON.read_text(encoding="utf-8"))
         self.assertEqual(published, rebuilt)
-        self.assertEqual(published["summary"]["outside_approved_bounds"], 12)
+        self.assertEqual(published["summary"]["outside_approved_bounds"], 16)
 
     def test_historical_f32_overrun_report_remains_reproducible(self):
         union, union_sha = committed_union()
