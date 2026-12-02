@@ -354,9 +354,9 @@ metrics are now `diagnostic_only` under C2. Its historical comparison used the *
 (`docs/audits/logs/issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt`,
 sha256 `6ee5a1c33ed6995e583f62fe79dd93987a6ddc44e1d5f92e363489613c1545ea`),
 replayed by `m11_4_upstream_differential` with the attention dtype selected in
-the test only; the production default remains `F32`. The pre-existing F32
-journal is replayed **informative only** and its exit code is wired to no CI —
-the architect rules on the published out-of-bound cases separately.
+the test only; the production default remains `F32`. The original F32 journal is replayed
+**informative only** and its exit code is wired to no CI; its 12 historical
+approved-bound exceedances remain in the unchanged 2026-12-01 report.
 
 The decision file is separate from the generated union. Its schema is:
 
