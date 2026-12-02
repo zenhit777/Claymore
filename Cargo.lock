@@ -6,6 +6,7 @@ version = 4
 name = "claymore-api"
 version = "0.5.0"
 dependencies = [
+ "claymore-runtime",
  "serde_json",
  "thiserror",
 ]
