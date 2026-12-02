@@ -62,12 +62,14 @@ and checkpoint inventory. It uses the real `CloverCpuBackend`,
 It is a CPU execution path, not a CUDA implementation.
 
 A `CloverChatTokenizer` implementation must be supplied by the embedding
-application. The repository does not yet ship a concrete tokenizer and
+application and validate its tokenizer files and chat template against the
+pinned checkpoint. The repository does not yet ship a concrete tokenizer and
 chat-template implementation for this adapter.
 
-The synthetic-checkpoint integration test currently needs correction. Until
-that test and the full CI matrix pass, this adapter is not considered validated
-for delivery.
+The adapter remains unavailable to `ModelRegistry` until its real one-token
+`preflight()` succeeds. The synthetic-checkpoint integration test currently
+needs correction. Until that test and the full CI matrix pass, this adapter is
+not considered validated for delivery.
 
 ### DiffusionGemma
 
@@ -83,7 +85,8 @@ A `GemmaChatTokenizer` implementation must validate the tokenizer files and
 chat template against the exact checkpoint revision. The backend remains
 unavailable to `ModelRegistry` until its real one-token `preflight()` succeeds.
 
-No concrete tokenizer/chat-template implementation is currently bundled.
+No concrete tokenizer/chat-template implementation is currently bundled. The backend remains
+unavailable to `ModelRegistry` until its real one-token `preflight()` succeeds.
 Real checkpoint execution also requires hardware validation on the target CUDA
 device; the CPU CI contract tests do not establish hardware correctness.
 
