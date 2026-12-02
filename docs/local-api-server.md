@@ -105,6 +105,8 @@ device; the CPU CI contract tests do not establish hardware correctness.
 - The bearer key is sent over plain HTTP. Remote binding is suitable only on a
   trusted network; use a separately managed TLS termination layer for
   untrusted networks. TLS is not implemented here.
+- Model adapters expose snapshots of their existing host/runtime telemetry to
+  the embedding application; no HTTP `/metrics` endpoint is implemented.
 - The request-rate limit is global to one server instance, not per client.
 - The listener accepts one request at a time and closes each connection.
 - No streaming protocol, OpenAI Responses API or Anthropic model-list endpoint
