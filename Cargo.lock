@@ -65,6 +65,7 @@ dependencies = [
  "claymore-host-clover",
  "claymore-memory",
  "claymore-model-clover",
+ "claymore-model-gemma",
  "claymore-runtime",
  "claymore-scheduler",
  "thiserror",
