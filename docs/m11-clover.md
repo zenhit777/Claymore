@@ -255,6 +255,10 @@ Les quatre bornes approuvées, reprises exactement depuis l'artefact G5, sont `e
 
 G8.5 reste une caractérisation sans seuil d'acceptation automatique. Toute comparaison naturelle future doit publier séparément les résultats du routage naturel et ceux du routage amont injecté. Les résultats injectés ne prouvent jamais la parité du routage naturel.
 
+### C5 — Variante d'attention
+
+`SdpaBf16` est la référence d'acceptation des futurs kernels CUDA. Le défaut de production reste `F32` ; cette décision ne change pas le dtype par défaut et n'autorise pas un basculement implicite vers `SdpaBf16`. Toute évolution du défaut de production nécessite une décision architecturale distincte.
+
 ### Limites de preuve et conditions M11.5
 
 G8.4 couvre un checkpoint authentique et quatre prompts de 32 tokens maximum ; aucun préfixe long n'a été testé. Les 60 paires GDN de preview comparent 0 à 0 et attestent seulement le caractère read-only. La seule sous-passe avec préfixe non vide est une continuation d'un token après un préfixe de quatre tokens. Les divergences naturelles demeurent observées ; leur interprétation comme sensibilité du modèle BF16 est retenue mais explicitement non démontrée.
