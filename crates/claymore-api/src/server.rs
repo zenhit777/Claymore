@@ -176,8 +176,9 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
                     .map(String::as_str)
                     .unwrap_or("");
                 if !content_type
-                    .to_ascii_lowercase()
-                    .starts_with("application/json")
+                    .split(';')
+                    .next()
+                    .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
                 {
                     provider_error(&ApiError::InvalidField("content-type"), is_anthropic, 415)
                 } else {
