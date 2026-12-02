@@ -163,8 +163,11 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
     ) -> Result<(), ServerError> {
         let request = match read_request(stream, self.config.max_request_bytes) {
             Ok(request) => request,
-            Err((status, error)) => {
-                let response = provider_error(&error, false, status);
+            Err((status, error, path)) => {
+                let anthropic = path
+                    .as_deref()
+                    .is_some_and(|path| path.split('?').next() == Some("/v1/messages"));
+                let response = provider_error(&error, anthropic, status);
                 return write_response(stream, response);
             }
         };
@@ -227,7 +230,7 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
 fn read_request(
     stream: &mut TcpStream,
     max_body_bytes: usize,
-) -> Result<HttpRequest, (u16, ApiError)> {
+) -> Result<HttpRequest, (u16, ApiError, Option<String>)> {
     let mut bytes = Vec::new();
     let mut chunk = [0_u8; 2048];
     let header_end = loop {
@@ -235,75 +238,80 @@ fn read_request(
             break position;
         }
         if bytes.len() > MAX_HEADER_BYTES {
-            return Err((400, ApiError::InvalidField("http_headers")));
+            return Err((400, ApiError::InvalidField("http_headers"), None));
         }
         let count = stream
             .read(&mut chunk)
-            .map_err(|_| (400, ApiError::InvalidField("http_request")))?;
+            .map_err(|_| (400, ApiError::InvalidField("http_request"), None))?;
         if count == 0 {
-            return Err((400, ApiError::InvalidField("http_request")));
+            return Err((400, ApiError::InvalidField("http_request"), None));
         }
         bytes.extend_from_slice(&chunk[..count]);
     };
 
     if header_end > MAX_HEADER_BYTES {
-        return Err((400, ApiError::InvalidField("http_headers")));
+        return Err((400, ApiError::InvalidField("http_headers"), None));
     }
     let header_text = std::str::from_utf8(&bytes[..header_end])
-        .map_err(|_| (400, ApiError::InvalidField("http_headers")))?;
+        .map_err(|_| (400, ApiError::InvalidField("http_headers"), None))?;
     let mut lines = header_text.split("\r\n");
     let request_line = lines
         .next()
-        .ok_or((400, ApiError::InvalidField("http_request")))?;
+        .ok_or((400, ApiError::InvalidField("http_request"), None))?;
     let mut request_parts = request_line.split_whitespace();
     let method = request_parts
         .next()
-        .ok_or((400, ApiError::InvalidField("http_request")))?
+        .ok_or((400, ApiError::InvalidField("http_request"), None))?
         .to_owned();
     let path = request_parts
         .next()
-        .ok_or((400, ApiError::InvalidField("http_request")))?
+        .ok_or((400, ApiError::InvalidField("http_request"), None))?
         .to_owned();
+    let path_for_error = Some(path.clone());
     let version = request_parts
         .next()
-        .ok_or((400, ApiError::InvalidField("http_request")))?;
+        .ok_or((400, ApiError::InvalidField("http_request"), path_for_error.clone()))?;
     if request_parts.next().is_some() || !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
-        return Err((400, ApiError::InvalidField("http_request")));
+        return Err((400, ApiError::InvalidField("http_request"), path_for_error));
     }
 
     let mut headers = HashMap::new();
     for line in lines {
         let (name, value) = line
             .split_once(':')
-            .ok_or((400, ApiError::InvalidField("http_headers")))?;
+            .ok_or((400, ApiError::InvalidField("http_headers"), path_for_error.clone()))?;
         let name = name.trim().to_ascii_lowercase();
         if name.is_empty() || headers.contains_key(&name) {
-            return Err((400, ApiError::InvalidField("http_headers")));
+            return Err((400, ApiError::InvalidField("http_headers"), path_for_error));
         }
         headers.insert(name, value.trim().to_owned());
     }
     if headers.contains_key("transfer-encoding") {
-        return Err((400, ApiError::UnsupportedParameter("transfer-encoding")));
+        return Err((
+            400,
+            ApiError::UnsupportedParameter("transfer-encoding"),
+            path_for_error,
+        ));
     }
     let body_len = match headers.get("content-length") {
-        Some(value) => value
-            .parse::<usize>()
-            .map_err(|_| (400, ApiError::InvalidField("content-length")))?,
+        Some(value) => value.parse::<usize>().map_err(|_| {
+            (400, ApiError::InvalidField("content-length"), path_for_error.clone())
+        })?,
         None => 0,
     };
     if body_len > max_body_bytes {
-        return Err((413, ApiError::RequestTooLarge));
+        return Err((413, ApiError::RequestTooLarge, path_for_error));
     }
     let body_start = header_end + 4;
     let expected_len = body_start
         .checked_add(body_len)
-        .ok_or((413, ApiError::RequestTooLarge))?;
+        .ok_or((413, ApiError::RequestTooLarge, path_for_error.clone()))?;
     while bytes.len() < expected_len {
-        let count = stream
-            .read(&mut chunk)
-            .map_err(|_| (400, ApiError::InvalidField("http_body")))?;
+        let count = stream.read(&mut chunk).map_err(|_| {
+            (400, ApiError::InvalidField("http_body"), path_for_error.clone())
+        })?;
         if count == 0 {
-            return Err((400, ApiError::InvalidField("http_body")));
+            return Err((400, ApiError::InvalidField("http_body"), path_for_error));
         }
         bytes.extend_from_slice(&chunk[..count]);
     }
