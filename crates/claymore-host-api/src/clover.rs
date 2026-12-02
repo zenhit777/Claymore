@@ -22,6 +22,9 @@ use claymore_scheduler::TaskPriority;
 /// Clover chat template; the generic HTTP layer deliberately does not invent
 /// provider- or model-specific prompt formatting.
 pub trait CloverChatTokenizer {
+    /// Verify the tokenizer files and exact chat template against this pinned
+    /// checkpoint revision. Vocabulary-size equality alone is insufficient.
+    fn validate_checkpoint(&self, root: &Path) -> Result<(), String>;
     fn vocab_size(&self) -> usize;
     fn eos_token_ids(&self) -> Vec<u32>;
     fn pad_token_id(&self) -> Option<u32>;
@@ -66,6 +69,7 @@ pub struct CloverModelBackend<T: CloverChatTokenizer> {
     tokenizer: T,
     options: CloverApiBackendOptions,
     pinned: bool,
+    ready: bool,
 }
 
 impl<T: CloverChatTokenizer> CloverModelBackend<T> {
@@ -82,6 +86,7 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
             return Err("model identifier must not be empty".to_owned());
         }
         let root = root.as_ref().to_path_buf();
+        tokenizer.validate_checkpoint(&root)?;
         let config_path = root.join("config.json");
         let config_json = fs::read_to_string(&config_path)
             .map_err(|error| format!("cannot read {}: {error}", config_path.display()))?;
@@ -128,16 +133,44 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
             tokenizer,
             options,
             pinned,
+            ready: false,
         })
     }
 
-    fn inspect_request_inventory(&self) -> Result<CloverCheckpointInventory, ApiError> {
+    /// Execute a real one-token request before this model is advertised by
+    /// ModelRegistry. This verifies the tokenizer, host, CPU executor and
+    /// scheduler path together rather than treating checkpoint presence as
+    /// proof of operational availability.
+    pub fn preflight(&mut self) -> Result<GeneratedText, String> {
+        if self.ready {
+            return Err("Clover model preflight has already completed".to_owned());
+        }
+        let request = NormalizedRequest {
+            model: self.descriptor.id.clone(),
+            system: None,
+            messages: vec![ChatMessage {
+                role: "user".to_owned(),
+                content: "ping".to_owned(),
+            }],
+            max_new_tokens: 1,
+        };
+        let output = self
+            .generate(&request, &CancellationToken::new())
+            .map_err(|error| error.to_string())?;
+        self.ready = true;
+        Ok(output)
+    }
+
+    fn inspect_request_inventory(&mut self) -> Result<CloverCheckpointInventory, ApiError> {
         let result = if self.pinned {
             CloverCheckpointInventory::inspect_pinned(&self.root, &self.config)
         } else {
             CloverCheckpointInventory::inspect(&self.root)
         };
-        result.map_err(|_| ApiError::ModelUnavailable)
+        result.map_err(|_| {
+            self.ready = false;
+            ApiError::ModelUnavailable
+        })
     }
 
     fn generation_options(&self, max_new_tokens: usize) -> CloverGenerationOptions {
@@ -178,7 +211,7 @@ impl<T: CloverChatTokenizer> ModelBackend for CloverModelBackend<T> {
     }
 
     fn is_available(&self) -> bool {
-        true
+        self.ready
     }
 
     fn generate(
@@ -285,6 +318,10 @@ mod tests {
     struct TestTokenizer;
 
     impl CloverChatTokenizer for TestTokenizer {
+        fn validate_checkpoint(&self, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+
         fn vocab_size(&self) -> usize {
             8
         }
@@ -351,22 +388,13 @@ mod tests {
         )
         .unwrap();
 
-        let request = NormalizedRequest {
-            model: "clover-test".into(),
-            system: None,
-            messages: vec![ChatMessage {
-                role: "user".into(),
-                content: "Hello".into(),
-            }],
-            max_new_tokens: 2,
-        };
-        let output = backend
-            .generate(&request, &CancellationToken::new())
-            .unwrap();
+        assert!(!backend.is_available());
+        let output = backend.preflight().unwrap();
+        assert!(backend.is_available());
         assert_eq!(output.input_tokens, 3);
-        assert!(output.output_tokens <= 2);
+        assert!(output.output_tokens <= 1);
         assert!(output.text.starts_with("decoded "));
-        if output.output_tokens == 2 {
+        if output.output_tokens == 1 {
             assert_eq!(output.finish_reason, FinishReason::Length);
         }
         fs::remove_dir_all(root).unwrap();
