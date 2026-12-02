@@ -1597,7 +1597,7 @@ pub struct CudaGemmaBackend {
     prompt_tokens: Vec<u32>,
     cache: Vec<KvLayerEntry>,
     self_conditioning: Option<Vec<f32>>,
-    active_block: Option<crate::executor::BlockId>,
+    active_block: Option<crate::BlockId>,
 }
 
 impl CudaGemmaBackend {
@@ -1636,7 +1636,7 @@ impl CudaGemmaBackend {
 
     fn validate_state(
         &self,
-        block: crate::executor::BlockId,
+        block: crate::BlockId,
         state: &crate::executor::BlockState<'_>,
     ) -> Result<(), crate::executor::GemmaExecutorError> {
         if self.active_block != Some(block) || state.block != block {
@@ -1676,7 +1676,7 @@ impl CudaGemmaBackend {
 impl crate::executor::DiffusionGemmaBackend for CudaGemmaBackend {
     fn prepare_block(
         &mut self,
-        block: crate::executor::BlockId,
+        block: crate::BlockId,
     ) -> Result<(), crate::executor::GemmaExecutorError> {
         if self.active_block.is_some() {
             return Err(crate::executor::GemmaExecutorError::InvalidState(
@@ -1698,7 +1698,7 @@ impl crate::executor::DiffusionGemmaBackend for CudaGemmaBackend {
 
     fn denoise(
         &mut self,
-        block: crate::executor::BlockId,
+        block: crate::BlockId,
         _iteration: u32,
         canvas: &[u32],
     ) -> Result<Vec<f32>, crate::executor::GemmaExecutorError> {
@@ -1724,7 +1724,7 @@ impl crate::executor::DiffusionGemmaBackend for CudaGemmaBackend {
 
     fn validate_block(
         &mut self,
-        block: crate::executor::BlockId,
+        block: crate::BlockId,
         state: &crate::executor::BlockState<'_>,
     ) -> Result<(), crate::executor::GemmaExecutorError> {
         self.validate_state(block, state)
@@ -1732,7 +1732,7 @@ impl crate::executor::DiffusionGemmaBackend for CudaGemmaBackend {
 
     fn commit_block(
         &mut self,
-        block: crate::executor::BlockId,
+        block: crate::BlockId,
         state: &crate::executor::BlockState<'_>,
     ) -> Result<Vec<u32>, crate::executor::GemmaExecutorError> {
         self.validate_state(block, state)?;
