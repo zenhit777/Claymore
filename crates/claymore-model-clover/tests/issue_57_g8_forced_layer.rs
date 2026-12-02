@@ -2938,3 +2938,46 @@ mod preregistration_tests {
         assert!(bound_pass_id(&provenance, "run-a").is_err());
     }
 }
+
+
+#[cfg(test)]
+mod a3_metric_crosswalk_tests {
+    use super::{measure_strided, worst_row_strided_rel_l2};
+
+    #[test]
+    fn a3_sampled_l2_uses_the_same_strided_indices_as_the_reference_harness() {
+        // A3 compares only indices 0 and 2 here. Large unsampled differences
+        // must not leak into its sampled relative-L2 statistic.
+        let actual = [1.0, 100.0, 2.0, -200.0];
+        let reference = [1.0, 0.0, 2.0, 0.0];
+        let measured = measure_strided(&actual, &reference, 2);
+        assert_eq!(measured.values, 2);
+        assert_eq!(measured.rel_l2, 0.0);
+    }
+
+    #[test]
+    fn a3_kv_crosswalk_takes_the_worst_sampled_token_row() {
+        let actual = [
+            1.0, 100.0, 2.0, 200.0,
+            1.0, 0.0, 0.0, 0.0,
+        ];
+        let reference = [
+            1.0, 0.0, 2.0, 0.0,
+            1.0, 0.0, 1.0, 0.0,
+        ];
+        let worst = worst_row_strided_rel_l2(&actual, &reference, 4, 2);
+        assert!((worst - 1.0 / 2.0f64.sqrt()).abs() < 1.0e-12);
+    }
+
+    #[test]
+    #[should_panic(expected = "stride must be non-zero")]
+    fn a3_sampled_l2_rejects_a_zero_stride() {
+        let _ = measure_strided(&[1.0], &[1.0], 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "row width must be non-zero")]
+    fn a3_kv_crosswalk_rejects_a_zero_row_width() {
+        let _ = worst_row_strided_rel_l2(&[1.0], &[1.0], 0, 1);
+    }
+}
