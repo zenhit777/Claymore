@@ -455,4 +455,4 @@ est un libellé historique générique du format de résultat : il ne signifie
 pas qu'une décision G7.5 reste attendue. Le comparateur n'approuve jamais
 automatiquement un contrat, ne clôt pas #57 et ne lève pas le gate #52. Il
 n'effectue aucun chargement de checkpoint, initialisation CUDA, allocation
-VRAM ni changement de tolérance.CUDA initialization, VRAM allocation, or tolerance change.
+VRAM ni changement de tolérance.
