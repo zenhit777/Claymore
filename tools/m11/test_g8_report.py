@@ -61,16 +61,34 @@ class PerLayerTable(unittest.TestCase):
 
 class ManifestCrossCheck(unittest.TestCase):
     def test_identical_manifests_report_ok(self):
-        files = [{"file": "a", "sha256": "x"}, {"file": "b", "sha256": "y"}]
+        files = [{"file": "a", "sha256": "a" * 64}, {"file": "b", "sha256": "b" * 64}]
         self.assertEqual(tool.manifest_diff({"files": files}, {"files": list(reversed(files))}),
                          {"status": "identical", "files": 2, "drift": []})
 
     def test_drift_listed(self):
-        a = {"files": [{"file": "a", "sha256": "x"}]}
-        b = {"files": [{"file": "a", "sha256": "z"}]}
+        a = {"files": [{"file": "a", "sha256": "a" * 64}]}
+        b = {"files": [{"file": "a", "sha256": "c" * 64}]}
         out = tool.manifest_diff(a, b)
         self.assertEqual(out["status"], "drift")
         self.assertEqual(out["drift"], ["a"])
+
+    def test_metadata_drift_is_reported_even_when_payload_digest_matches(self):
+        digest = "a" * 64
+        a = {"files": [{"file": "a", "sha256": digest, "dtype": "f32", "shape": [2]}]}
+        b = {"files": [{"file": "a", "sha256": digest, "dtype": "bf16-u16", "shape": [1, 2]}]}
+        out = tool.manifest_diff(a, b)
+        self.assertEqual(out["status"], "drift")
+        self.assertEqual(out["drift"], ["a"])
+
+    def test_missing_sha256_is_rejected(self):
+        malformed = {"files": [{"file": "a"}]}
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            tool.require_identical_manifests(malformed, malformed)
+
+    def test_malformed_sha256_is_rejected(self):
+        malformed = {"files": [{"file": "a", "sha256": "not-a-digest"}]}
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            tool.require_identical_manifests(malformed, malformed)
 
 
 def matrix(subpasses=("prefill",), gdn_layers=(0,), attn_layers=(1,),
@@ -145,8 +163,8 @@ class PreregisteredGateContract(unittest.TestCase):
             tool.assemble([journal("run-a", a, m), journal("run-b", b, m)])
 
     def test_manifest_drift_is_fatal(self):
-        left = {"files": [{"file": "a", "sha256": "x"}]}
-        right = {"files": [{"file": "a", "sha256": "y"}]}
+        left = {"files": [{"file": "a", "sha256": "a" * 64}]}
+        right = {"files": [{"file": "a", "sha256": "b" * 64}]}
         with self.assertRaisesRegex(ValueError, "manifest drift"):
             tool.require_identical_manifests(left, right)
 
@@ -156,10 +174,16 @@ class PreregisteredGateContract(unittest.TestCase):
         self.assertEqual(summary["gated_pairs"], 1400)
         self.assertEqual(summary["verdict"], "G8.4 satisfied")
 
+    def test_gated_rows_cannot_hide_outside_the_preregistered_attention_arm(self):
+        m, rows = self._two_complete_passes()
+        rows.append(gated_row("run-a", "prefill", "layer_output", 0, attention="f32"))
+        with self.assertRaisesRegex(tool.IncompleteGateError, "non-SdpaBf16"):
+            tool.verdict(rows, m)
+
 
     def test_duplicate_manifest_entries_are_rejected(self):
-        duplicate = {"files": [{"file": "a", "sha256": "x"},
-                               {"file": "a", "sha256": "x"}]}
+        duplicate = {"files": [{"file": "a", "sha256": "a" * 64},
+                               {"file": "a", "sha256": "a" * 64}]}
         with self.assertRaisesRegex(ValueError, "duplicate"):
             tool.require_identical_manifests(duplicate, duplicate)
 
