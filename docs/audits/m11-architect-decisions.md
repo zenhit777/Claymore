@@ -126,4 +126,8 @@ Le développement CUDA de Clover peut commencer sous C1–C4. G8.4 reste obligat
 
 Le fichier `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json` est conservé sans modification comme instantané historique de la décision G7.5 du 2026-12-01 et comme entrée des tests de reproductibilité du comparateur historique. Ses deux statuts `approved_bound` ne représentent plus le contrat courant après C2 ; le présent registre fait autorité pour le statut courant. Aucun fixture ni test n'est modifié dans cette PR.
 
-Les ratios G8.5 sont des ratios de maxima agrégés par bras, pas des comparaisons d'un même tenseur/couche ; le bras injecté conserve un écart non nul. L'interprétation architecturale de sensibilité BF16 est retenue mais non démontrée. Les tests d'étage CUDA de #52 devront inclure une continuation après un préfixe long d'au moins 128 tokens, fixé avant la campagne ; aucune revendication de serving n'est permise sans extension CPU de G8 à ce préfixe.
+Les ratios G8.5 sont des ratios de maxima agrégés par bras, pas des comparaisons d'un même tenseur/couche ; le bras injecté conserve un écart non nul. L'interprétation architecturale de sensibilité BF16 est retenue mais non démontrée.
+
+### C6 — Préfixe long et portée des revendications
+
+Les tests d'étage CPU↔CUDA de #52 devront inclure une continuation après un préfixe long d'au moins 128 tokens, dont la longueur sera fixée avant la campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.
