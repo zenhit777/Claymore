@@ -92,7 +92,7 @@ Le PAD est Option<u32>, fourni uniquement par la requête / host depuis generati
 - Issue #36 reste ouverte jusqu'à intégration de l'appel de réclamation dans le host et test de croissance multi-sessions au niveau ScheduledRuntime.
 - Aucune validation CUDA/VRAM n'est incluse dans ces décisions ; toute session matérielle requiert une autorisation explicite ponctuelle du propriétaire.
 
-## C1–C4 — Contrat de fidélité CPU/upstream Clover (décision du 2026-12-02)
+## C1–C6 — Contrat de fidélité CPU/upstream Clover (décision du 2026-12-02)
 
 **Autorité :** décision écrite de l'architecte sur [l'issue #57, commentaire du 2026-12-02](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70 au commit `79bd4597cc206d1b7ea933a9593381f3c85c765b`. Cette décision remplace le gate de fidélité antérieur pour le développement M11.5. Elle ne ferme pas #57 et ne vaut pas validation matérielle de #52.
 
