@@ -72,6 +72,8 @@ use claymore_tensor::Bf16;
 use serde_json::{json, Map, Value};
 
 const PINNED_CONFIG_JSON: &str = include_str!("../../../docs/audits/fixtures/clover-config.json");
+const A3_REFERENCE_JSON: &str =
+    include_str!("../../../docs/audits/fixtures/m114-upstream-reference.json");
 
 /// The precommitted G8.4 criterion. Not a tunable tolerance.
 const G8_4_BOUND: f64 = 1.0 / 128.0; // exact 2^-7
@@ -458,6 +460,94 @@ fn measure(actual: &[f32], reference: &[f32]) -> Metrics {
         reference_norm,
         actual_norm,
         non_finite,
+    }
+}
+
+/// Reproduce A3's sampled relative-L2 domain using the exact strided indices
+/// from its pinned fixture. This is diagnostic only; G8.5's primary metric
+/// remains the full-tensor measurement above.
+fn measure_strided(actual: &[f32], reference: &[f32], stride: usize) -> Metrics {
+    assert!(stride > 0, "stride must be non-zero");
+    assert_eq!(actual.len(), reference.len(), "strided metric length mismatch");
+    let sampled_actual: Vec<f32> = actual.iter().step_by(stride).copied().collect();
+    let sampled_reference: Vec<f32> = reference.iter().step_by(stride).copied().collect();
+    measure(&sampled_actual, &sampled_reference)
+}
+
+/// A3 compares KV cache rows independently and reports the worst row's
+/// sampled L2. Preserve that aggregation instead of flattening all tokens.
+fn worst_row_strided_rel_l2(
+    actual: &[f32],
+    reference: &[f32],
+    row_width: usize,
+    stride: usize,
+) -> f64 {
+    assert!(row_width > 0, "row width must be non-zero");
+    assert!(stride > 0, "stride must be non-zero");
+    assert_eq!(actual.len(), reference.len(), "KV metric length mismatch");
+    assert_eq!(actual.len() % row_width, 0, "KV metric must contain whole rows");
+    actual
+        .chunks_exact(row_width)
+        .zip(reference.chunks_exact(row_width))
+        .map(|(actual_row, reference_row)| {
+            measure_strided(actual_row, reference_row, stride).rel_l2
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Ensure the full G8 dump and the A3 fixture refer to the same upstream
+/// values at every sampled index before comparing their sampled statistics.
+fn assert_a3_sample_matches(
+    full_reference: &[f32],
+    sample_values: &[Value],
+    stride: usize,
+    context: &str,
+) {
+    assert!(stride > 0, "{context}: stride must be non-zero");
+    let selected: Vec<f32> = full_reference.iter().step_by(stride).copied().collect();
+    assert_eq!(
+        selected.len(),
+        sample_values.len(),
+        "{context}: A3 sample length does not match the G8 full reference"
+    );
+    for (index, (full, sample)) in selected.iter().zip(sample_values).enumerate() {
+        let sample = sample
+            .as_f64()
+            .unwrap_or_else(|| panic!("{context}: A3 sample {index} is not numeric"));
+        assert_eq!(
+            f64::from(*full),
+            sample,
+            "{context}: A3/G8 upstream reference differs at sampled index {index}"
+        );
+    }
+}
+
+/// KV counterpart of the A3 sample check: A3 samples each token row
+/// independently, with its own stride within the head-width dimension.
+fn assert_a3_kv_samples_match(
+    full_reference: &[f32],
+    a3_rows: &[Value],
+    row_width: usize,
+    stride: usize,
+    context: &str,
+) {
+    assert!(row_width > 0, "{context}: row width must be non-zero");
+    assert!(stride > 0, "{context}: stride must be non-zero");
+    assert_eq!(full_reference.len() % row_width, 0, "{context}: incomplete KV row");
+    let rows = full_reference.len() / row_width;
+    assert_eq!(rows, a3_rows.len(), "{context}: A3/G8 token-row count");
+    for (row, a3_row) in a3_rows.iter().enumerate() {
+        let sample_values = a3_row
+            .get("sample_values")
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{context}: A3 row {row} has no sample_values"));
+        let start = row * row_width;
+        assert_a3_sample_matches(
+            &full_reference[start..start + row_width],
+            sample_values,
+            stride,
+            &format!("{context}/row-{row}"),
+        );
     }
 }
 
@@ -1951,6 +2041,44 @@ fn g8_5_full_graph_natural_vs_injected() {
     .unwrap_or_else(|error| panic!("{error}"));
     let dump = Dump::open(&dump_root, &pass_id);
     let prompts = g85_subpass_prompts(&dump.provenance);
+    let a3_fixture: Value =
+        serde_json::from_str(A3_REFERENCE_JSON).expect("pinned A3 fixture must parse");
+    assert_eq!(
+        a3_fixture.get("source_revision").and_then(Value::as_str),
+        Some(UPSTREAM_REVISION),
+        "A3 fixture upstream revision"
+    );
+    assert_eq!(
+        a3_fixture.get("source_sha256").and_then(Value::as_str),
+        Some(UPSTREAM_SOURCE_SHA256),
+        "A3 fixture upstream source digest"
+    );
+    let a3_prompt: Vec<u32> = a3_fixture
+        .get("prompt_token_ids")
+        .and_then(Value::as_array)
+        .expect("A3 fixture pinned prompt IDs")
+        .iter()
+        .map(|value| value.as_u64().expect("A3 prompt token ID") as u32)
+        .collect();
+    let g8_prompt = prompts
+        .iter()
+        .find(|(name, _)| name == G85_SUBPASS_PINNED)
+        .map(|(_, ids)| ids)
+        .expect("G8 dump must contain the pinned prefill prompt");
+    assert_eq!(&a3_prompt, g8_prompt, "A3/G8 pinned prompt token IDs");
+    let a3_strides = a3_fixture.get("strides").expect("A3 fixture sample strides");
+    let a3_conv_stride = a3_strides
+        .get("conv_state").and_then(Value::as_u64).expect("A3 conv stride") as usize;
+    let a3_ssm_stride = a3_strides
+        .get("ssm_state").and_then(Value::as_u64).expect("A3 SSM stride") as usize;
+    let a3_kv_stride = a3_strides
+        .get("kv").and_then(Value::as_u64).expect("A3 KV stride") as usize;
+    assert!(a3_conv_stride > 0 && a3_ssm_stride > 0 && a3_kv_stride > 0);
+    let a3_prefill_states = a3_fixture
+        .get("prefill")
+        .and_then(|value| value.get("states"))
+        .and_then(Value::as_array)
+        .expect("A3 prefill state fixture");
     let root = checkpoint_root();
     let config = CloverConfig::from_json(PINNED_CONFIG_JSON).expect("pinned config must parse");
     config.validate_pinned().unwrap();
@@ -2165,31 +2293,39 @@ fn g8_5_full_graph_natural_vs_injected() {
                     journal_rows.push(Value::Object(row));
                 }
                 for layer in 0..layers {
-                    let state_metrics: Vec<(&str, &[f32], &[f32])> =
+                    let state_metrics: Vec<(&str, &[f32], &[f32], usize)> =
                         if config.layer_types[layer] == LayerType::LinearAttention {
                             vec![
                                 (
                                     "gdn_conv_state",
                                     &state.conv[layer],
                                     &upstream_state.conv[layer],
+                                    a3_conv_stride,
                                 ),
                                 (
                                     "gdn_ssm_state",
                                     &state.ssm[layer],
                                     &upstream_state.ssm[layer],
+                                    a3_ssm_stride,
                                 ),
                             ]
                         } else {
                             vec![
-                                ("kv_key", &state.keys[layer], &upstream_state.keys[layer]),
+                                (
+                                    "kv_key",
+                                    &state.keys[layer],
+                                    &upstream_state.keys[layer],
+                                    a3_kv_stride,
+                                ),
                                 (
                                     "kv_value",
                                     &state.values[layer],
                                     &upstream_state.values[layer],
+                                    a3_kv_stride,
                                 ),
                             ]
                         };
-                    for (metric, actual, reference) in state_metrics {
+                    for (metric, actual, reference, a3_stride) in state_metrics {
                         let measured = measure(actual, reference);
                         worst = worst.max(measured.rel_l2);
                         worst_state = worst_state.max(measured.rel_l2);
@@ -2197,6 +2333,63 @@ fn g8_5_full_graph_natural_vs_injected() {
                             non_finite.push(format!(
                                 "{pass_id}/{subpass}/{attention_label}/{arm}/L{layer:02}/{metric}"
                             ));
+                        }
+
+                        // A3 reports sampled state L2, while G8.5 reports full-tensor
+                        // L2. For the pinned prefill prompt, emit both domains and
+                        // prove that their upstream reference samples are identical.
+                        let a3_sampled_rel_l2 = if subpass == G85_SUBPASS_PINNED {
+                            let fixture_state = a3_prefill_states
+                                .get(layer)
+                                .expect("A3 fixture state layer");
+                            if config.layer_types[layer] == LayerType::LinearAttention {
+                                let key = if metric == "gdn_conv_state" {
+                                    "conv_state"
+                                } else {
+                                    "ssm_state"
+                                };
+                                let sample_values = fixture_state
+                                    .get(key)
+                                    .and_then(|value| value.get("sample_values"))
+                                    .and_then(Value::as_array)
+                                    .unwrap_or_else(|| panic!("A3 fixture missing {key} samples"));
+                                assert_a3_sample_matches(
+                                    reference,
+                                    sample_values,
+                                    a3_stride,
+                                    &format!("prefill/L{layer:02}/{metric}"),
+                                );
+                                measure_strided(actual, reference, a3_stride).rel_l2
+                            } else {
+                                let key = if metric == "kv_key" { "key" } else { "value" };
+                                let rows = fixture_state
+                                    .get(key)
+                                    .and_then(|value| value.get("rows"))
+                                    .and_then(Value::as_array)
+                                    .unwrap_or_else(|| panic!("A3 fixture missing {key} rows"));
+                                let row_width = config.num_key_value_heads * config.head_dim;
+                                assert_a3_kv_samples_match(
+                                    reference,
+                                    rows,
+                                    row_width,
+                                    a3_stride,
+                                    &format!("prefill/L{layer:02}/{metric}"),
+                                );
+                                worst_row_strided_rel_l2(
+                                    actual,
+                                    reference,
+                                    row_width,
+                                    a3_stride,
+                                )
+                            }
+                        } else {
+                            f64::NAN
+                        };
+                        if subpass == G85_SUBPASS_PINNED {
+                            println!(
+                                "g85_a3_sampled,{arm},{attention_label},{subpass},L{layer:02},{metric},{a3_sampled_rel_l2:.6e},full_tensor_rel_l2={:.6e}",
+                                measured.rel_l2
+                            );
                         }
                         journal_rows.push(json!({
                             "kind": "full_graph_state",
@@ -2209,6 +2402,11 @@ fn g8_5_full_graph_natural_vs_injected() {
                             "metric": metric,
                             "values": measured.values,
                             "rel_l2": measured.rel_l2,
+                            "a3_sampled_rel_l2": if a3_sampled_rel_l2.is_finite() {
+                                Value::from(a3_sampled_rel_l2)
+                            } else {
+                                Value::Null
+                            },
                             "norm_ratio": measured.norm_ratio,
                             "max_abs": measured.max_abs,
                             "non_finite": measured.non_finite,
