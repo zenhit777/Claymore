@@ -292,3 +292,92 @@ fn normalized_messages_preserve_roles_without_inventing_a_chat_template() {
         ["developer", "user", "assistant", "user"]);
     assert_eq!(request.messages[0].content, "Follow policy");
 }
+
+struct RegistryBackend {
+    descriptor: ModelDescriptor,
+    available: bool,
+    text: &'static str,
+}
+
+impl claymore_api::ModelBackend for RegistryBackend {
+    fn descriptor(&self) -> ModelDescriptor {
+        self.descriptor.clone()
+    }
+
+    fn is_available(&self) -> bool {
+        self.available
+    }
+
+    fn generate(
+        &mut self,
+        _: &claymore_api::NormalizedRequest,
+    ) -> Result<claymore_api::GeneratedText, ApiError> {
+        Ok(claymore_api::GeneratedText {
+            text: self.text.into(),
+            input_tokens: 2,
+            output_tokens: 3,
+        })
+    }
+}
+
+#[test]
+fn registry_routes_each_model_and_lists_only_loaded_models() {
+    let mut registry = claymore_api::ModelRegistry::new();
+    registry.register(Box::new(RegistryBackend {
+        descriptor: ModelDescriptor { id: "clover".into(), owned_by: "claymore".into() },
+        available: true,
+        text: "clover output",
+    })).unwrap();
+    registry.register(Box::new(RegistryBackend {
+        descriptor: ModelDescriptor { id: "gemma".into(), owned_by: "claymore".into() },
+        available: true,
+        text: "gemma output",
+    })).unwrap();
+    registry.register(Box::new(RegistryBackend {
+        descriptor: ModelDescriptor { id: "not-loaded".into(), owned_by: "claymore".into() },
+        available: false,
+        text: "must never be returned",
+    })).unwrap();
+
+    let available = registry.available_models();
+    assert_eq!(available.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
+        ["clover", "gemma"]);
+
+    let mut service = claymore_api::ApiService::new(registry);
+    let response = service.handle_openai_chat(&json!({
+        "model":"gemma",
+        "messages":[{"role":"user","content":"Hi"}],
+        "max_tokens":8
+    }));
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body["choices"][0]["message"]["content"], "gemma output");
+
+    let unavailable = service.handle_openai_chat(&json!({
+        "model":"not-loaded",
+        "messages":[{"role":"user","content":"Hi"}],
+        "max_tokens":8
+    }));
+    assert_eq!(unavailable.status, 503);
+
+    let unknown = service.handle_openai_chat(&json!({
+        "model":"unknown",
+        "messages":[{"role":"user","content":"Hi"}],
+        "max_tokens":8
+    }));
+    assert_eq!(unknown.status, 404);
+}
+
+#[test]
+fn registry_rejects_duplicate_stable_model_ids() {
+    let mut registry = claymore_api::ModelRegistry::new();
+    let backend = || Box::new(RegistryBackend {
+        descriptor: ModelDescriptor { id: "clover".into(), owned_by: "claymore".into() },
+        available: true,
+        text: "output",
+    }) as Box<dyn claymore_api::ModelBackend>;
+    registry.register(backend()).unwrap();
+    assert!(matches!(
+        registry.register(backend()),
+        Err(claymore_api::ModelRegistryError::DuplicateModel(id)) if id == "clover"
+    ));
+}
