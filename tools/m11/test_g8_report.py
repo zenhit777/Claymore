@@ -100,6 +100,14 @@ def manifest(pass_id, files=None, **provenance):
         "source_sha256": "s" * 64,
         "index_sha256": "i" * 64,
         "config_sha256": "c" * 64,
+        "prompt_token_ids": [151644, 872, 198, 9707],
+        "continuation_token_id": 9707,
+        "g3_prompts": [{"subpass": "g3_p8", "token_ids": [151644, 872, 198, 9707]}],
+        "sampling_source_sha256": "p" * 64,
+        "torch_version": "2.12.0+cpu",
+        "python_version": "3.12.3",
+        "platform": "test-platform",
+        "torch_num_threads": 8,
     }
     base.update(provenance)
     return {
@@ -143,6 +151,30 @@ class ManifestProvenanceBinding(unittest.TestCase):
     def test_provenance_pass_id_difference_is_tolerated(self):
         # Two genuine passes: files identical, invariants identical, only pass_id differs.
         tool.require_identical_manifests(manifest("run-a"), manifest("run-b"))
+
+    def test_all_experiment_identity_fields_are_compared(self):
+        changed_values = {
+            "prompt_token_ids": [151644, 872, 198, 9708],
+            "continuation_token_id": 9708,
+            "g3_prompts": [{"subpass": "g3_p8", "token_ids": [1, 2, 3]}],
+            "sampling_source_sha256": "q" * 64,
+            "torch_version": "different-torch",
+            "python_version": "different-python",
+            "platform": "different-platform",
+            "torch_num_threads": 7,
+        }
+        for field, value in changed_values.items():
+            with self.subTest(field=field):
+                left = manifest("run-a")
+                right = manifest("run-b", **{field: value})
+                with self.assertRaisesRegex(ValueError, "provenance drift"):
+                    tool.require_identical_manifests(left, right)
+
+    def test_missing_experiment_identity_field_is_rejected(self):
+        incomplete = manifest("run-a")
+        del incomplete["provenance"]["g3_prompts"]
+        with self.assertRaisesRegex(ValueError, "missing required provenance field"):
+            tool.require_identical_manifests(incomplete, manifest("run-b"))
 
 
 class JournalReferenceValidation(unittest.TestCase):
