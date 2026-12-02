@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "claymore-api"
+version = "0.5.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "claymore-checkpoint"
 version = "0.5.0"
 dependencies = [
