@@ -194,9 +194,9 @@ Le contrôle A3 `natural_routing_matches_upstream_with_attention_sdpa_bf16` sur 
 
 Les deux fonctions utilisent bien un plancher `f64::EPSILON`, mais les vecteurs/normes au numérateur et au dénominateur ne sont pas les mêmes : A3 = sous-échantillon stridé ; G8.5 = tenseur complet. Les valeurs 2.430271 et 1.081456 ne démontrent donc pas, à elles seules, un défaut ou une omission dans G8.5. **La réserve de l'auditeur est fondée sur une comparaison de métriques de domaines différents ; elle est maintenant expliquée par le code, et non par une différence de formule nominale.**
 
-Pour rendre cette réconciliation directement vérifiable par l'architecte, il reste utile de publier un tableau de correspondance calculé sur les mêmes indices A3 échantillonnés et, en regard, les métriques full-tensor G8.5. Ne pas comparer numériquement ces deux `relL2` comme s'ils étaient la même statistique. Les ratios G8.5 restent des ratios de maxima full-tensor par bras ; ils ne sont pas des comparaisons du même tenseur/layer et restent une caractérisation, non un seuil d'acceptation.
+Cette réconciliation est désormais directement vérifiable : le crosswalk exécuté sur le checkpoint authentique publie, pour les mêmes états du prompt `prefill`, `a3_sampled_rel_l2` et `rel_l2` full-tensor côte à côte. Il confirme l'identité des 3 040 valeurs de référence A3/G8 échantillonnées (0 divergence : conv 0/1 440, SSM 0/960, KV 0/640) et conserve les deux domaines de mesure distincts. Ne pas comparer numériquement ces deux `relL2` comme s'ils étaient la même statistique. Les ratios G8.5 restent des ratios de maxima full-tensor par bras ; ils ne sont pas des comparaisons du même tenseur/layer et restent une caractérisation, non un seuil d'acceptation.
 
-Le crosswalk TDD a maintenant été implémenté dans le harnais (tests d'abord, commit `955e3bbb6b2f34300bc289a19d66d07114dc6bf5`, puis code `a4333a7ce52281f448b35be4df449c6e9dce4172`). Pour le prompt `prefill`, il lit les strides et les échantillons du fixture A3 épinglé, vérifie que les IDs de prompt et les valeurs de référence échantillonnées correspondent exactement au dump G8 complet, puis journalise `a3_sampled_rel_l2` à côté du `rel_l2` full-tensor pour chaque état GDN/KV. Pour KV, il reproduit l'agrégation A3 par ligne de token (pire ligne), pas une réduction aplatie. **Ce crosswalk n'est pas encore validé par exécution** : il doit compiler et être exécuté par le binôme sur le checkpoint authentique ; toute discordance d'opérandes doit faire échouer le run au point précis.
+Le crosswalk TDD a été implémenté puis exécuté avec succès dans le harnais (tests d'abord, commits `955e3bbb6b2f34300bc289a19d66d07114dc6bf5` puis `a4333a7ce52281f448b35be4df449c6e9dce4172`, avec correction ultérieure de l'assertion de comparaison à la précision native f32). Pour le prompt `prefill`, il lit les strides et les échantillons du fixture A3 épinglé, vérifie que les IDs de prompt et les valeurs de référence échantillonnées correspondent au dump G8 complet, puis journalise `a3_sampled_rel_l2` à côté du `rel_l2` full-tensor pour chaque état GDN/KV. Pour KV, il reproduit l'agrégation A3 par ligne de token (pire ligne), pas une réduction aplatie. L'exécution authentique CPU du 2026-12-02 a terminé avec `1 passed; 0 failed`, sur 13 552 enregistrements. Les 3 040 valeurs de référence échantillonnées sont identiques à la précision native ; les 7 744 mesures full-tensor comparables sont inchangées bit-à-bit. Le crosswalk ne modifie ni les tolérances ni l'arithmétique de production.
 
 Autre limite d'interprétation : les 60 paires GDN de `preview` (30 couches × 2 états) comparent l'état propre à l'état propre (0 contre 0) et sont donc triviales ; elles vérifient l'invariance/read-only du preview, pas l'évolution d'un état récurrent non vide. La seule sous-passe G8.4 avec préfixe non vide est `continuation` (1 token après un préfixe de 4 tokens). Ce point doit être explicite dans l'interprétation architecturale de G8.4.
 
@@ -397,12 +397,14 @@ déterminisme de bout en bout établi.
 (identique au bit près entre les deux passes), 0 non-fini. Aucune tolérance
 n'a été relâchée.
 
-**G8.5 exécuté, mais interprétation en attente de réconciliation A3 (§5.1)** : le rejeu corrigé
-plein-graphe sur le prompt épinglé et les trois prompts G3 montre que le
-routage naturel amplifie l'écart à l'amont par rapport au routage injecté
-(ratio des pires relL2 3,02–3,60 en SdpaBf16), mais que le bras injecté
-conserve un écart non nul. Les 12 variantes G3 sont exécutées ; aucune
-borne nouvelle n'est introduite et la décision architecte reste attendue.
+**G8.5 exécuté et réconcilié avec A3 (§5.1)** : le rejeu corrigé plein-graphe
+et le crosswalk A3/G8.5 ont été exécutés sur le checkpoint authentique.
+Les domaines de mesure sont maintenant explicitement rapprochés sans
+confondre les statistiques échantillonnées et full-tensor. Le routage naturel
+amplifie l'écart à l'amont par rapport au routage injecté (ratio des pires
+relL2 3,02–3,60 en SdpaBf16), mais le bras injecté conserve un écart non nul.
+Les 12 variantes G3 sont exécutées ; aucune borne nouvelle n'est introduite
+et la décision architecte reste attendue.
 
 La preuve G8.2/G8.4 porte sur la fidélité arithmétique par couche sous
 entrée/états/routage amont forcés ; elle ne vaut pas conformité du
@@ -458,5 +460,6 @@ journal crosswalk et le rejeu corrigé du 2026-12-01 (`627b0714…`) : **7 744 /
 unique**. L'ajout du domaine échantillonné A3 n'a altéré aucune mesure
 full-tenseur existante.
 
-**Aucun écart A3/crosswalk à signaler.** Le verdict G8.5 (interprétation en
-attente de réconciliation A3, §5.1) est inchangé par ce crosswalk.
+**Aucun écart A3/crosswalk à signaler.** La réconciliation des domaines
+A3/G8.5 est exécutée et documentée ; le verdict numérique G8.5 reste une
+caractérisation, sans seuil d'acceptation ni décision architecturale présumée.
