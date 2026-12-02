@@ -284,9 +284,9 @@ class CommittedArchitectDecision(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 # The committed G7.5 journals and comparisons. These tests pin reproducibility
-# and coverage; they deliberately assert nothing about the *verdict* of the
-# informative F32 replay, whose exit code is wired to no CI (architect G7.5
-# §3: the out-of-bound cases are published pending a separate decision).
+# and coverage. The original overrun reports remain immutable historical
+# evidence; C2's new comparison snapshots carry the current diagnostic-only
+# interpretation. The informative F32 replay remains outside the CI exit gate.
 
 SDPA_JOURNAL = REPO_ROOT / "docs" / "audits" / "logs" \
     / "issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt"
@@ -338,10 +338,10 @@ class CommittedJournalsAndComparisons(unittest.TestCase):
         self.assertEqual(published, rebuilt)
         self.assertEqual(published["summary"]["outside_approved_bounds"], 12)
 
-    def test_committed_gating_comparison_re_derives_from_committed_inputs(self):
-        # `g7_state_compare.py ... --check` as a unit test: the published
-        # SdpaBf16 comparison is exactly what the committed union, approval
-        # and journal produce. Reproducibility, not verdict.
+    def test_committed_c2_sdpa_comparison_re_derives_from_committed_inputs(self):
+        # `g7_state_compare.py ... --check` as a unit test: the C2 diagnostic
+        # snapshot is exactly what the committed union, decision and journal
+        # produce. Reproducibility, not a numerical acceptance verdict.
         union, union_sha = committed_union()
         natural = g4_compare.parse_natural_log(SDPA_JOURNAL)
         rebuilt = tool.build(union, committed_approval(), natural, union_sha,
