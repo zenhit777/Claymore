@@ -93,6 +93,17 @@ fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
 }
 
 #[test]
+fn empty_api_key_is_rejected_even_for_loopback_binding() {
+    let mut config = LocalHttpConfig::default();
+    config.bind_addr = "127.0.0.1:0".parse().unwrap();
+    config.api_key = Some(String::new());
+    assert!(matches!(
+        LocalHttpServer::bind(config, Backend),
+        Err(ServerError::InvalidApiKey)
+    ));
+}
+
+#[test]
 fn models_endpoint_requires_authentication_and_lists_loaded_models() {
     let mut server = server(Some("local-secret"), 1024);
     let unauthorized = exchange(
