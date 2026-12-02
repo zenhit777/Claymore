@@ -190,7 +190,7 @@ fn caller_can_cancel_an_in_flight_http_request_cooperatively() {
     cancellation.cancel();
     let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
     let request = format!(
-        "POST /v1/chat/completions HTTP/1.1\\r\\nHost: localhost\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(), body
     );
     let response = exchange_with_cancellation(&mut server, &request, cancellation);
