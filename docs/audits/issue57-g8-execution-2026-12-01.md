@@ -1,6 +1,6 @@
 # Issue #57 — G8 : dossier d'exécution du différentiel de fidélité numérique (2026-12-01)
 
-Statut : **exécution terminée** — verdict §10. Protocole appliqué tel que
+Statut : **G8.4 exécuté ; dossier en réconciliation avant décision architecturale**. Le protocole a été appliqué tel que
 pré-enregistré : commit `53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09`,
 `docs/audits/issue57-g8-preregistration-2026-12-01.md`.
 
@@ -43,11 +43,10 @@ le code de production ne peut pas la relâcher.
 - `compare_manifests(run-a, run-b)` : **identique byte à byte** (tous les
   SHA-256 de fichiers concordants), passé du dumper consigné dans
   `~/g8-dumps/issue57-g8-2026-12-01/pipeline.log`.
-- Manifestes (inventaires SHA-256 complets) :
+- Manifestes (inventaires SHA-256 complets, **non publiés dans le dépôt à ce HEAD**) :
   `run-a.manifest.json` `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70`,
   `run-b.manifest.json` `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519`
-  (hors repo, trop volumineux pour un commit ; les SHA-256 de chaque fichier
-  sont dans les manifestes et les digests agrégés sont repris §9).
+  (hors repo). **Écart au protocole §2.5/§9 :** les manifestes complets et leurs inventaires ne sont pas livrés dans la PR. Les digests agrégés ci-dessous ne permettent pas à un reviewer de vérifier les 2 486 entrées ni la comparaison byte à byte. La reproductibilité est donc rapportée par l'exécutant, mais n'est pas indépendamment vérifiable depuis le dépôt. La publication durable des deux manifestes (ou d'artefacts téléchargeables immuables référencés par la PR) est requise avant décision architecturale.
 - Sub-passes (6) : `preview` (4 tok, causal_mask=False, propre), `prefill`
   (= prompt épinglé, 4 tok, causal), `continuation` (1 tok, préfixe 4,
   positions [4]), `g3_p8`/`g3_p16`/`g3_p31` (3 prompts G3 supplémentaires
@@ -97,8 +96,7 @@ run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7
   6 × 30 GDN × 2 états = 360 ; 5 sub-passes × 10 couches d'attention × 2 KV
   = 100 — le KV de preview n'est pas une référence requise : contrat
   production = cache read-only en preview, l'invariance est vérifiée
-  localement). Plus 280 paires F32 journalisées comme informatives, plus les
-  diagnostics intermédiaires journalisés. `tools/m11/g8_report.py` recalcule
+  localement). Plus 280 paires F32 journalisées comme informatives, plus les  diagnostics intermédiaires journalisés. `tools/m11/g8_report.py` recalcule
   cette matrice et **refuse** le verdict (exit 2) sur paire manquante,
   dupliquée, sub-passe absent, pass IDs non distincts ou ligne déclarée
   gated hors bras SdpaBf16. Le contrôle des manifestes valide les SHA-256,
@@ -163,15 +161,7 @@ aucune borne assertée, jamais gated.**
 
 Ces ratios comparent les pires valeurs agrégées de chaque bras ; ils ne
 prétendent pas comparer un même tenseur/layer précis. Les lignes brutes
-per-métrique et par couche sont publiées dans le JSON. La lecture
-concordante de ces lignes confirme que, pour chaque famille mesurée
-(`layer_output`, états GDN, KV et logits), les maxima naturels sont
-supérieurs aux maxima injectés. **Le routage naturel contribue donc
-matériellement à l'amplification cumulative** (facteur 3,02–3,60 en
-SdpaBf16 sur les quatre prompts), contrairement à la conclusion tirée
-des journaux antérieurs. Cependant le bras injecté conserve une
-divergence non nulle (pire 0,121–0,242 en SdpaBf16 ; 0,166–0,323 en F32) :
-le routage naturel n'est donc pas l'unique source de l'écart à l'amont.
+per-métrique et par couche sont publiées dans le JSON. La conclusion d'attribution doit toutefois rester **provisoire** : le contrôle A3 naturel `prefill` publié dans `issue-57-g8-a3-sdpa-console-2026-12-01.txt` donne des valeurs `relL2` d'état supérieures au pire `relL2=0,773327` annoncé ici (voir la réconciliation §5.1). En conséquence, les ratios 3,02–3,60 ne doivent pas encore être présentés à l'architecte comme une comparaison exhaustive validée de toutes les familles. Le bras injecté conserve une divergence non nulle ; l'interprétation causale est suspendue jusqu'à réconciliation.
 
 La campagne comporte **64 forwards complets** : 4 prompts ×
 {naturel, injecté} × {SdpaBf16, F32}, plus 4 prompts × 12 variantes
@@ -196,9 +186,16 @@ cette caractérisation G8.5. Le rapport G8.5 reste descriptif : aucun
 seuil d'acceptation n'a été ajouté et aucune décision architecte de
 clôture n'est présumée.
 
+### 5.1 Réconciliation A3 / G8.5 — écart non résolu
+
+Le contrôle A3 `natural_routing_matches_upstream_with_attention_sdpa_bf16` sur le même sub-passe `prefill` rapporte, dans sa console publiée : `gdn_ssm_state` pire `relL2=2.430271` sur L25 et `kv_value` pire `relL2=1.081456` sur L35. Le tableau G8.5 ci-dessus annonce pourtant `0.773327` comme pire valeur naturelle SdpaBf16 de `prefill`, alors que son code parcourt explicitement les états GDN/KV et les ajoute au maximum `worst`.
+
+Les deux chemins documentent la convention `||actual-reference||₂ / max(||reference||₂, f64::EPSILON)`. Il ne serait donc pas justifié d'expliquer l'écart par une différence de dénominateur. Il faut comparer les opérandes et points de capture exacts (état post-prefill, géométrie/ordre des tenseurs, initialisation/reset, poids et prompt) entre A3 et G8.5. **La déclaration antérieure selon laquelle les maxima par famille étaient concordants est retirée.** Tant que cet écart n'est pas expliqué par une comparaison des données brutes, les ratios natural/injected G8.5 ne sont pas une preuve suffisante de l'attribution de l'amplification aux seules décisions de routage.
+
+Autre limite d'interprétation : les 60 paires GDN de `preview` (30 couches × 2 états) comparent l'état propre à l'état propre (0 contre 0) et sont donc triviales ; elles vérifient l'invariance/read-only du preview, pas l'évolution d'un état récurrent non vide. La seule sous-passe G8.4 avec préfixe non vide est `continuation` (1 token après un préfixe de 4 tokens). Ce point doit être explicite dans l'interprétation architecturale de G8.4.
+
 Bras A3 naturel re-joués sur le HEAD final (exit 0) :
-`issue-57-g8-a3-natural-prefill-console-2026-12-01.txt`
-(`natural_routing_matches_upstream_to_the_routing_frontier`, F32
+`issue-57-g8-a3-natural-prefill-console-2026-12-01.txt`(`natural_routing_matches_upstream_to_the_routing_frontier`, F32
 informatif, 44,8 s — accord des jeux d'experts jusqu'à la frontière de
 routage, preview L0–L6) ; `issue-57-g8-a3-sdpa-console-2026-12-01.txt`
 (`natural_routing_matches_upstream_with_attention_sdpa_bf16`, bras de
@@ -297,8 +294,7 @@ CLAYMORE_M11_G8_DIR=$HOME/g8-dumps/issue57-g8-2026-12-01 \
 CLAYMORE_M11_G8_PASS_IDS=run-a \
 CLAYMORE_M11_G8_PROTOCOL_SHA=53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09 \
 CLAYMORE_M11_G8_BASE_SHA=d134681e37ab7246c051196580d87bd3e52fedfa \
-RAYON_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 \
-cargo test -p claymore-model-clover --release --locked \
+RAYON_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 \cargo test -p claymore-model-clover --release --locked \
     --test issue_57_g8_forced_layer -- --ignored --nocapture --test-threads 1 \
     g8_forced_layer_differential
 
@@ -378,8 +374,10 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `crates/claymore-model-clover/src/cpu_backend.rs` (API de préchargement G8, indices bornés) | `9a2b0e4ad39df295f0ff99bac2627388c2fc4ff24d05d7b822865d58cc7092a4` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
 | `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (HEAD audité, fmt + tests finaux inclus) | `5178d529615ebc384ae273c76e0e8d67c2bb7ddea30b0cf0e05f682d63c0ae48` |
-| dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
-| dump `run-b.manifest.json` (hors repo, 2 486 entrées) | `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519` |
+| dump `run-a.manifest.json` (hors repo, 2 486 entrées ; non vérifiable depuis la PR) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
+| dump `run-b.manifest.json` (hors repo, 2 486 entrées ; non vérifiable depuis la PR) | `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519` |
+
+**Attention — inventaire SHA-256 à actualiser :** les entrées `tools/m11/g8_report.py` et `tools/m11/test_g8_report.py` de la table ci-dessus précèdent le commit `ea0750f`; l'entrée du harnais `issue_57_g8_forced_layer.rs` doit également être recalculée contre le HEAD courant. Ne pas traiter ces trois digests comme un inventaire HEAD-complet. Le recalcul byte-exact et la publication des manifestes sont des tâches de clôture encore ouvertes.
 
 Les journaux d'exécution (`*.json`) publient la matrice gated promise
 (`g8_4_matrix`), les 2 840 lignes (gated + F32 informatif + diagnostics)
@@ -396,7 +394,7 @@ déterminisme de bout en bout établi.
 (identique au bit près entre les deux passes), 0 non-fini. Aucune tolérance
 n'a été relâchée.
 
-**G8.5 exécuté et caractérisé, sans verdict binaire** : le rejeu corrigé
+**G8.5 exécuté, mais interprétation en attente de réconciliation A3 (§5.1)** : le rejeu corrigé
 plein-graphe sur le prompt épinglé et les trois prompts G3 montre que le
 routage naturel amplifie l'écart à l'amont par rapport au routage injecté
 (ratio des pires relL2 3,02–3,60 en SdpaBf16), mais que le bras injecté
@@ -406,5 +404,4 @@ borne nouvelle n'est introduite et la décision architecte reste attendue.
 La preuve G8.2/G8.4 porte sur la fidélité arithmétique par couche sous
 entrée/états/routage amont forcés ; elle ne vaut pas conformité du
 comportement naturel. Les divergences naturelles G3/G7 restent ouvertes
-et non résolues (§5, §8). #57 et #52 restent ouvertes ; PR #70 maintenue
-en Draft.
+et non résolues (§5, §8). #57 et #52 restent ouvertes. Au HEAD `ea0750f`, la PR était Ready for review avec APPROVE Tech-Lead ; elle est repassée en Draft pendant la résolution des réserves de traçabilité et de métriques.
