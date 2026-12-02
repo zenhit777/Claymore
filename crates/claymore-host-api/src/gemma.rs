@@ -15,7 +15,8 @@ use claymore_model_gemma::{
 };
 use claymore_runtime::{
     CancellationToken, DiffusionPlan, DiffusionSessionState, DiffusionStep, ExecutionContext,
-    GenerationStrategy, RequestInput, RequestOutput, RuntimeConfig, ScheduledRuntime,
+    DiffusionMetrics, GenerationStrategy, RequestInput, RequestOutput, RuntimeConfig,
+    ScheduledRuntime, ScheduledRuntimeMetrics,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -131,6 +132,15 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
             options,
             ready: false,
         })
+    }
+
+    /// Snapshot request-plane and diffusion scheduler telemetry.
+    pub fn runtime_metrics(&self) -> ScheduledRuntimeMetrics {
+        self.runtime.metrics()
+    }
+
+    pub fn diffusion_metrics(&self) -> DiffusionMetrics {
+        self.runtime.diffusion_metrics()
     }
 
     /// Execute a real one-token request before the model is advertised by
