@@ -69,7 +69,10 @@ récurrents/KV amont pré-chargés par l'API additive
 `CloverCpuBackend::load_gdn_state`/`load_kv_cache` (documentée G8-only ;
 la production ne les appelle jamais), routage amont **injecté** via
 `CloverRoutingPlan`, exécution du stage unique via le trait
-`CloverGraphBackend`, comparaison aux références amont post-stage.
+`CloverGraphBackend`, comparaison aux références amont post-stage. Les
+méthodes de préchargement refusent aussi les indices de couche hors plage
+sans panic, les types de couche incompatibles et toute géométrie de tenseur
+incorrecte ; les tests vérifient que les échecs ne mutent pas l'état.
 
 Métriques par couche : `layer_output` (obligatoire), `gdn_conv_state`,
 `gdn_ssm_state`, `kv_key`, `kv_value` (post-stage), plus diagnostics
@@ -372,6 +375,7 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `tools/m11/g8_dump.py` (version avec logits `lm_head` par sub-passe) | `d1f0d0d3d30c2bc0a9ab448de8879f04ff7bf9142306b8381e7584f046d82031` |
 | `tools/m11/g8_report.py` (gate d'exhaustivité + validation stricte des manifestes et labels gated) | `aeba51ce65e15d7c86063ce0daff9d9041c9a2d01a993b6d6e758ff62d6b63b2` |
 | `tools/m11/test_g8_report.py` (tests TDD de manifestes et arm gated) | `c0595cc34b9903f6d1d515571fb70371dc60eadee207c4f1318b635db450d547` |
+| `crates/claymore-model-clover/src/cpu_backend.rs` (API de préchargement G8, indices bornés) | `9a2b0e4ad39df295f0ff99bac2627388c2fc4ff24d05d7b822865d58cc7092a4` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
 | `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (HEAD audité, fmt + tests finaux inclus) | `5178d529615ebc384ae273c76e0e8d67c2bb7ddea30b0cf0e05f682d63c0ae48` |
 | dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
