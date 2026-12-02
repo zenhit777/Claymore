@@ -20,7 +20,8 @@ fn openai_chat_request_normalizes_system_and_user_messages() {
             {"role": "user", "content": "Hello"}
         ],
         "max_tokens": 24
-    })).unwrap();
+    }))
+    .unwrap();
 
     assert_eq!(request.model, "clover-local");
     assert_eq!(request.prompt, "System: Be concise.\n\nUser: Hello");
@@ -34,7 +35,8 @@ fn anthropic_messages_request_normalizes_system_and_user_messages() {
         "system": "Be concise.",
         "messages": [{"role": "user", "content": "Hello"}],
         "max_tokens": 24
-    })).unwrap();
+    }))
+    .unwrap();
 
     assert_eq!(request.model, "clover-local");
     assert_eq!(request.prompt, "System: Be concise.\n\nUser: Hello");
@@ -49,7 +51,10 @@ fn both_protocols_reject_tool_use_instead_of_ignoring_it() {
         "max_tokens": 8,
         "tools": [{"type": "function", "function": {"name": "x"}}]
     }));
-    assert!(matches!(openai, Err(ApiError::UnsupportedParameter("tools"))));
+    assert!(matches!(
+        openai,
+        Err(ApiError::UnsupportedParameter("tools"))
+    ));
 
     let anthropic = parse_anthropic_messages(&json!({
         "model": "clover-local",
@@ -57,7 +62,10 @@ fn both_protocols_reject_tool_use_instead_of_ignoring_it() {
         "max_tokens": 8,
         "tools": [{"name": "x", "input_schema": {"type": "object"}}]
     }));
-    assert!(matches!(anthropic, Err(ApiError::UnsupportedParameter("tools"))));
+    assert!(matches!(
+        anthropic,
+        Err(ApiError::UnsupportedParameter("tools"))
+    ));
 }
 
 #[test]
@@ -135,7 +143,10 @@ fn invalid_json_values_are_not_coerced() {
         "messages": [{"role": "user", "content": "hello"}],
         "max_tokens": "many"
     });
-    assert!(matches!(parse_openai_chat(&value), Err(ApiError::InvalidField("max_tokens"))));
+    assert!(matches!(
+        parse_openai_chat(&value),
+        Err(ApiError::InvalidField("max_tokens"))
+    ));
 }
 
 #[test]
@@ -153,17 +164,23 @@ fn unknown_top_level_and_message_fields_are_rejected() {
         "messages": [{"role": "user", "content": "Hello", "cache_control": {"type": "ephemeral"}}],
         "max_tokens": 8
     }));
-    assert!(matches!(message_field, Err(ApiError::InvalidField("unknown"))));
+    assert!(matches!(
+        message_field,
+        Err(ApiError::InvalidField("unknown"))
+    ));
 }
 
 struct TestBackend;
 
 impl claymore_api::InferenceBackend for TestBackend {
-    fn available_models(&self) -> Vec<ModelDescriptor> { models() }
+    fn available_models(&self) -> Vec<ModelDescriptor> {
+        models()
+    }
 
-    fn generate(&mut self, request: &claymore_api::NormalizedRequest)
-        -> Result<claymore_api::GeneratedText, ApiError>
-    {
+    fn generate(
+        &mut self,
+        request: &claymore_api::NormalizedRequest,
+    ) -> Result<claymore_api::GeneratedText, ApiError> {
         assert_eq!(request.model, "clover-local");
         Ok(claymore_api::GeneratedText {
             text: "Hello from local inference".into(),
@@ -182,7 +199,10 @@ fn service_executes_only_models_reported_as_available() {
         "max_tokens": 16
     }));
     assert_eq!(response.status, 200);
-    assert_eq!(response.body["choices"][0]["message"]["content"], "Hello from local inference");
+    assert_eq!(
+        response.body["choices"][0]["message"]["content"],
+        "Hello from local inference"
+    );
 
     let missing = service.handle_anthropic_messages(&json!({
         "model": "gemma-not-loaded",
@@ -197,10 +217,15 @@ fn service_executes_only_models_reported_as_available() {
 fn service_translates_backend_failures_without_fabricating_output() {
     struct Unavailable;
     impl claymore_api::InferenceBackend for Unavailable {
-        fn available_models(&self) -> Vec<ModelDescriptor> { models() }
-        fn generate(&mut self, _: &claymore_api::NormalizedRequest)
-            -> Result<claymore_api::GeneratedText, ApiError>
-        { Err(ApiError::ModelUnavailable) }
+        fn available_models(&self) -> Vec<ModelDescriptor> {
+            models()
+        }
+        fn generate(
+            &mut self,
+            _: &claymore_api::NormalizedRequest,
+        ) -> Result<claymore_api::GeneratedText, ApiError> {
+            Err(ApiError::ModelUnavailable)
+        }
     }
     let mut service = claymore_api::ApiService::new(Unavailable);
     let response = service.handle_anthropic_messages(&json!({

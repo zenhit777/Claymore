@@ -76,7 +76,9 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         if !config.bind_addr.ip().is_loopback() && !config.allow_remote {
             return Err(ServerError::RemoteBindNotAllowed);
         }
-        if !config.bind_addr.ip().is_loopback() && config.api_key.as_deref().unwrap_or("").is_empty() {
+        if !config.bind_addr.ip().is_loopback()
+            && config.api_key.as_deref().unwrap_or("").is_empty()
+        {
             return Err(ServerError::RemoteBindRequiresApiKey);
         }
         let listener = TcpListener::bind(config.bind_addr)?;
@@ -90,8 +92,11 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr, ServerError> {
-        self.listener.as_ref().ok_or(ServerError::Stopped)?
-            .local_addr().map_err(ServerError::Io)
+        self.listener
+            .as_ref()
+            .ok_or(ServerError::Stopped)?
+            .local_addr()
+            .map_err(ServerError::Io)
     }
 
     /// Accept and process at most one request. Call this on the model runtime's
@@ -117,7 +122,9 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
 
     fn admit_request(&mut self) -> bool {
         let now = Instant::now();
-        while self.recent_requests.front()
+        while self
+            .recent_requests
+            .front()
             .is_some_and(|timestamp| now.duration_since(*timestamp) >= Duration::from_secs(60))
         {
             self.recent_requests.pop_front();
@@ -139,39 +146,53 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         };
 
         if let Some(expected) = self.config.api_key.as_deref() {
-            let supplied = request.headers.get("authorization")
+            let supplied = request
+                .headers
+                .get("authorization")
                 .and_then(|value| value.strip_prefix("Bearer "))
                 .unwrap_or("");
             if !constant_time_eq(expected.as_bytes(), supplied.as_bytes()) {
-                return write_response(stream, provider_error(&ApiError::Unauthorized,
-                    request.path == "/v1/messages", 401));
+                return write_response(
+                    stream,
+                    provider_error(&ApiError::Unauthorized, request.path == "/v1/messages", 401),
+                );
             }
         }
 
         if !self.admit_request() {
-            return write_response(stream, provider_error(
-                &ApiError::RateLimited,
-                request.path == "/v1/messages",
-                429,
-            ));
+            return write_response(
+                stream,
+                provider_error(&ApiError::RateLimited, request.path == "/v1/messages", 429),
+            );
         }
 
         let is_anthropic = request.path == "/v1/messages";
         let response = match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/v1/models") => self.service.handle_models(),
             ("POST", "/v1/chat/completions") | ("POST", "/v1/messages") => {
-                let content_type = request.headers.get("content-type").map(String::as_str).unwrap_or("");
-                if !content_type.to_ascii_lowercase().starts_with("application/json") {
+                let content_type = request
+                    .headers
+                    .get("content-type")
+                    .map(String::as_str)
+                    .unwrap_or("");
+                if !content_type
+                    .to_ascii_lowercase()
+                    .starts_with("application/json")
+                {
                     provider_error(&ApiError::InvalidField("content-type"), is_anthropic, 415)
                 } else {
                     match serde_json::from_slice::<Value>(&request.body) {
                         Ok(body) if is_anthropic => self.service.handle_anthropic_messages(&body),
                         Ok(body) => self.service.handle_openai_chat(&body),
-                        Err(_) => provider_error(&ApiError::InvalidField("json"), is_anthropic, 400),
+                        Err(_) => {
+                            provider_error(&ApiError::InvalidField("json"), is_anthropic, 400)
+                        }
                     }
                 }
             }
-            ("GET", _) | ("POST", _) => provider_error(&ApiError::InvalidField("endpoint"), false, 404),
+            ("GET", _) | ("POST", _) => {
+                provider_error(&ApiError::InvalidField("endpoint"), false, 404)
+            }
             _ => provider_error(&ApiError::InvalidField("method"), is_anthropic, 405),
         };
         write_response(stream, response)
@@ -191,7 +212,8 @@ fn read_request(
         if bytes.len() > MAX_HEADER_BYTES {
             return Err((400, ApiError::InvalidField("http_headers")));
         }
-        let count = stream.read(&mut chunk)
+        let count = stream
+            .read(&mut chunk)
             .map_err(|_| (400, ApiError::InvalidField("http_request")))?;
         if count == 0 {
             return Err((400, ApiError::InvalidField("http_request")));
@@ -205,18 +227,29 @@ fn read_request(
     let header_text = std::str::from_utf8(&bytes[..header_end])
         .map_err(|_| (400, ApiError::InvalidField("http_headers")))?;
     let mut lines = header_text.split("\r\n");
-    let request_line = lines.next().ok_or((400, ApiError::InvalidField("http_request")))?;
+    let request_line = lines
+        .next()
+        .ok_or((400, ApiError::InvalidField("http_request")))?;
     let mut request_parts = request_line.split_whitespace();
-    let method = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?.to_owned();
-    let path = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?.to_owned();
-    let version = request_parts.next().ok_or((400, ApiError::InvalidField("http_request")))?;
+    let method = request_parts
+        .next()
+        .ok_or((400, ApiError::InvalidField("http_request")))?
+        .to_owned();
+    let path = request_parts
+        .next()
+        .ok_or((400, ApiError::InvalidField("http_request")))?
+        .to_owned();
+    let version = request_parts
+        .next()
+        .ok_or((400, ApiError::InvalidField("http_request")))?;
     if request_parts.next().is_some() || !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
         return Err((400, ApiError::InvalidField("http_request")));
     }
 
     let mut headers = HashMap::new();
     for line in lines {
-        let (name, value) = line.split_once(':')
+        let (name, value) = line
+            .split_once(':')
             .ok_or((400, ApiError::InvalidField("http_headers")))?;
         let name = name.trim().to_ascii_lowercase();
         if name.is_empty() || headers.contains_key(&name) {
@@ -228,7 +261,8 @@ fn read_request(
         return Err((400, ApiError::UnsupportedParameter("transfer-encoding")));
     }
     let body_len = match headers.get("content-length") {
-        Some(value) => value.parse::<usize>()
+        Some(value) => value
+            .parse::<usize>()
             .map_err(|_| (400, ApiError::InvalidField("content-length")))?,
         None => 0,
     };
@@ -236,10 +270,12 @@ fn read_request(
         return Err((413, ApiError::RequestTooLarge));
     }
     let body_start = header_end + 4;
-    let expected_len = body_start.checked_add(body_len)
+    let expected_len = body_start
+        .checked_add(body_len)
         .ok_or((413, ApiError::RequestTooLarge))?;
     while bytes.len() < expected_len {
-        let count = stream.read(&mut chunk)
+        let count = stream
+            .read(&mut chunk)
             .map_err(|_| (400, ApiError::InvalidField("http_body")))?;
         if count == 0 {
             return Err((400, ApiError::InvalidField("http_body")));
@@ -256,7 +292,9 @@ fn read_request(
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
@@ -273,7 +311,11 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 fn provider_error(error: &ApiError, anthropic: bool, status: u16) -> ApiResponse {
     ApiResponse {
         status,
-        body: if anthropic { anthropic_error(error) } else { openai_error(error) },
+        body: if anthropic {
+            anthropic_error(error)
+        } else {
+            openai_error(error)
+        },
     }
 }
 

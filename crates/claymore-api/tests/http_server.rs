@@ -1,5 +1,5 @@
-use claymore_api::{ApiError, GeneratedText, InferenceBackend, ModelDescriptor, NormalizedRequest};
 use claymore_api::server::{LocalHttpConfig, LocalHttpServer, ServerError};
+use claymore_api::{ApiError, GeneratedText, InferenceBackend, ModelDescriptor, NormalizedRequest};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
@@ -8,11 +8,18 @@ struct Backend;
 
 impl InferenceBackend for Backend {
     fn available_models(&self) -> Vec<ModelDescriptor> {
-        vec![ModelDescriptor { id: "clover-local".into(), owned_by: "claymore".into() }]
+        vec![ModelDescriptor {
+            id: "clover-local".into(),
+            owned_by: "claymore".into(),
+        }]
     }
 
     fn generate(&mut self, _: &NormalizedRequest) -> Result<GeneratedText, ApiError> {
-        Ok(GeneratedText { text: "local answer".into(), input_tokens: 2, output_tokens: 2 })
+        Ok(GeneratedText {
+            text: "local answer".into(),
+            input_tokens: 2,
+            output_tokens: 2,
+        })
     }
 }
 
@@ -38,10 +45,16 @@ fn exchange(server: &mut LocalHttpServer<Backend>, request: &str) -> String {
 fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
     let mut config = LocalHttpConfig::default();
     config.bind_addr = "0.0.0.0:0".parse().unwrap();
-    assert!(matches!(LocalHttpServer::bind(config.clone(), Backend), Err(ServerError::RemoteBindNotAllowed)));
+    assert!(matches!(
+        LocalHttpServer::bind(config.clone(), Backend),
+        Err(ServerError::RemoteBindNotAllowed)
+    ));
 
     config.allow_remote = true;
-    assert!(matches!(LocalHttpServer::bind(config.clone(), Backend), Err(ServerError::RemoteBindRequiresApiKey)));
+    assert!(matches!(
+        LocalHttpServer::bind(config.clone(), Backend),
+        Err(ServerError::RemoteBindRequiresApiKey)
+    ));
 
     config.api_key = Some("local-secret".into());
     assert!(LocalHttpServer::bind(config, Backend).is_ok());
@@ -50,7 +63,10 @@ fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
 #[test]
 fn models_endpoint_requires_authentication_and_lists_loaded_models() {
     let mut server = server(Some("local-secret"), 1024);
-    let unauthorized = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let unauthorized = exchange(
+        &mut server,
+        "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(unauthorized.starts_with("HTTP/1.1 401"));
 
     let authorized = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer local-secret\r\nConnection: close\r\n\r\n");
@@ -61,7 +77,8 @@ fn models_endpoint_requires_authentication_and_lists_loaded_models() {
 #[test]
 fn chat_completions_route_returns_real_backend_output() {
     let mut server = server(None, 1024);
-    let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let body =
+        r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
     let request = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(), body
@@ -97,8 +114,14 @@ fn configured_rate_limit_returns_429_after_the_allowance() {
     config.rate_limit_per_minute = 1;
     let mut server = LocalHttpServer::bind(config, Backend).unwrap();
 
-    let first = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let first = exchange(
+        &mut server,
+        "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(first.starts_with("HTTP/1.1 200"));
-    let second = exchange(&mut server, "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let second = exchange(
+        &mut server,
+        "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
     assert!(second.starts_with("HTTP/1.1 429"));
 }

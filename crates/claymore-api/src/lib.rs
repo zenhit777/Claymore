@@ -52,13 +52,16 @@ pub enum ApiError {
 }
 
 fn required_string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, ApiError> {
-    value.get(field).and_then(Value::as_str)
+    value
+        .get(field)
+        .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .ok_or(ApiError::MissingField(field))
 }
 
 fn max_tokens(value: &Value) -> Result<u32, ApiError> {
-    let raw = value.get("max_tokens")
+    let raw = value
+        .get("max_tokens")
         .or_else(|| value.get("max_completion_tokens"))
         .ok_or(ApiError::MissingField("max_tokens"))?;
     let count = raw.as_u64().ok_or(ApiError::InvalidField("max_tokens"))?;
@@ -79,8 +82,13 @@ fn reject_unknown_fields(value: &Value, allowed: &[&str]) -> Result<(), ApiError
 
 fn reject_unknown_message_fields(messages: &[Value]) -> Result<(), ApiError> {
     for message in messages {
-        let object = message.as_object().ok_or(ApiError::InvalidField("messages"))?;
-        if object.keys().any(|key| !["role", "content"].contains(&key.as_str())) {
+        let object = message
+            .as_object()
+            .ok_or(ApiError::InvalidField("messages"))?;
+        if object
+            .keys()
+            .any(|key| !["role", "content"].contains(&key.as_str()))
+        {
             return Err(ApiError::InvalidField("unknown"));
         }
     }
@@ -114,7 +122,9 @@ fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String
         }
     }
     for message in messages {
-        let role = message.get("role").and_then(Value::as_str)
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
             .ok_or(ApiError::MissingField("messages[].role"))?;
         let normalized_role = match role {
             "system" => "System",
@@ -123,7 +133,9 @@ fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String
             "assistant" => "Assistant",
             other => return Err(ApiError::UnsupportedRole(other.to_owned())),
         };
-        let content = message.get("content").ok_or(ApiError::MissingField("messages[].content"))?;
+        let content = message
+            .get("content")
+            .ok_or(ApiError::MissingField("messages[].content"))?;
         parts.push(text_message(normalized_role, content)?);
     }
     Ok(parts.join("\n\n"))
@@ -134,41 +146,111 @@ fn normalize_messages(system: Option<&str>, messages: &[Value]) -> Result<String
 /// Supported: text-only messages and max_tokens (or max_completion_tokens).
 /// Streaming and sampling/tool/structured-output controls are rejected.
 pub fn parse_openai_chat(value: &Value) -> Result<NormalizedRequest, ApiError> {
-    reject_unknown_fields(value, &["model", "messages", "max_tokens", "max_completion_tokens", "stream", "tools", "tool_choice", "temperature", "top_p", "stop", "n", "response_format", "logprobs", "logit_bias", "seed", "stream_options", "parallel_tool_calls", "functions", "function_call", "presence_penalty", "frequency_penalty"])?;
-    reject_unsupported(value, &[
-        ("tools", false), ("tool_choice", false), ("temperature", false),
-        ("top_p", false), ("stop", false), ("n", false),
-        ("response_format", false), ("logprobs", false),
-        ("logit_bias", false), ("seed", false), ("stream_options", false),
-        ("parallel_tool_calls", false), ("functions", false),
-        ("function_call", false), ("presence_penalty", false),
-        ("frequency_penalty", false),
-    ])?;
+    reject_unknown_fields(
+        value,
+        &[
+            "model",
+            "messages",
+            "max_tokens",
+            "max_completion_tokens",
+            "stream",
+            "tools",
+            "tool_choice",
+            "temperature",
+            "top_p",
+            "stop",
+            "n",
+            "response_format",
+            "logprobs",
+            "logit_bias",
+            "seed",
+            "stream_options",
+            "parallel_tool_calls",
+            "functions",
+            "function_call",
+            "presence_penalty",
+            "frequency_penalty",
+        ],
+    )?;
+    reject_unsupported(
+        value,
+        &[
+            ("tools", false),
+            ("tool_choice", false),
+            ("temperature", false),
+            ("top_p", false),
+            ("stop", false),
+            ("n", false),
+            ("response_format", false),
+            ("logprobs", false),
+            ("logit_bias", false),
+            ("seed", false),
+            ("stream_options", false),
+            ("parallel_tool_calls", false),
+            ("functions", false),
+            ("function_call", false),
+            ("presence_penalty", false),
+            ("frequency_penalty", false),
+        ],
+    )?;
     if value.get("stream") == Some(&Value::Bool(true)) {
         return Err(ApiError::UnsupportedParameter("stream"));
     }
     let model = required_string(value, "model")?.to_owned();
-    let messages = value.get("messages").and_then(Value::as_array)
+    let messages = value
+        .get("messages")
+        .and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
     reject_unknown_message_fields(messages)?;
     let prompt = normalize_messages(None, messages)?;
-    Ok(NormalizedRequest { model, prompt, max_new_tokens: max_tokens(value)? })
+    Ok(NormalizedRequest {
+        model,
+        prompt,
+        max_new_tokens: max_tokens(value)?,
+    })
 }
 
 /// Validate an Anthropic Messages request. Tool use, streaming, multimodal
 /// blocks and sampling controls are not silently discarded.
 pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiError> {
-    reject_unknown_fields(value, &["model", "messages", "max_tokens", "system", "stream", "tools", "tool_choice", "temperature", "top_p", "top_k", "stop_sequences", "metadata", "thinking"])?;
-    reject_unsupported(value, &[
-        ("tools", false), ("tool_choice", false), ("temperature", false),
-        ("top_p", false), ("top_k", false), ("stop_sequences", false),
-        ("metadata", false), ("thinking", false),
-    ])?;
+    reject_unknown_fields(
+        value,
+        &[
+            "model",
+            "messages",
+            "max_tokens",
+            "system",
+            "stream",
+            "tools",
+            "tool_choice",
+            "temperature",
+            "top_p",
+            "top_k",
+            "stop_sequences",
+            "metadata",
+            "thinking",
+        ],
+    )?;
+    reject_unsupported(
+        value,
+        &[
+            ("tools", false),
+            ("tool_choice", false),
+            ("temperature", false),
+            ("top_p", false),
+            ("top_k", false),
+            ("stop_sequences", false),
+            ("metadata", false),
+            ("thinking", false),
+        ],
+    )?;
     if value.get("stream") == Some(&Value::Bool(true)) {
         return Err(ApiError::UnsupportedParameter("stream"));
     }
     let model = required_string(value, "model")?.to_owned();
-    let messages = value.get("messages").and_then(Value::as_array)
+    let messages = value
+        .get("messages")
+        .and_then(Value::as_array)
         .ok_or(ApiError::MissingField("messages"))?;
     reject_unknown_message_fields(messages)?;
     for message in messages {
@@ -184,12 +266,18 @@ pub fn parse_anthropic_messages(value: &Value) -> Result<NormalizedRequest, ApiE
         Some(_) => return Err(ApiError::UnsupportedContent),
     };
     let prompt = normalize_messages(system, messages)?;
-    Ok(NormalizedRequest { model, prompt, max_new_tokens: max_tokens(value)? })
+    Ok(NormalizedRequest {
+        model,
+        prompt,
+        max_new_tokens: max_tokens(value)?,
+    })
 }
 
 pub fn openai_response(model: &str, text: &str, request_id: &str) -> Value {
-    let created = SystemTime::now().duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs()).unwrap_or_default();
+    let created = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
     json!({
         "id": format!("chatcmpl-{request_id}"),
         "object": "chat.completion",
@@ -204,7 +292,11 @@ pub fn openai_response(model: &str, text: &str, request_id: &str) -> Value {
 }
 
 pub fn anthropic_response(
-    model: &str, text: &str, request_id: &str, input_tokens: u32, output_tokens: u32,
+    model: &str,
+    text: &str,
+    request_id: &str,
+    input_tokens: u32,
+    output_tokens: u32,
 ) -> Value {
     json!({
         "id": format!("msg_{request_id}"),
@@ -220,9 +312,14 @@ pub fn anthropic_response(
 
 /// The caller must pass only models verified as available for inference.
 pub fn list_models(models: &[ModelDescriptor]) -> Value {
-    let data: Vec<Value> = models.iter().map(|model| json!({
-        "id": model.id, "object": "model", "owned_by": model.owned_by
-    })).collect();
+    let data: Vec<Value> = models
+        .iter()
+        .map(|model| {
+            json!({
+                "id": model.id, "object": "model", "owned_by": model.owned_by
+            })
+        })
+        .collect();
     json!({"object": "list", "data": data})
 }
 
@@ -236,28 +333,86 @@ pub fn anthropic_error(error: &ApiError) -> Value {
     json!({"type": "error", "error": {"type": kind, "message": message}})
 }
 
-fn error_parts(error: &ApiError) -> (String, &'static str, Option<&'static str>, Option<&'static str>) {
+fn error_parts(
+    error: &ApiError,
+) -> (
+    String,
+    &'static str,
+    Option<&'static str>,
+    Option<&'static str>,
+) {
     match error {
-        ApiError::MissingField(field) => (error.to_string(), "invalid_request_error", Some(field), Some("missing_required_parameter")),
-        ApiError::InvalidField(field) => (error.to_string(), "invalid_request_error", Some(field), Some("invalid_parameter")),
-        ApiError::InvalidMaxTokens => (error.to_string(), "invalid_request_error", Some("max_tokens"), Some("invalid_parameter")),
-        ApiError::EmptyMessages | ApiError::UnsupportedRole(_) | ApiError::UnsupportedContent
+        ApiError::MissingField(field) => (
+            error.to_string(),
+            "invalid_request_error",
+            Some(field),
+            Some("missing_required_parameter"),
+        ),
+        ApiError::InvalidField(field) => (
+            error.to_string(),
+            "invalid_request_error",
+            Some(field),
+            Some("invalid_parameter"),
+        ),
+        ApiError::InvalidMaxTokens => (
+            error.to_string(),
+            "invalid_request_error",
+            Some("max_tokens"),
+            Some("invalid_parameter"),
+        ),
+        ApiError::EmptyMessages
+        | ApiError::UnsupportedRole(_)
+        | ApiError::UnsupportedContent
         | ApiError::UnsupportedParameter(_) => {
             let param = match error {
                 ApiError::UnsupportedParameter(field) => Some(*field),
                 _ => None,
             };
-            (error.to_string(), "invalid_request_error", param, Some("invalid_request"))
+            (
+                error.to_string(),
+                "invalid_request_error",
+                param,
+                Some("invalid_request"),
+            )
         }
-        ApiError::ModelNotFound(_) => (error.to_string(), "invalid_request_error", Some("model"), Some("model_not_found")),
-        ApiError::ModelUnavailable => (error.to_string(), "server_error", None, Some("model_unavailable")),
-        ApiError::RequestTooLarge => (error.to_string(), "invalid_request_error", None, Some("request_too_large")),
-        ApiError::Unauthorized => (error.to_string(), "authentication_error", None, Some("unauthorized")),
-        ApiError::RateLimited => (error.to_string(), "rate_limit_error", None, Some("rate_limit_exceeded")),
-        ApiError::ExecutionFailed => (error.to_string(), "server_error", None, Some("internal_error")),
+        ApiError::ModelNotFound(_) => (
+            error.to_string(),
+            "invalid_request_error",
+            Some("model"),
+            Some("model_not_found"),
+        ),
+        ApiError::ModelUnavailable => (
+            error.to_string(),
+            "server_error",
+            None,
+            Some("model_unavailable"),
+        ),
+        ApiError::RequestTooLarge => (
+            error.to_string(),
+            "invalid_request_error",
+            None,
+            Some("request_too_large"),
+        ),
+        ApiError::Unauthorized => (
+            error.to_string(),
+            "authentication_error",
+            None,
+            Some("unauthorized"),
+        ),
+        ApiError::RateLimited => (
+            error.to_string(),
+            "rate_limit_error",
+            None,
+            Some("rate_limit_exceeded"),
+        ),
+        ApiError::ExecutionFailed => (
+            error.to_string(),
+            "server_error",
+            None,
+            Some("internal_error"),
+        ),
     }
 }
-
 
 /// Result produced by a real model backend. Token counts are supplied by the
 /// backend tokenizer and are never guessed by the protocol layer.
@@ -296,7 +451,11 @@ impl ApiResponse {
             ApiError::ExecutionFailed => 500,
             _ => 400,
         };
-        let body = if anthropic { anthropic_error(error) } else { openai_error(error) };
+        let body = if anthropic {
+            anthropic_error(error)
+        } else {
+            openai_error(error)
+        };
         Self { status, body }
     }
 }
@@ -341,10 +500,18 @@ impl<B: InferenceBackend> ApiService<B> {
             return ApiResponse::failure(&ApiError::ModelNotFound(request.model), anthropic);
         }
         let model = request.model.clone();
-        let request_id = format!("local-{}-{}", std::process::id(), REQUEST_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let request_id = format!(
+            "local-{}-{}",
+            std::process::id(),
+            REQUEST_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
         match self.backend.generate(&request) {
             Ok(output) if anthropic => ApiResponse::success(anthropic_response(
-                &model, &output.text, &request_id, output.input_tokens, output.output_tokens,
+                &model,
+                &output.text,
+                &request_id,
+                output.input_tokens,
+                output.output_tokens,
             )),
             Ok(output) => ApiResponse::success(openai_response(&model, &output.text, &request_id)),
             Err(error) => ApiResponse::failure(&error, anthropic),
@@ -364,7 +531,10 @@ mod tests {
         assert!(parse_openai_chat(&non_stream).is_ok());
         let mut stream = base;
         stream["stream"] = Value::Bool(true);
-        assert_eq!(parse_openai_chat(&stream), Err(ApiError::UnsupportedParameter("stream")));
+        assert_eq!(
+            parse_openai_chat(&stream),
+            Err(ApiError::UnsupportedParameter("stream"))
+        );
     }
 }
 
