@@ -137,6 +137,9 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
     /// ModelRegistry. This catches device, checkpoint-weight and adapter
     /// failures before GET /v1/models claims the model is usable.
     pub fn preflight(&mut self) -> Result<(), String> {
+        if self.ready {
+            return Ok(());
+        }
         let request = NormalizedRequest {
             model: self.descriptor.id.clone(),
             system: None,
