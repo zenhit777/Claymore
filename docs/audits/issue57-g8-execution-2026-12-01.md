@@ -469,7 +469,7 @@ caractérisation, sans seuil d'acceptation ni décision architecturale présumé
 
 ## 12. Décision architecturale post-G8 — contrat C1–C4 (2026-12-02)
 
-L'architecte a rendu sa décision écrite sur [l'issue #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70. Cette section met à jour le statut décisionnel du présent rapport ; elle ne modifie aucun résultat, journal, manifeste, fixture ou empreinte historique.
+L'architecte a rendu sa décision écrite sur [l'issue #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70. Cette section met à jour le statut décisionnel du présent rapport ; elle ne modifie aucun résultat, journal, manifeste de mesure ni empreinte expérimentale. Le fixture de décision G7.5 est amendé conformément à C2 ; son original du 2026-12-01 est archivé séparément. Les deux fixtures de comparaison dérivées sont régénérées sans altérer les journaux sources.
 
 
 
