@@ -289,8 +289,10 @@ SDPA_JOURNAL = REPO_ROOT / "docs" / "audits" / "logs" \
     / "issue-57-checkpoint-differential-sdpa-bf16-2026-12-01.txt"
 F32_JOURNAL = REPO_ROOT / "docs" / "audits" / "logs" \
     / "issue-57-checkpoint-differential-2026-11-30.txt"
-SDPA_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json"
-F32_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json"
+SDPA_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-sdpa-bf16-c2-2026-12-02.json"
+HISTORICAL_SDPA_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-sdpa-bf16-2026-12-01.json"
+F32_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-f32-informative-c2-2026-12-02.json"
+HISTORICAL_F32_COMPARISON = FIXTURES / "issue57-g7-5-natural-comparison-f32-informative-2026-12-01.json"
 
 
 class CommittedJournalsAndComparisons(unittest.TestCase):
@@ -310,6 +312,28 @@ class CommittedJournalsAndComparisons(unittest.TestCase):
                         {int(k) for k in rows},
                         f"{journal.name} {pass_name} {metric}",
                     )
+
+    def test_historical_sdpa_overrun_report_remains_reproducible(self):
+        # The original published overrun report and its 2026-12-01 decision
+        # are immutable historical evidence; C2 gets a separate output file.
+        union, union_sha = committed_union()
+        approval = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
+        natural = g4_compare.parse_natural_log(SDPA_JOURNAL)
+        rebuilt = tool.build(union, approval, natural, union_sha,
+                             hashlib.sha256(SDPA_JOURNAL.read_bytes()).hexdigest())
+        published = json.loads(HISTORICAL_SDPA_COMPARISON.read_text(encoding="utf-8"))
+        self.assertEqual(published, rebuilt)
+        self.assertEqual(published["summary"]["outside_approved_bounds"], 12)
+
+    def test_historical_f32_overrun_report_remains_reproducible(self):
+        union, union_sha = committed_union()
+        approval = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
+        natural = g4_compare.parse_natural_log(F32_JOURNAL)
+        rebuilt = tool.build(union, approval, natural, union_sha,
+                             hashlib.sha256(F32_JOURNAL.read_bytes()).hexdigest())
+        published = json.loads(HISTORICAL_F32_COMPARISON.read_text(encoding="utf-8"))
+        self.assertEqual(published, rebuilt)
+        self.assertEqual(published["summary"]["outside_approved_bounds"], 12)
 
     def test_committed_gating_comparison_re_derives_from_committed_inputs(self):
         # `g7_state_compare.py ... --check` as a unit test: the published
