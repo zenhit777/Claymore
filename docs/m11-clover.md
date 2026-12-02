@@ -259,6 +259,10 @@ G8.5 reste une caractérisation sans seuil d'acceptation automatique. Toute comp
 
 `SdpaBf16` est la référence d'acceptation des futurs kernels CUDA. Le défaut de production reste `F32` ; cette décision ne change pas le dtype par défaut et n'autorise pas un basculement implicite vers `SdpaBf16`. Toute évolution du défaut de production nécessite une décision architecturale distincte.
 
+### C6 — Préfixe long et portée des revendications
+
+Les tests d'étage CPU↔CUDA de #52 devront inclure une continuation après un préfixe long d'au moins 128 tokens, dont la longueur sera fixée avant la campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.
+
 ### Limites de preuve et conditions M11.5
 
 G8.4 couvre un checkpoint authentique et quatre prompts de 32 tokens maximum ; aucun préfixe long n'a été testé. Les 60 paires GDN de preview comparent 0 à 0 et attestent seulement le caractère read-only. La seule sous-passe avec préfixe non vide est une continuation d'un token après un préfixe de quatre tokens. Les divergences naturelles demeurent observées ; leur interprétation comme sensibilité du modèle BF16 est retenue mais explicitement non démontrée.
