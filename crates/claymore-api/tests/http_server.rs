@@ -184,7 +184,7 @@ fn content_type_must_be_application_json_not_a_prefix_match() {
 }
 
 #[test]
-fn caller_can_cancel_an_in_flight_http_request_cooperatively() {
+fn pre_cancelled_http_request_is_rejected_by_the_model_backend() {
     let mut server = server(None, 1024);
     let cancellation = CancellationToken::new();
     cancellation.cancel();
