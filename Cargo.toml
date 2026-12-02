@@ -11,6 +11,7 @@ members = [
   "crates/claymore-model-gemma",
   "crates/claymore-model-clover",
   "crates/claymore-host-clover",
+  "crates/claymore-host-api",
   "crates/claymore-api",
   "crates/claymore-cuda",
   "crates/claymore-cli",
