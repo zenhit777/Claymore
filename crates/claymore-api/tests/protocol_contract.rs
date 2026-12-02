@@ -188,6 +188,7 @@ impl claymore_api::InferenceBackend for TestBackend {
     fn generate(
         &mut self,
         request: &claymore_api::NormalizedRequest,
+        _: &claymore_runtime::CancellationToken,
     ) -> Result<claymore_api::GeneratedText, ApiError> {
         assert_eq!(request.model, "clover-local");
         Ok(claymore_api::GeneratedText {
@@ -232,6 +233,7 @@ fn service_translates_backend_failures_without_fabricating_output() {
         fn generate(
             &mut self,
             _: &claymore_api::NormalizedRequest,
+            _: &claymore_runtime::CancellationToken,
         ) -> Result<claymore_api::GeneratedText, ApiError> {
             Err(ApiError::ModelUnavailable)
         }
@@ -312,6 +314,7 @@ impl claymore_api::ModelBackend for RegistryBackend {
     fn generate(
         &mut self,
         _: &claymore_api::NormalizedRequest,
+        _: &claymore_runtime::CancellationToken,
     ) -> Result<claymore_api::GeneratedText, ApiError> {
         Ok(claymore_api::GeneratedText {
             text: self.text.into(),
