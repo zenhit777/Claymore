@@ -142,3 +142,14 @@ fn configured_rate_limit_returns_429_after_the_allowance() {
     );
     assert!(second.starts_with("HTTP/1.1 429"));
 }
+
+#[test]
+fn oversized_http_headers_are_rejected_even_when_terminator_is_in_same_read() {
+    let mut server = server(None, 1024);
+    let request = format!(
+        "GET /v1/models HTTP/1.1\\r\\nHost: localhost\\r\\nX-Padding: {}\\r\\nConnection: close\\r\\n\\r\\n",
+        "x".repeat(17 * 1024)
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 400"));
+}
