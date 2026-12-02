@@ -522,10 +522,16 @@ fn assert_a3_sample_matches(
         let sample = sample
             .as_f64()
             .unwrap_or_else(|| panic!("{context}: A3 sample {index} is not numeric"));
+        // The upstream reference is stored as f32. serde_json's f64 deserializer is not
+        // correctly rounded, so an exact f64 comparison against f64::from(f32) fails by 1
+        // ULP on some f32 values (observed: prefill/L00/gdn_ssm_state sampled index 6).
+        // Compare at the reference's stored precision: any genuine reference difference
+        // at f32 still fails; only the JSON-parse rounding noise is ignored.
         assert_eq!(
-            f64::from(*full),
-            sample,
-            "{context}: A3/G8 upstream reference differs at sampled index {index}"
+            *full, sample as f32,
+            "{context}: A3/G8 upstream reference differs at sampled index {index} \
+             (G8 f32 {full} vs A3 f32 {})",
+            sample as f32,
         );
     }
 }
