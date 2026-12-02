@@ -168,7 +168,7 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
         policy.max_new_tokens = max_new_tokens;
         let backend = CudaGemmaBackend::new(Rc::clone(&self.graph), prompt.clone())
             .map_err(|_| ApiError::ExecutionFailed)?;
-        let executor = GemmaDiffusionExecutor::new(
+        let mut executor = GemmaDiffusionExecutor::new(
             backend,
             policy.clone(),
             self.vocabulary,
