@@ -1589,9 +1589,170 @@ impl CudaGraph {
     }
 }
 
+
+/// Request-local DiffusionGemma backend over a reusable CUDA graph. The graph
+/// owns resident weights; prompt KV and self-conditioning remain request-local.
+pub struct CudaGemmaBackend {
+    graph: std::rc::Rc<std::cell::RefCell<CudaGraph>>,
+    prompt_tokens: Vec<u32>,
+    cache: Vec<KvLayerEntry>,
+    self_conditioning: Option<Vec<f32>>,
+    active_block: Option<crate::executor::BlockId>,
+}
+
+impl CudaGemmaBackend {
+    pub fn new(
+        graph: std::rc::Rc<std::cell::RefCell<CudaGraph>>,
+        prompt_tokens: Vec<u32>,
+    ) -> Result<Self, crate::executor::GemmaExecutorError> {
+        if prompt_tokens.is_empty() {
+            return Err(crate::executor::GemmaExecutorError::Backend(
+                "Gemma prompt must contain at least one token".to_owned(),
+            ));
+        }
+        let vocabulary = graph
+            .borrow()
+            .checkpoint()
+            .config()
+            .text_config
+            .as_ref()
+            .and_then(|text| text.vocab_size)
+            .ok_or_else(|| crate::executor::GemmaExecutorError::Backend(
+                "Gemma checkpoint has no text vocabulary size".to_owned(),
+            ))?;
+        if prompt_tokens.iter().any(|token| *token as usize >= vocabulary) {
+            return Err(crate::executor::GemmaExecutorError::Backend(
+                "Gemma prompt contains a token outside the checkpoint vocabulary".to_owned(),
+            ));
+        }
+        Ok(Self {
+            graph,
+            prompt_tokens,
+            cache: Vec::new(),
+            self_conditioning: None,
+            active_block: None,
+        })
+    }
+
+    fn validate_state(
+        &self,
+        block: crate::executor::BlockId,
+        state: &crate::executor::BlockState<'_>,
+    ) -> Result<(), crate::executor::GemmaExecutorError> {
+        if self.active_block != Some(block) || state.block != block {
+            return Err(crate::executor::GemmaExecutorError::InvalidState(
+                "Gemma block does not match the active CUDA backend block".to_owned(),
+            ));
+        }
+        if state.canvas.len() != state.argmax_canvas.len() {
+            return Err(crate::executor::GemmaExecutorError::InvalidState(
+                "Gemma canvas and argmax lengths differ".to_owned(),
+            ));
+        }
+        let graph = self.graph.borrow();
+        let vocabulary = graph
+            .checkpoint()
+            .config()
+            .text_config
+            .as_ref()
+            .and_then(|text| text.vocab_size)
+            .ok_or_else(|| crate::executor::GemmaExecutorError::InvalidState(
+                "Gemma checkpoint has no text vocabulary size".to_owned(),
+            ))?;
+        if state
+            .canvas
+            .iter()
+            .chain(state.argmax_canvas.iter())
+            .any(|token| *token as usize >= vocabulary)
+        {
+            return Err(crate::executor::GemmaExecutorError::InvalidState(
+                "Gemma canvas contains a token outside the checkpoint vocabulary".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl crate::executor::DiffusionGemmaBackend for CudaGemmaBackend {
+    fn prepare_block(
+        &mut self,
+        block: crate::executor::BlockId,
+    ) -> Result<(), crate::executor::GemmaExecutorError> {
+        if self.active_block.is_some() {
+            return Err(crate::executor::GemmaExecutorError::InvalidState(
+                "Gemma CUDA backend already has an active block".to_owned(),
+            ));
+        }
+        self.cache.clear();
+        self.self_conditioning = None;
+        let mut graph = self.graph.borrow_mut();
+        let marker = graph.arena.len();
+        let result = graph
+            .encoder_forward(&self.prompt_tokens, &mut self.cache)
+            .map(|_| ());
+        graph.release_scope(marker, &[]);
+        result.map_err(|error| crate::executor::GemmaExecutorError::Backend(error.to_string()))?;
+        self.active_block = Some(block);
+        Ok(())
+    }
+
+    fn denoise(
+        &mut self,
+        block: crate::executor::BlockId,
+        _iteration: u32,
+        canvas: &[u32],
+    ) -> Result<Vec<f32>, crate::executor::GemmaExecutorError> {
+        if self.active_block != Some(block) {
+            return Err(crate::executor::GemmaExecutorError::InvalidState(
+                "Gemma CUDA backend received a denoise step for a non-active block".to_owned(),
+            ));
+        }
+        let mut graph = self.graph.borrow_mut();
+        let marker = graph.arena.len();
+        let result = (|| {
+            let hidden =
+                graph.decoder_forward(canvas, &mut self.cache, self.self_conditioning.as_ref())?;
+            let logits = graph.lm_logits(hidden)?;
+            graph.download_f32(logits)
+        })();
+        graph.release_scope(marker, &[]);
+        let logits = result
+            .map_err(|error: GraphError| crate::executor::GemmaExecutorError::Backend(error.to_string()))?;
+        self.self_conditioning = Some(logits.clone());
+        Ok(logits)
+    }
+
+    fn validate_block(
+        &mut self,
+        block: crate::executor::BlockId,
+        state: &crate::executor::BlockState<'_>,
+    ) -> Result<(), crate::executor::GemmaExecutorError> {
+        self.validate_state(block, state)
+    }
+
+    fn commit_block(
+        &mut self,
+        block: crate::executor::BlockId,
+        state: &crate::executor::BlockState<'_>,
+    ) -> Result<Vec<u32>, crate::executor::GemmaExecutorError> {
+        self.validate_state(block, state)?;
+        let tokens = state.argmax_canvas.to_vec();
+        self.active_block = None;
+        self.cache.clear();
+        self.self_conditioning = None;
+        Ok(tokens)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cuda_backend_implements_the_diffusion_executor_contract() {
+        fn assert_backend<T: crate::executor::DiffusionGemmaBackend>() {}
+        assert_backend::<CudaGemmaBackend>();
+    }
 
     #[test]
     fn decoder_attention_remains_bidirectional_past_encoder_window() {
