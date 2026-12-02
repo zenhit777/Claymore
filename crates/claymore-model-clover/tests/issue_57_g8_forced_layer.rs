@@ -468,7 +468,11 @@ fn measure(actual: &[f32], reference: &[f32]) -> Metrics {
 /// remains the full-tensor measurement above.
 fn measure_strided(actual: &[f32], reference: &[f32], stride: usize) -> Metrics {
     assert!(stride > 0, "stride must be non-zero");
-    assert_eq!(actual.len(), reference.len(), "strided metric length mismatch");
+    assert_eq!(
+        actual.len(),
+        reference.len(),
+        "strided metric length mismatch"
+    );
     let sampled_actual: Vec<f32> = actual.iter().step_by(stride).copied().collect();
     let sampled_reference: Vec<f32> = reference.iter().step_by(stride).copied().collect();
     measure(&sampled_actual, &sampled_reference)
@@ -485,7 +489,11 @@ fn worst_row_strided_rel_l2(
     assert!(row_width > 0, "row width must be non-zero");
     assert!(stride > 0, "stride must be non-zero");
     assert_eq!(actual.len(), reference.len(), "KV metric length mismatch");
-    assert_eq!(actual.len() % row_width, 0, "KV metric must contain whole rows");
+    assert_eq!(
+        actual.len() % row_width,
+        0,
+        "KV metric must contain whole rows"
+    );
     actual
         .chunks_exact(row_width)
         .zip(reference.chunks_exact(row_width))
@@ -533,7 +541,11 @@ fn assert_a3_kv_samples_match(
 ) {
     assert!(row_width > 0, "{context}: row width must be non-zero");
     assert!(stride > 0, "{context}: stride must be non-zero");
-    assert_eq!(full_reference.len() % row_width, 0, "{context}: incomplete KV row");
+    assert_eq!(
+        full_reference.len() % row_width,
+        0,
+        "{context}: incomplete KV row"
+    );
     let rows = full_reference.len() / row_width;
     assert_eq!(rows, a3_rows.len(), "{context}: A3/G8 token-row count");
     for (row, a3_row) in a3_rows.iter().enumerate() {
@@ -2066,13 +2078,21 @@ fn g8_5_full_graph_natural_vs_injected() {
         .map(|(_, ids)| ids)
         .expect("G8 dump must contain the pinned prefill prompt");
     assert_eq!(&a3_prompt, g8_prompt, "A3/G8 pinned prompt token IDs");
-    let a3_strides = a3_fixture.get("strides").expect("A3 fixture sample strides");
+    let a3_strides = a3_fixture
+        .get("strides")
+        .expect("A3 fixture sample strides");
     let a3_conv_stride = a3_strides
-        .get("conv_state").and_then(Value::as_u64).expect("A3 conv stride") as usize;
+        .get("conv_state")
+        .and_then(Value::as_u64)
+        .expect("A3 conv stride") as usize;
     let a3_ssm_stride = a3_strides
-        .get("ssm_state").and_then(Value::as_u64).expect("A3 SSM stride") as usize;
+        .get("ssm_state")
+        .and_then(Value::as_u64)
+        .expect("A3 SSM stride") as usize;
     let a3_kv_stride = a3_strides
-        .get("kv").and_then(Value::as_u64).expect("A3 KV stride") as usize;
+        .get("kv")
+        .and_then(Value::as_u64)
+        .expect("A3 KV stride") as usize;
     assert!(a3_conv_stride > 0 && a3_ssm_stride > 0 && a3_kv_stride > 0);
     let a3_prefill_states = a3_fixture
         .get("prefill")
@@ -2375,12 +2395,7 @@ fn g8_5_full_graph_natural_vs_injected() {
                                     a3_stride,
                                     &format!("prefill/L{layer:02}/{metric}"),
                                 );
-                                worst_row_strided_rel_l2(
-                                    actual,
-                                    reference,
-                                    row_width,
-                                    a3_stride,
-                                )
+                                worst_row_strided_rel_l2(actual, reference, row_width, a3_stride)
                             }
                         } else {
                             f64::NAN
@@ -3137,7 +3152,6 @@ mod preregistration_tests {
     }
 }
 
-
 #[cfg(test)]
 mod a3_metric_crosswalk_tests {
     use super::{measure_strided, worst_row_strided_rel_l2};
@@ -3155,14 +3169,8 @@ mod a3_metric_crosswalk_tests {
 
     #[test]
     fn a3_kv_crosswalk_takes_the_worst_sampled_token_row() {
-        let actual = [
-            1.0, 100.0, 2.0, 200.0,
-            1.0, 0.0, 0.0, 0.0,
-        ];
-        let reference = [
-            1.0, 0.0, 2.0, 0.0,
-            1.0, 0.0, 1.0, 0.0,
-        ];
+        let actual = [1.0, 100.0, 2.0, 200.0, 1.0, 0.0, 0.0, 0.0];
+        let reference = [1.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0, 0.0];
         let worst = worst_row_strided_rel_l2(&actual, &reference, 4, 2);
         assert!((worst - 1.0 / 2.0f64.sqrt()).abs() < 1.0e-12);
     }
