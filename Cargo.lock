@@ -68,7 +68,6 @@ dependencies = [
  "claymore-model-gemma",
  "claymore-runtime",
  "claymore-scheduler",
- "thiserror",
 ]
 
 [[package]]
