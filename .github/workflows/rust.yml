@@ -103,6 +103,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Build link-only CUDA Driver stub for CPU adapter tests on the declared MSRV
+        run: |
+          mkdir -p /tmp/claymore-cuda-stub
+          cc -shared -fPIC ci/cuda-driver-stub.c -o /tmp/claymore-cuda-stub/libcuda.so
       - name: Verify workspace on the declared MSRV
         run: cargo test --workspace --all-targets --locked
       - name: Check CUDA feature and hardware test targets on the declared MSRV
