@@ -87,8 +87,8 @@ Le PAD est Option<u32>, fourni uniquement par la requête / host depuis generati
 
 ## Gates de fidélité et de M11.5
 
-- Issue #57 suit la conformité numérique amont : routage naturel et arithmétique GDN causale. Elle est un prérequis obligatoire de #52.
-- Issue #37 reste ouverte et est également un prérequis de #52 : l'isolation typée des TaskId livrée par M11.4 ne remplace pas le graphe unique transfert/prefetch/diffusion.
+- Issue #57 : le gate de fidélité est remplacé par le contrat C1–C4 approuvé le 2026-12-02 et levé pour le développement CUDA de #52. #57 reste ouverte en attente de la PR documentaire de clôture.
+- Issue #37 est fermée ; elle ne constitue plus un prérequis ouvert de #52.
 - Issue #36 reste ouverte jusqu'à intégration de l'appel de réclamation dans le host et test de croissance multi-sessions au niveau ScheduledRuntime.
 - Aucune validation CUDA/VRAM n'est incluse dans ces décisions ; toute session matérielle requiert une autorisation explicite ponctuelle du propriétaire.
 
@@ -117,7 +117,7 @@ G8.5 reste une caractérisation sans seuil d'acceptation automatique. Toute comp
 
 G8.4 couvre un checkpoint authentique et quatre prompts de 32 tokens maximum ; aucun préfixe long n'a été testé. Les 60 paires GDN de preview comparent 0 à 0 et attestent seulement le caractère read-only. La seule sous-passe avec préfixe non vide est une continuation d'un token après un préfixe de quatre tokens. Les divergences naturelles demeurent observées ; leur interprétation comme sensibilité du modèle BF16 est retenue mais explicitement non démontrée.
 
-Le développement CUDA de Clover peut commencer sous C1–C4. G8.4 reste obligatoire et aucune tolérance ne peut être élargie après mesure. Toute opération consommant de la VRAM exige une autorisation explicite et ponctuelle du propriétaire. Cette PR documentaire n'autorise aucune campagne GPU ni RTX 5090. Les validations matérielles de #52 restent soumises à leurs propres conditions, notamment #37, gel SHA/PTX, CI stable + Rust 1.86, vérification checkpoint/driver, préflight, budget VRAM et autorisation de session.
+Le développement CUDA de Clover peut commencer sous C1–C4. G8.4 reste obligatoire et aucune tolérance ne peut être élargie après mesure. Toute opération consommant de la VRAM exige une autorisation explicite et ponctuelle du propriétaire. Cette PR documentaire n'autorise aucune campagne GPU ni RTX 5090. Les validations matérielles de #52 restent soumises à leurs propres conditions, notamment gel SHA/PTX, CI stable + Rust 1.86, vérification checkpoint/driver, préflight, budget VRAM et autorisation de session.
 
 
 Le fichier `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json` est conservé sans modification comme instantané historique de la décision G7.5 du 2026-12-01 et comme entrée des tests de reproductibilité du comparateur historique. Ses deux statuts `approved_bound` ne représentent plus le contrat courant après C2 ; le présent registre fait autorité pour le statut courant. Aucun fixture ni test n'est modifié dans cette PR.
