@@ -506,4 +506,6 @@ En `SdpaBf16`, les pires `relL2` naturel/injecté sont 0,773327/0,242454 (`prefi
 
 L'interprétation architecturale retenue est une sensibilité du modèle BF16 avec accumulation par couche et amplification par les bascules discrètes du routage. Elle est **retenue mais non démontrée**. Le plancher G3 naturel ne couvre qu'un point d'injection L00.
 
-Un seul checkpoint authentique et quatre prompts de 32 tokens maximum ont été utilisés ; aucun préfixe long n'est couvert. Les 60 paires GDN de preview comparent 0 à 0 (invariance/read-only) ; seule la continuation a un préfixe non vide, quatre tokens suivis d'un token. Les tests d'étage CUDA de #52 doivent ajouter une continuation après un préfixe long d'au moins 128 tokens, fixé avant campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce préfixe.
+### C6 — Préfixe long et portée des revendications
+
+Un seul checkpoint authentique et quatre prompts de 32 tokens maximum ont été utilisés ; aucun préfixe long n'est couvert. Les 60 paires GDN de preview comparent 0 à 0 (invariance/read-only) ; seule la continuation a un préfixe non vide, quatre tokens suivis d'un token. Les tests d'étage CPU↔CUDA de #52 doivent ajouter une continuation après un préfixe long d'au moins 128 tokens, fixé avant campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.
