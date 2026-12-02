@@ -445,11 +445,92 @@ pub struct GeneratedText {
     pub output_tokens: u32,
 }
 
-/// Owner-thread model execution boundary. Implementations must expose only
-/// models that are loaded and currently able to accept inference.
+/// A model-specific execution adapter. Implementations must use the model's
+/// real tokenizer, generation policy and runtime; they must never synthesize
+/// output or advertise an unloaded model.
+pub trait ModelBackend {
+    fn descriptor(&self) -> ModelDescriptor;
+    fn is_available(&self) -> bool;
+    fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError>;
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum ModelRegistryError {
+    #[error("model identifier is empty")]
+    EmptyModelId,
+    #[error("duplicate model identifier: {0}")]
+    DuplicateModel(String),
+}
+
+/// Owner-thread registry that routes requests to independent model adapters.
+/// It intentionally uses no Send/Sync bounds: current Claymore runtimes are
+/// thread-affine and the HTTP pump must run on their owner thread.
+#[derive(Default)]
+pub struct ModelRegistry {
+    models: Vec<Box<dyn ModelBackend>>,
+}
+
+impl ModelRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(
+        &mut self,
+        backend: Box<dyn ModelBackend>,
+    ) -> Result<(), ModelRegistryError> {
+        let descriptor = backend.descriptor();
+        if descriptor.id.trim().is_empty() {
+            return Err(ModelRegistryError::EmptyModelId);
+        }
+        if self.models.iter().any(|existing| existing.descriptor().id == descriptor.id) {
+            return Err(ModelRegistryError::DuplicateModel(descriptor.id));
+        }
+        self.models.push(backend);
+        self.models.sort_by_key(|model| model.descriptor().id);
+        Ok(())
+    }
+
+    pub fn is_configured(&self, model_id: &str) -> bool {
+        self.models.iter().any(|model| model.descriptor().id == model_id)
+    }
+}
+
+/// Owner-thread protocol execution boundary.
 pub trait InferenceBackend {
     fn available_models(&self) -> Vec<ModelDescriptor>;
+
+    /// Distinguishes an unknown identifier (404) from a configured but
+    /// currently unloaded/unavailable model (503).
+    fn is_configured(&self, model_id: &str) -> bool {
+        self.available_models().iter().any(|model| model.id == model_id)
+    }
+
     fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError>;
+}
+
+impl InferenceBackend for ModelRegistry {
+    fn available_models(&self) -> Vec<ModelDescriptor> {
+        self.models
+            .iter()
+            .filter(|model| model.is_available())
+            .map(|model| model.descriptor())
+            .collect()
+    }
+
+    fn is_configured(&self, model_id: &str) -> bool {
+        ModelRegistry::is_configured(self, model_id)
+    }
+
+    fn generate(&mut self, request: &NormalizedRequest) -> Result<GeneratedText, ApiError> {
+        let backend = self.models.iter_mut()
+            .find(|model| model.descriptor().id == request.model)
+            .ok_or_else(|| ApiError::ModelNotFound(request.model.clone()))?;
+        if !backend.is_available() {
+            return Err(ApiError::ModelUnavailable);
+        }
+        backend.generate(request)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -518,8 +599,11 @@ impl<B: InferenceBackend> ApiService<B> {
 
     fn execute(&mut self, request: NormalizedRequest, anthropic: bool) -> ApiResponse {
         let available = self.backend.available_models();
-        if !available.iter().any(|model| model.id == request.model) {
+        if !self.backend.is_configured(&request.model) {
             return ApiResponse::failure(&ApiError::ModelNotFound(request.model), anthropic);
+        }
+        if !available.iter().any(|model| model.id == request.model) {
+            return ApiResponse::failure(&ApiError::ModelUnavailable, anthropic);
         }
         let model = request.model.clone();
         let request_id = format!(
