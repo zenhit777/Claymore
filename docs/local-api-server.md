@@ -67,9 +67,9 @@ pinned checkpoint. The repository does not yet ship a concrete tokenizer and
 chat-template implementation for this adapter.
 
 The adapter remains unavailable to `ModelRegistry` until its real one-token
-`preflight()` succeeds. The synthetic-checkpoint integration test currently
-needs correction. Until that test and the full CI matrix pass, this adapter is
-not considered validated for delivery.
+`preflight()` succeeds. The synthetic-checkpoint integration test has not yet been rerun after the
+latest adapter changes. Until that test and the full CI matrix pass, this
+adapter is not considered validated for delivery.
 
 ### DiffusionGemma
 
