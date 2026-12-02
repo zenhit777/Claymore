@@ -407,7 +407,7 @@ confondre les statistiques échantillonnées et full-tensor. Le routage naturel
 amplifie l'écart à l'amont par rapport au routage injecté (ratio des pires
 relL2 3,02–3,60 en SdpaBf16), mais le bras injecté conserve un écart non nul.
 Les 12 variantes G3 sont exécutées ; aucune borne nouvelle n'est introduite
-et la décision architecte reste attendue.
+et la décision architecte du 2026-12-02 est rendue et consignée en §12.
 
 La preuve G8.2/G8.4 porte sur la fidélité arithmétique par couche sous
 entrée/états/routage amont forcés ; elle ne vaut pas conformité du
