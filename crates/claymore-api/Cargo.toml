@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 serde_json = { workspace = true }
+claymore-runtime = { path = "../claymore-runtime" }
 thiserror = { workspace = true }
