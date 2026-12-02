@@ -97,7 +97,10 @@ run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7
   localement). Plus 280 paires F32 journalisées comme informatives, plus les
   diagnostics intermédiaires journalisés. `tools/m11/g8_report.py` recalcule
   cette matrice et **refuse** le verdict (exit 2) sur paire manquante,
-  dupliquée ou sub-passe absent.
+  dupliquée, sub-passe absent, pass IDs non distincts ou ligne déclarée
+  gated hors bras SdpaBf16. Le contrôle des manifestes valide les SHA-256,
+  rejette les entrées malformées et compare aussi dtype/shape/tailles, pas
+  seulement le digest du payload. Les tests couvrent ces régressions.
 - 0 paire hors borne ; `relL2` maximal 3,992538e-3 (≈ 2⁻⁸, `layer_output`
   L39 / `continuation`), marge ×2 sous la borne. Les **700 paires gated sont identiques
   au bit près entre run-a et run-b** (comparaison directe des deux journaux).
@@ -367,7 +370,8 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` | `ae2344d7d22019518115755997c80128a10ad1c8e8b1d82831f5345026972bcd` |
 | `docs/audits/issue57-g8-table-2026-12-01.md` | `ce3ab4ed261018250eca85dad1cd44d413814814feea1473bea60478db34dc2b` |
 | `tools/m11/g8_dump.py` (version avec logits `lm_head` par sub-passe) | `d1f0d0d3d30c2bc0a9ab448de8879f04ff7bf9142306b8381e7584f046d82031` |
-| `tools/m11/g8_report.py` (gate d'exhaustivité durci, fail-closed sur artefacts) | `9427f29eb76e1d990e084094616fd30511bd5a5484c11b0aa23a07add3d6677e` |
+| `tools/m11/g8_report.py` (gate d'exhaustivité + validation stricte des manifestes et labels gated) | `aeba51ce65e15d7c86063ce0daff9d9041c9a2d01a993b6d6e758ff62d6b63b2` |
+| `tools/m11/test_g8_report.py` (tests TDD de manifestes et arm gated) | `c0595cc34b9903f6d1d515571fb70371dc60eadee207c4f1318b635db450d547` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
 | `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (HEAD audité, fmt + tests finaux inclus) | `5178d529615ebc384ae273c76e0e8d67c2bb7ddea30b0cf0e05f682d63c0ae48` |
 | dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
