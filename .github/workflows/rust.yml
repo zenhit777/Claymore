@@ -80,12 +80,14 @@ jobs:
           cargo check -p claymore-memory --features cuda-driver --all-targets --locked
           cargo check -p claymore-cli --features cuda-driver --locked
           cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
+          cargo check -p claymore-host-api --features gemma-cuda --all-targets --locked
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run Clippy with optional CUDA feature
         run: |
           cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
           cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
+          cargo clippy -p claymore-host-api --features gemma-cuda --all-targets --locked -- -D warnings
 
   msrv:
     name: Minimum supported Rust 1.86
