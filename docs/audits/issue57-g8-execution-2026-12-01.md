@@ -34,7 +34,7 @@ le code de production ne peut pas la relâcher.
 
 ## 3. Reproductibilité des deux passes (§9.3)
 
-- Deux dumps indépendants complets (`run-a`, `run-b`) : 2 480 fichiers chacun
+- Deux dumps indépendants complets (`run-a`, `run-b`) : 2 486 fichiers chacun
   (40 couches × {stage par couche, router, routage épinglé, états pré/post})
   + états d'attention pour `continuation` (seul sub-passe avec préfixe non
   vide : le contrat de production des couches d'attention en mode *causal* est
@@ -44,7 +44,8 @@ le code de production ne peut pas la relâcher.
   SHA-256 de fichiers concordants), passé du dumper consigné dans
   `~/g8-dumps/issue57-g8-2026-12-01/pipeline.log`.
 - Manifestes (inventaires SHA-256 complets) :
-  `run-a.manifest.json` `eeff9f76…`, `run-b.manifest.json` `a5d5d962…`
+  `run-a.manifest.json` `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70`,
+  `run-b.manifest.json` `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519`
   (hors repo, trop volumineux pour un commit ; les SHA-256 de chaque fichier
   sont dans les manifestes et les digests agrégés sont repris §9).
 - Sub-passes (6) : `preview` (4 tok, causal_mask=False, propre), `prefill`
@@ -116,82 +117,78 @@ run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7
 
 ## 5. G8.5 : plein graphe naturel vs routage injecté
 
-Le module G8 annonçait un bras `full_graph_pinned` sans implémentation ;
-il est **implémenté et exécuté** (`g8_5_full_graph_natural_vs_injected`,
-commit `c4020bdff9`, exécuté sur `41e0fc1f22`, exit 0, 902 s, 656 lignes
-journalisées `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json`,
-console `issue-57-g8-g85-run-a-console-2026-12-01.txt`).
+La première exécution plein-graphe (`c4020bd`, journal
+`issue-57-g8-g85-run-a-2026-12-01.json`) est conservée comme **trace
+historique, mais ses mesures ne sont plus probantes** : elle capturait
+L39 après `final_norm` et renormalisait les logits une seconde fois.
+Le correctif TDD est couvert par
+`g85_full_graph_recorder_captures_pre_final_norm_hidden` et
+`g85_lm_head_consumes_the_already_normalized_graph_output`. Les valeurs
+de cette première exécution (dont les ratios proches de 1) sont donc
+supersédées et ne doivent pas être utilisées pour conclure.
+
+**Exécution corrigée faisant foi** : `g8_5_full_graph_natural_vs_injected`,
+sur le harnais corrigé au commit `79d2de3323d1a6fe2f987541f138c0f5b40d733f`,
+republiée par `730866cd17aa6f03d15466a102c566ccabd413d0`, exit 0,
+4 584 s (1 h 16 min 27 s), journal
+`issue-57-g8-g85-g3-variants-run-a-2026-12-01.json` et console
+`issue-57-g8-g85-g3-variants-run-a-console-2026-12-01.txt`. Le HEAD
+actuel `36db728d33fc0fa0c4113321dedbf906a1e9cfc7` ajoute ensuite du
+formatage, les artefacts republiés et un test non-identitaire de
+`final_norm` ; aucun changement sémantique du chemin exécuté n'intervient
+après `79d2de3`.
 
 Harnais : forward causal complet (embed → 40 couches → `final_norm` →
-`lm_head`) du prompt épinglé (`prefill`) et des 3 prompts G3 (`g3_p8`,
-`g3_p16`, `g3_p31`), deux bras — **naturel** (routage Claymore) et
-**injecté** (plan d'experts amont substitué à chaque couche via
-`FullGraphRecorder`, swap vérifié par tests unitaires) — sous SdpaBf16
-(informatif ici, le gating G8.4 reste celui de §4) et F32. Référence
-cumulative : `layer_output` amont par couche (résidu complet) et
-`lm_head_logits` amont. **Caractérisation seule : aucune borne assertée,
-jamais gated.**
+`lm_head`) du prompt épinglé (`prefill`) et des trois prompts G3
+(`g3_p8`, `g3_p16`, `g3_p31`), bras **naturel** (routage Claymore)
+et bras **injecté** (plan amont substitué à chacune des 40 couches,
+compteur de swaps vérifié), en SdpaBf16 et F32. Les sorties de chaque
+couche, les états GDN/KV et les logits sont comparés aux références
+amont. La métrique de synthèse est le pire `relL2` sur ces sorties,
+états et logits, par prompt et par bras. **Caractérisation seule :
+aucune borne assertée, jamais gated.**
 
-Pires `relL2` cumulés (dernière couche incluse, SdpaBf16 ; F32 entre
-parenthèses) :
+| prompt | SdpaBf16 naturel | SdpaBf16 injecté | ratio | F32 naturel | F32 injecté | ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| `prefill` | 0,773327 | 0,242454 | 3,190 | 0,806586 | 0,322898 | 2,498 |
+| `g3_p8` | 0,616229 | 0,192354 | 3,204 | 0,587545 | 0,255121 | 2,303 |
+| `g3_p16` | 0,506977 | 0,167706 | 3,023 | 0,484322 | 0,207725 | 2,332 |
+| `g3_p31` | 0,435895 | 0,121088 | 3,600 | 0,436834 | 0,165917 | 2,633 |
 
-| sub-passe | naturel | injecté | ratio naturel/injecté |
-|---|---|---|---|
-| `prefill` | 4,879 (4,949) | 4,976 (5,014) | 0,980 (0,987) |
-| `g3_p8` | 5,880 (5,857) | 5,878 (5,911) | 1,000 (0,991) |
-| `g3_p16` | 6,929 (6,938) | 6,953 (6,965) | 0,997 (0,996) |
-| `g3_p31` | 5,986 (5,983) | 5,904 (5,914) | 1,014 (1,012) |
+Ces ratios comparent les pires valeurs agrégées de chaque bras ; ils ne
+prétendent pas comparer un même tenseur/layer précis. Les lignes brutes
+per-métrique et par couche sont publiées dans le JSON. La lecture
+concordante de ces lignes confirme que, pour chaque famille mesurée
+(`layer_output`, états GDN, KV et logits), les maxima naturels sont
+supérieurs aux maxima injectés. **Le routage naturel contribue donc
+matériellement à l'amplification cumulative** (facteur 3,02–3,60 en
+SdpaBf16 sur les quatre prompts), contrairement à la conclusion tirée
+des journaux antérieurs. Cependant le bras injecté conserve une
+divergence non nulle (pire 0,121–0,242 en SdpaBf16 ; 0,166–0,323 en F32) :
+le routage naturel n'est donc pas l'unique source de l'écart à l'amont.
 
-**Constat central : injecter le routage amont complet ne réduit pas la
-divergence cumulative (ratio 0,98–1,01 sur les 8 comparaisons).**
-L'amplification plein-graphe documentée par G3/G7 n'est donc **pas**
-attribuable au seul choix de routage naturel : elle est produite par la
-chaîne numérique complète (chaîne résiduelle BF16/SDPA sur 40 couches —
-le rapport de normes au point de pire écart atteint 5,5–6,8 dans les
-**deux** bras). Revendiquer que « toute l'amplification vient du routage
-naturel » serait faux au sens de cette mesure ; l'inverse (routage
-naturel innocent) n'est pas non plus établi : les deux bras divergent
-l'un et l'autre fortement de l'amont, et le point 2 de l'audit demandait
-justement cette comparaison avant toute conclusion.
+La campagne comporte **64 forwards complets** : 4 prompts ×
+{naturel, injecté} × {SdpaBf16, F32}, plus 4 prompts × 12 variantes
+SdpaBf16 sous routage amont injecté à chaque couche. Les 12 variantes
+reprennent les familles G3 : quatre perturbations ULP BF16 des logits
+routeur (seeds 1/2, ±1 ULP, L00), quatre ordres de réduction du routeur
+(bloqué 64/256, pairwise, inverse), et quatre perturbations ULP BF16 de
+l'entrée de L00. Référence : baseline injectée du même prompt.
 
-Dernière ligne des logits (SdpaBf16) : `relL2` naturel 0,26–0,40 vs
-injecté 0,13–0,25 ; top-1 concordant dans le bras injecté sur les trois
-prompts G3 (1340/1340, 198/198, 12/12) mais divergent sur le prompt
-épinglé (9707 vs 198, **aussi bien naturel qu'injecté**) — cohérent avec
-la divergence des logits du prompt épinglé déjà documentée en G7.5 ;
-recouvrement top-10 5–9/10 (injecté) contre 2–5/10 (naturel).
+- Les huit variantes routeur (logits ULP et ordres de réduction) donnent
+  un delta exactement nul sur les quatre prompts : le plan amont reste
+  appliqué, les logits perturbés ne peuvent pas le remplacer.
+- Les quatre variantes d'entrée L00 donnent des deltas non nuls ; leur
+  pire `relL2` varie de 0,0576 à 0,3612. À routage fixé, la perturbation
+  de l'opérande initial se propage dans la chaîne résiduelle.
 
-**Campagne G3 de variantes sous routage injecté (commits `a6db8f2`..`c67ef25`,
-exécutée sur `c67ef25313`/`bb14a99103`, exit 0, 4 915 s, journal
-`issue-57-g8-g85-g3-variants-run-a-2026-12-01.json`, 13 552 lignes)** :
-64 forwards complet = 4 prompts (épinglé + 3 G3) × {naturel, injecté} ×
-{SdpaBf16, F32} + 4 prompts × 12 variantes SdpaBf16 sous **routage amont
-injecté à chacune des 40 couches** (affirmé par compteur de swaps dans le
-test). Les 12 variantes = 4 perturbations ULP BF16 des logits du routeur
-(seeds 1/2, ±1 ULP), 4 ordres de réduction du produit scalaire du routeur
-(bloqué 64/256, pairwise, inverse), 4 perturbations ULP BF16 de l'entrée
-de L00. Référence : baseline injectée du même prompt. Résultats (pires
-`relL2` variante vs baseline injectée, jamais bornés) :
-
-- les 8 variantes routeur (logits ULP × 4, ordres × 4) donnent un delta
-  **exactement nul** sur les 4 prompts : sous routage amont injecté,
-  aucune substitution par un routage recalculé à partir des logits
-  perturbés n'est possible — la chaîne aval est bit à bit inchangée ;
-- les 4 variantes entrée L00 donnent des deltas non nuls (9,5e-2 à
-  3,6e-1 en pire) : à routage fixé, la sensibilité aux opérandes de la
-  couche 0 se propage dans la chaîne résiduelle — cohérent avec
-  l'attribution de l'amplification à la chaîne numérique (§5, premier
-  constat).
-
-Les comparaisons naturel vs injecté du bras historique sont **inchangées
-au bit près** (ratios 0,980–1,014) entre l'exécution `41e0fc1` et cette
-exécution `c67ef25` : déterminisme inter-versions du harnais. Le journal
-historique (`issue-57-g8-g85-run-a-2026-12-01.json`) est conservé
-inchangé ; la campagne est un artefact distinct. Mesures journalisées :
-sorties de couche (`full_graph`), états GDN/KV vs amont
-(`full_graph_state`), deltas variante/baseline (`g3_variant_delta`),
-logits + top-1/top-10 — distinction explicite `arm` naturel / injecté /
-g3_variant, `variant` par ligne.
+Le journal corrigé contient 13 552 enregistrements (13 552 objets
+`rows`, 201 453 lignes JSON après pretty-print), 0 non-fini et le
+processus termine avec exit 0. Le run G8.5 corrigé est une seule passe
+(`run-a`) ; l'exigence des deux passes s'applique au gate G8.4, pas à
+cette caractérisation G8.5. Le rapport G8.5 reste descriptif : aucun
+seuil d'acceptation n'a été ajouté et aucune décision architecte de
+clôture n'est présumée.
 
 Bras A3 naturel re-joués sur le HEAD final (exit 0) :
 `issue-57-g8-a3-natural-prefill-console-2026-12-01.txt`
@@ -243,10 +240,12 @@ les journaux publiés G3/G7 demeurent la référence.
   caractérisées par les runs amplification §4 (`g3_*` sous routage injecté :
   tout inside → les formules par couche ne reproduisent pas l'amplification)
   et des journaux publiés G3/G7. Le bras plein-graphe G8.5 (§5) précise
-  l'attribution : le routage n'est **pas** le moteur de l'amplification
-  cumulative (naturel ≈ injecté, ratio ≈ 1,0) ; la chaîne numérique complète
-  l'est. Ces écarts résiduels naturels ne sont ni résolus ni réduits par les
-  succès §4/§5 ; ils restent ouverts, documentés, et #57/#52 restent ouvertes.
+  l'attribution : le routage naturel **amplifie matériellement** l'écart
+  cumulatif par rapport au bras injecté (ratio des pires relL2 : 3,02–3,60
+  en SdpaBf16). Le bras injecté conserve toutefois un écart non nul à l'amont
+  (pire relL2 0,121–0,242), donc le routage n'est pas l'unique source.
+  G8.5 reste une caractérisation sans seuil d'acceptation ; les écarts
+  naturels ne sont pas corrigés et #57/#52 restent ouvertes.
 
 ## 9. Reproduction
 
@@ -257,7 +256,9 @@ rustc 1.100.0 (0ef1bc386 2026-11-09) / cargo 1.100.0 ; torch 2.12.0+cu130
 6.18.58.1-microsoft-standard-WSL2. Wall times : dumps ≈ 13 s/passe ;
 runs forcés ≈ 10 min/passe ; G8.5 902 s ; contrôles A3 44–57 s. Exit
 codes : tous 0 (lignes `G8_RUN-[AB]_EXIT`/`G85_EXIT`/`A3_EXIT` dans les
-consoles ou sorties de service).
+consoles ou sorties de service). Le rejeu G8.5 corrigé avec variantes a
+pris 4 584 s (1 h 16 min 27 s) ; l'ancienne exécution 902 s est historique
+et ses mesures sont invalidées par le défaut de double normalisation.
 
 Refs fixes (jamais `git rev-parse HEAD`, qui dérive avec les commits de code) :
 `CLAYMORE_M11_G8_PROTOCOL_SHA=53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09` et
@@ -356,10 +357,10 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `docs/audits/logs/issue-57-g8-run-b-console-2026-12-01.txt` | `5e2d48ba409c1ce39527cf5c237f1fa51aa3b33247fccfc09a36e388724b091a` |
 | `docs/audits/logs/issue-57-g8-run-a-2026-12-01.json` | `a5f74dfb4fb64560291a42fa030641340fe483aacafce0c53a22073d763f9d9e` |
 | `docs/audits/logs/issue-57-g8-run-b-2026-12-01.json` | `a1db66541ac5f4aa4bc73f5bd180a16eb5ab651e11ec9be8c2105a171118db29` |
-| `docs/audits/logs/issue-57-g8-g85-run-a-console-2026-12-01.txt` | `7d8b56fb259ac35814bd2074934d92189384ce3cb752f92c59f25f95d4a6d0bc` |
-| `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json` (bras historique, conservé) | `2c1a84fd4bad33abdcd08c26da7c70b6fcd8f4e61b982af7baa852ef16517c82` |
-| `docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-console-2026-12-01.txt` | `f1d37491325141a305c445c788cc44692600291bdee5151704fa5fe1950c39e7` |
-| `docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-2026-12-01.json` (campagne 12 variantes) | `acf84546c4ba4c57c34c2df262cf83217b6284ae94b5608544727aeb38cd2f15` |
+| `docs/audits/logs/issue-57-g8-g85-run-a-console-2026-12-01.txt` (historique, non probant) | `7d8b56fb259ac35814bd2074934d92189384ce3cb752f92c59f25f95d4a6d0bc` |
+| `docs/audits/logs/issue-57-g8-g85-run-a-2026-12-01.json` (historique, non probant) | `2c1a84fd4bad33abdcd08c26da7c70b6fcd8f4e61b982af7baa852ef16517c82` |
+| `docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-console-2026-12-01.txt` (rejeu corrigé) | `6337367292a103f2252c230edbea5e0da25ee8a18b367db05b40f6b9ce81fff2` |
+| `docs/audits/logs/issue-57-g8-g85-g3-variants-run-a-2026-12-01.json` (rejeu corrigé, 13 552 enregistrements) | `627b07144ce870ea78800829a121e5484c5a3dab5d1d82f02f042544a1ccf171` |
 | `docs/audits/logs/issue-57-g8-a3-natural-prefill-console-2026-12-01.txt` | `48d5c27addc002f7536624e589c57520c3c07c8989dbe1d3e025e2063ddade3c` |
 | `docs/audits/logs/issue-57-g8-a3-sdpa-console-2026-12-01.txt` | `eb94072024f5b780575666a91935127055da9aed44a25204e10bb6e5b4ff60c0` |
 | `docs/audits/logs/issue-57-g8-a3-pinned-console-2026-12-01.txt` | `cf7e842cdfaa31099694f216063ae89f01c4d1c65085f71b1068b940c6d7acea` |
@@ -368,7 +369,7 @@ précédente sans logits est archivée hors repo sous `*.nologits`) :
 | `tools/m11/g8_dump.py` (version avec logits `lm_head` par sub-passe) | `d1f0d0d3d30c2bc0a9ab448de8879f04ff7bf9142306b8381e7584f046d82031` |
 | `tools/m11/g8_report.py` (gate d'exhaustivité durci, fail-closed sur artefacts) | `9427f29eb76e1d990e084094616fd30511bd5a5484c11b0aa23a07add3d6677e` |
 | `tools/m11/g8_pinned_digests.json` | `37a9d82829f09a295fb9dd86fbdcc7f524adaccb3bc197dd0ea221b43ad8e3cb` |
-| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (avec bras G8.5 + campagne G3 de variantes, fmt inclus) | `b407fbcadceccaeb48903f32a7b828a0153b03126090075c11faa7407f6c3226` |
+| `crates/claymore-model-clover/tests/issue_57_g8_forced_layer.rs` (HEAD audité, fmt + tests finaux inclus) | `5178d529615ebc384ae273c76e0e8d67c2bb7ddea30b0cf0e05f682d63c0ae48` |
 | dump `run-a.manifest.json` (hors repo, 2 486 entrées) | `13167ec5588c0ec14af5078b0c0064fdd9f8ab473cd4a887755f9e6d70eeca70` |
 | dump `run-b.manifest.json` (hors repo, 2 486 entrées) | `02062871209c659a26a92fe1b459d017e48a7d8fde41373a726b2f823ae46519` |
 
@@ -382,15 +383,20 @@ déterminisme de bout en bout établi.
 ## 10. Verdict
 
 **G8.4 SATISFAIT** — sur les deux passes indépendantes (`run-a`, `run-b`),
-avec le code harnais commité (`c4020bdff9`/`9939f99338`) : 700 paires gated
-SdpaBf16 par passe — exactement la matrice `g8_4_matrix` publiée et
-recalculée, **0 paire hors `relL2 ≤ 2⁻⁷`**, worst `relL2 = 3.992538e-3`
-(identique au bit près sur les deux passes), 0 non-fini. Les tolérances n'ont
-été relâchées à aucun moment (borne en dur dans le harnais). G8.5 exécuté
-comme bras plein-graphe réel : l'injection du routage amont ne réduit pas la
-divergence cumulative (ratio 0,98–1,01) — l'amplification n'est pas
-attribuable au seul routage naturel (§5). Preuve restreinte au périmètre
-G8.2/G8.3 : exactitude arithmétique par couche sous entrée/états/routage
-amont forcés ; elle ne s'étend pas au comportement naturel, dont les
-divergences causales G3/G7 restent **ouvertes et non résolues** (§5, §8).
-#57 et #52 restent ouvertes ; PR #70 maintenue en draft.
+700 paires gated SdpaBf16 par passe, exactement la matrice `g8_4_matrix`,
+**0 paire hors `relL2 ≤ 2⁻⁷`**, worst `relL2 = 3.992538e-3`
+(identique au bit près entre les deux passes), 0 non-fini. Aucune tolérance
+n'a été relâchée.
+
+**G8.5 exécuté et caractérisé, sans verdict binaire** : le rejeu corrigé
+plein-graphe sur le prompt épinglé et les trois prompts G3 montre que le
+routage naturel amplifie l'écart à l'amont par rapport au routage injecté
+(ratio des pires relL2 3,02–3,60 en SdpaBf16), mais que le bras injecté
+conserve un écart non nul. Les 12 variantes G3 sont exécutées ; aucune
+borne nouvelle n'est introduite et la décision architecte reste attendue.
+
+La preuve G8.2/G8.4 porte sur la fidélité arithmétique par couche sous
+entrée/états/routage amont forcés ; elle ne vaut pas conformité du
+comportement naturel. Les divergences naturelles G3/G7 restent ouvertes
+et non résolues (§5, §8). #57 et #52 restent ouvertes ; PR #70 maintenue
+en Draft.
