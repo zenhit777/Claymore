@@ -1569,3 +1569,7 @@ Le développement CUDA de Clover peut commencer sous C1–C4. G8.4 reste obligat
 Le rejeu corrigé full-graph rapporte, en `SdpaBf16`, les pires `relL2` naturel/injecté : `prefill` 0,773327 / 0,242454 (ratio 3,190), `g3_p8` 0,616229 / 0,192354 (3,204), `g3_p16` 0,506977 / 0,167706 (3,023), `g3_p31` 0,435895 / 0,121088 (3,600). En F32 informatif, les ratios sont 2,498, 2,303, 2,332 et 2,633. Ces ratios portent sur les maxima agrégés par bras et non sur le même tenseur/couche ; le bras injecté conserve un écart non nul à l'amont. Les premières mesures G8.5 invalidées par la capture post-`final_norm` et la double normalisation restent identifiées comme historiques non probantes.
 
 L'architecte retient l'interprétation d'une sensibilité du modèle BF16 : accumulation d'écarts par couche, amplifiée par les bascules discrètes de routage. Cette interprétation est **explicitement non démontrée** ; le plancher G3 naturel ne couvre qu'un point d'injection L00 alors que les arrondis interviennent à chaque couche, et les ratios comparent des maxima de bras. Aucun seuil d'acceptation G8.5 n'est introduit.
+
+### C6 — Préfixe long et portée des revendications
+
+Les tests d'étage CPU↔CUDA de #52 devront inclure une continuation après un préfixe long d'au moins 128 tokens, dont la longueur sera fixée avant la campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.
