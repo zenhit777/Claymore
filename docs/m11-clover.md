@@ -2,11 +2,11 @@
 
 ## Statut
 
-M11 est découpé en cinq incréments (#48 à #52). **M11.1 (#48) et M11.2 (#49) sont fusionnés dans `main` via #53 et #54. M11.3 (#50) est portée par la PR #55** ; verdict architecte APPROUVÉE AVEC AMENDEMENTS, B1 et N1 appliqués dans le HEAD #55 `af5ea07967fa5260b37353a39ab3e3c34e576380` ; CI stable + MSRV Rust 1.86 : 4/4 jobs `success` (runs #46197754683 et #46197758638). **M11.4 (#51) reste Draft sur la PR #56**, empilée sur #55 et synchronisée par merge commit `205c1203c64bd16cab55558d338d990a28de868c` avec le HEAD final #55. A1 (PAD/EOS explicites) et A2 (documentation/issue #57) sont appliqués ; A3 (rejeu checkpoint et différentiel après B1) reste à exécuter. HEAD #56 `3bebcefe4338fd96ce56f9b9c60a50cf2b458227`, base #55 `af5ea07967fa5260b37353a39ab3e3c34e576380`, CI stable + MSRV Rust 1.86 : 4/4 jobs `success` sur le HEAD de code (runs #46198228867 et #46198232714). Le HEAD documentaire 2858687d6fdad2015f64f2e2d5085d9f7203dbd6 est également vert 4/4 (runs #46198492784 et #46198498294). A2-B est tranchée et consignée dans `docs/audits/m11-architect-decisions.md`. La fidélité numérique amont n'est pas établie en routage naturel ; l'issue #57 est ouverte et bloque #52. Les issues #36 et #37 restent ouvertes, #37 étant aussi un prérequis de #52. M11.5 (#52) n'autorise aucun travail GPU avant les gates de fidélité, graphe unifié, CI, préflight et autorisation explicite ponctuelle du propriétaire.
+M11 est découpé en cinq incréments (#48 à #52). M11.1 (#48) et M11.2 (#49) sont fusionnés via #53 et #54. M11.3 (#50) et M11.4 (#51) sont fusionnés dans `main` via les PR #55 et #56 le 2026-11-29 (merge commits `a12ad0f5a9a26b94e20d28b1dca3984096c2999c` et `a8c8d82a57f7b63c1eefcfc025b0818b0e2eeb05`). La PR #70 a été fusionnée dans `main` le 2026-12-02 au commit `79bd4597cc206d1b7ea933a9593381f3c85c765b`. L'architecte a approuvé le contrat C1–C6 : le gate de fidélité est levé pour le développement CUDA de M11.5 sous ce contrat, sans valoir validation matérielle. #37 et #51 sont fermées ; #36 reste ouverte. #57 reste ouverte jusqu'à la fusion de la présente PR documentaire ; #52 reste ouverte avec ses propres conditions de validation matérielle. Le développement CUDA peut progresser sous C1–C6, mais aucune opération GPU/VRAM n'est autorisée par la présente PR et toute campagne matérielle reste soumise au gel SHA/PTX, à la CI stable + Rust 1.86, à la vérification checkpoint/driver, au préflight, au budget VRAM et à l'autorisation explicite ponctuelle du propriétaire.
 
 - PR #53 : `feat/m11-clover-foundation` → `main`, fusionnée le 2026-11-27.
 - PR #54 : `feat/m11-clover-cpu-primitives` → `main`, fusionnée le 2026-11-27.
-- PR #55 : `feat/m11-3-clover-moe` → `main`, ouverte ; CI et revue encore obligatoires.
+- PR #55 : `feat/m11-3-clover-moe` → `main`, fusionnée le 2026-11-29 (merge commit `a12ad0f5a9a26b94e20d28b1dca3984096c2999c`).
 - Issues de suivi M11.1 à M11.3 : #48 à #50.
 - Les tests M11.3 utilisent le backend CPU simulé ; aucun contexte CUDA ni aucune VRAM physique n'est initialisé.
 
@@ -95,7 +95,7 @@ Le crate `claymore-model-clover` n'introduit pas de dépendance vers le crate te
 
 Source d'implémentation : `modeling_clover_moe.py` à la révision `4b0402b65e523d0183a14c431955438714cb16ff`. Aucun kernel CUDA, benchmark ni accès VRAM n'est inclus.
 
-## M11.3 — routage MoE, coreset et résidence (PR #55 en revue)
+## M11.3 — routage MoE, coreset et résidence (PR #55 fusionnée)
 
 La PR #55 implémente l'issue #50 sans créer de runtime, scheduler ou gestionnaire mémoire parallèle.
 
@@ -110,13 +110,13 @@ La PR #55 implémente l'issue #50 sans créer de runtime, scheduler ou gestionna
 
 Les tests CPU/fakes couvrent les égalités, la projection BF16, le routage par batch, les lignes invalides, NaN, le calcul expert partagé, les plages de chunks, le chargement, l'annulation après transfert partiel, le rollback sur erreur de lecture, la pression mémoire, le refus d'éviction d'un expert en vol et l'ordre déterministe de préchargement.
 
-**État de validation :** les workflows `Format, test, and lint` et `Minimum supported Rust 1.86` sont verts sur le HEAD actuel de la PR #55 `15c9c539421df171e9ce4d15cca0d2489921382b` (runs #46194325301 et #46194321655, événements push et pull_request, 4/4 jobs `success`). Le commit depuis le HEAD de code `6677cc7` ne modifie que ce statut documentaire. La PR #55 reste ouverte pour validation architecturale et fusion ; aucune validation matérielle n'est revendiquée. Aucun test GPU, kernel CUDA ou benchmark n'est requis pour #50.
+**État de validation historique avant fusion :** les workflows `Format, test, and lint` et `Minimum supported Rust 1.86` étaient verts sur le HEAD de la PR #55 `15c9c539421df171e9ce4d15cca0d2489921382b` (runs #46194325301 et #46194321655, événements push et pull_request, 4/4 jobs `success`). La PR #55 a ensuite été fusionnée dans `main` le 2026-11-29 ; son implémentation est donc intégrée. Aucune validation matérielle n'est revendiquée. Aucun test GPU, kernel CUDA ou benchmark n'était requis pour #50.
 
 ## Contraintes d'intégration
 
 - Le seul runtime et orchestrateur de génération restent ceux de Claymore.
 - Les tenseurs et buffers restent possédés par les couches d'exécution et de mémoire ; le scheduler ne transporte que des identifiants.
-- Le streaming par shards/chunks, l'admission et la résidence/éviction des experts sont implémentés dans la PR #55 ; ils restent soumis à sa validation complète et à sa fusion avant d'être considérés comme livrés.
+- Le streaming par shards/chunks, l'admission et la résidence/éviction des experts ont été intégrés dans `main` via la PR #55 fusionnée le 2026-11-29.
 - Pas de fallback CPU implicite, cast implicite, FP16, quantification, multi-GPU ou benchmark M12 sans décision architecturale.
 - Toute opération CUDA sur RTX 5090 requiert un préflight, un budget annoncé et une autorisation explicite ponctuelle de l'utilisateur. Aucun agent ne peut consommer de VRAM sans cette autorisation.
 
@@ -134,7 +134,7 @@ Items de validation du rafraîchissement CPU-only (`docs/audits/prompts/m11.1-cp
 Aucun forward pass, aucune génération, aucun kernel CUDA ni aucune validation RTX 5090 n'est requis pour M11.1. La campagne RTX appartient à #52, après les incréments CPU. Voir `docs/audits/m11.1-final-replay-2026-11-26.md`, `docs/audits/m11.1-audit-corrections-2026-11-26.md` et `docs/audits/prompts/m11.1-cpu-evidence-refresh-agent.md`.
 
 
-## M11.4 — graphe et LowConfidence (en cours, branche `feat/m11-4-clover-lowconfidence`)
+## M11.4 — graphe et LowConfidence (PR #56 fusionnée)
 
 L'incrément M11.4 livre le graphe Clover, le backend CPU concret et la génération LowConfidence au-dessus de l'orchestrateur commun M9. La PR étend le contrat M9 pour lier chaque session à son adaptateur, router les notifications terminales, rendre le nettoyage observable et retentable, borner la rétention des sessions et typer les identifiants de tâches ; Gemma est migré vers cette API. Aucun runtime ni moteur de génération parallèle n'est créé.
 
@@ -153,7 +153,7 @@ Les pénalités présence/fréquence/répétition et les biais longueur/think-en
 
 **Première brique de chargement réel (commit `78c6918`) :** `CloverCheckpointInventory::read_bf16_range()` lit une plage d'éléments BF16 d'un tenseur indexé en s'appuyant sur les offsets Safetensors déjà validés. Chaque lecture est limitée à 8 MiB, vérifie le dtype et les bornes en éléments, et n'alloue ni le shard complet ni le tenseur complet. L'API retourne les motifs BF16 stockés sans conversion numérique ; le consommateur peut ainsi construire des lecteurs de matrices et des opérateurs en streaming. Les tests couvrent la lecture d'une plage, une plage hors limites et un nom de tenseur absent. Cette API ne constitue pas encore le backend d'exécution. Le nouveau `CloverCpuWeightStore` s'appuie sur ce lecteur pour effectuer le gather d'embeddings et les projections linéaires BF16 bias-free. Les projections accumulent en FP32, arrondissent en BF16 en sortie et lisent les matrices par tuiles de 8 MiB maximum. Les tests de fixture Safetensors vérifient l'embedding, la projection dense, la projection routeur (sortie BF16 élargie en FP32), RMSNorm zero-centered, les IDs hors vocabulaire ainsi que les erreurs de forme et de tenseur absent.
 
-**État livré :** le backend CPU concret charge les poids du checkpoint via le lecteur Safetensors par chunks bornés et exécute le graphe complet. La validation CPU sur le checkpoint authentique inclut désormais une génération LowConfidence multi-blocs ; voir les preuves de campagne ci-dessous et le dossier de préparation de revue. #51 reste ouverte jusqu'à revue Tech-Lead, arbitrage architecte et fusion de #56. Aucun contexte CUDA ni aucune VRAM ne sont initialisés dans cette validation.
+**État livré :** le backend CPU concret charge les poids du checkpoint via le lecteur Safetensors par chunks bornés et exécute le graphe complet. La validation CPU sur le checkpoint authentique inclut une génération LowConfidence multi-blocs ; voir les preuves de campagne ci-dessous et le dossier de préparation de revue. L'issue #51 et la PR #56 ont été fermées/fusionnées le 2026-11-29 ; cette implémentation est intégrée dans `main`. Aucun contexte CUDA ni aucune VRAM ne sont initialisés dans cette validation.
 
 ### Backend CPU concret et boucle LowConfidence de bout en bout (M11.4)
 
@@ -174,7 +174,7 @@ Les pénalités présence/fréquence/répétition et les biais longueur/think-en
 - `tests/m11_4_low_confidence.rs` — contrat LowConfidence de bout en bout sur le backend CPU réel (`CloverCpuBackend` + graphe complet 40 couches) : 15 tests, dont le rejet d'une pénalité dont l'empreinte ne correspond pas aux tenseurs nommés (`active_penalties_are_validated_and_executed_end_to_end`), l'exécution effective de la trajectoire pénalisée (le point le plus bas de la pénalité est atteint et modifie les logits), l'annulation pendant le streaming expert, terminale et nettoyée (`cancellation_during_expert_streaming_is_terminal_and_clears_state`), l'absence de tout forward quand la session est annulée avant son premier pas (`a_session_cancelled_before_its_first_step_runs_no_forward`), l'échec d'E/S expert terminal avec nettoyage (`expert_stream_io_failure_is_terminal_and_clears_state`), le refus avant tout forward d'un bloc dépassant le contexte, l'isolation de deux sessions à budgets indépendants et la égalité du rejeu causal incrémental avec un préfill en une passe : **16/16 verts** (la campagne postcorrective ajoute des scénarios de robustesse et le dossier de revue M9).
 - `tests/m11_4_upstream_differential.rs` + `tools/m11/gen_m114_reference.py` — différentiel de couches contre l'implémentation upstream épinglée, jouée sur CPU par PyTorch 2.12 pour le prompt `[151644, 872, 198, 9707]`, le préfill 4 tokens et la continuation d'un token, avec un échantillon stride-païen par tenseur et par couche et les agrégats de ligne complète (`absmax`, somme des carrés) : **les deux modes sont verts en 1569,14 s**. Mesures, politique de tolérance et divergences consignées dans [`docs/audits/m11.4-upstream-differential-2026-11-27.md`](audits/m11.4-upstream-differential-2026-11-27.md).
 
-**Limites assumées, mesurées plutôt que supposées.** En routage naturel, les jeux de 8 experts parmi 256 divergent de upstream à partir de la couche 3 (`preview`, `continuation`) et de la couche 1 (`prefill`) — 0 flip à la couche 0 — parce que le top-k sur des logits BF16 est discret sur des quasi-égalités ; le mode épinglé, qui injecte les identifiants et poids amont couche par couche, valide la chaîne numérique complète sur les 40 couches et reproduit le classement des logits (top-1 sur les 4 lignes de preview, recouvrement top-10 complet). La passe causale GDN dérive de l'upstream à mesure que l'état récurrent avance : l'écart élémentaire relatif passe de 1,7·10⁻³ à 5,2·10⁻² entre les couches 0 et 39, alors que la passe bidirectionnelle reste à 2,9·10⁻³ sur la même profondeur. La relecture du code épinglé montre que `causal_conv_silu` upstream utilise des produits dans le dtype d'entrée, une somme FP32, une SiLU FP32 et un cast final, ce que reproduit le chemin Rust ; l'explication initiale par un arrondi séparé de la somme était incorrecte. La cause résiduelle est à isoler dans la récurrence FP32 (`l2_normalize`, réductions `einsum`/`dot`, exponentielle et ordre d'accumulation). **La dérive est mesurée, pas corrigée** : elle reste une limite numérique connue de la référence CPU, à prendre en compte dans la définition du différentiel CPU/CUDA de M11.5 (#52) ; les tolérances de M11.4 ne constituent pas une parité bit à bit. Le code est exécuté exclusivement sur CPU ; aucun contexte CUDA et aucune VRAM ne sont initialisés. #51 reste ouverte.
+**Limites assumées, mesurées plutôt que supposées.** En routage naturel, les jeux de 8 experts parmi 256 divergent de upstream à partir de la couche 3 (`preview`, `continuation`) et de la couche 1 (`prefill`) — 0 flip à la couche 0 — parce que le top-k sur des logits BF16 est discret sur des quasi-égalités ; le mode épinglé, qui injecte les identifiants et poids amont couche par couche, valide la chaîne numérique complète sur les 40 couches et reproduit le classement des logits (top-1 sur les 4 lignes de preview, recouvrement top-10 complet). La passe causale GDN dérive de l'upstream à mesure que l'état récurrent avance : l'écart élémentaire relatif passe de 1,7·10⁻³ à 5,2·10⁻² entre les couches 0 et 39, alors que la passe bidirectionnelle reste à 2,9·10⁻³ sur la même profondeur. La relecture du code épinglé montre que `causal_conv_silu` upstream utilise des produits dans le dtype d'entrée, une somme FP32, une SiLU FP32 et un cast final, ce que reproduit le chemin Rust ; l'explication initiale par un arrondi séparé de la somme était incorrecte. La cause résiduelle est à isoler dans la récurrence FP32 (`l2_normalize`, réductions `einsum`/`dot`, exponentielle et ordre d'accumulation). **La dérive est mesurée, pas corrigée** : elle reste une limite numérique connue de la référence CPU. La décision du 2026-12-02 ne la transforme pas en parité naturelle ; elle la traite par le contrat C1–C6, avec G8.4 comme oracle dur et G8.5 comme caractérisation sans seuil. Le différentiel CPU/CUDA de M11.5 doit publier séparément les bras naturel et injecté ; les tolérances de M11.4 ne constituent pas une parité bit à bit. Le code est exécuté exclusivement sur CPU ; aucun contexte CUDA et aucune VRAM ne sont initialisés.
 
 ### Corrections de la revue technique (28/11, PR #56)
 
@@ -219,16 +219,52 @@ touchent pas à l'arithmétique — le différentiel le confirme. Détail comple
 
 Les défauts R1/R2 de résidence des experts ont été corrigés sur la branche de base M11.3 `feat/m11-3-clover-moe` (commit `6d56e63b71d25725f646cdbf8076a68a14196869`). Les défauts M9 P1/P2/P4/P5/P6/P7/P8/P10 ont été corrigés dans #56 (commit `b556a6704`) ; le complément P4 `58d1518` garde la notification pending, retente le nettoyage après échec et bloque la réclamation jusqu'au succès. Le test ajouté avant correction a échoué comme attendu sur le commit `ea364b8`, puis la CI est devenue verte sur le correctif `58d1518` (run #46164732897, stable + MSRV 1.86). La review thread P4 obsolète est résolue.
 
-La PR #56 reste Draft, non fusionnée et empilée sur #55. Les amendements A1–A3 du verdict architecte sont obligatoires avant fusion. Les arbitrages A2-B sont rendus ; les issues #36 et #37 restent ouvertes, et #57 suit la fidélité numérique naturelle/causale. M11.5 (#52) ne démarre qu'après fermeture de #57 ou dérogation chiffrée, réalisation de #37, gel CPU/CI, préflight et autorisation GPU explicite. Le dossier [`docs/audits/m11.4-review-readiness-2026-11-28.md`](audits/m11.4-review-readiness-2026-11-28.md) contient la matrice exigences #51 → implémentation → tests → preuves, les résultats CPU, les changements d'API et les décisions restantes.
+**État historique au 28/11/2026, avant les fusions #55/#56 et la clôture de #37 :** La PR #56 restait alors Draft, non fusionnée et empilée sur #55. Les amendements A1–A3 du verdict architecte sont obligatoires avant fusion. Les arbitrages A2-B sont rendus ; les issues #36 et #37 restent ouvertes, et le gate de fidélité #57 est levé pour le développement par la décision C1–C6 du 2026-12-02 ; #57 attend uniquement sa PR documentaire de clôture. #37 est fermée et ne constitue plus un prérequis ouvert de #52. Aucune campagne GPU/VRAM n'est autorisée sans les conditions matérielles propres à #52 et l'autorisation explicite ponctuelle du propriétaire. Le dossier [`docs/audits/m11.4-review-readiness-2026-11-28.md`](audits/m11.4-review-readiness-2026-11-28.md) contient la matrice exigences #51 → implémentation → tests → preuves, les résultats CPU, les changements d'API et les décisions restantes.
 
 
 ## Addendum architecte — verdicts du 28/11/2026
 
 - **#55 : APPROUVÉE AVEC AMENDEMENTS.** B1 (SiLU/sigmoid uniques) et N1 (tests de double release, cache hit/miss, streaming byte-exact, nommage précis) ont été appliqués. La CI doit être verte sur le nouveau HEAD avant fusion.
 - **#56 : APPROUVÉE AVEC AMENDEMENTS.** A1 impose PAD optionnel fourni uniquement par la requête ; A2 impose la requalification de toutes les revendications et l'ouverture de #57 ; A3 impose le rejeu checkpoint et différentiel après B1. La PR reste Draft jusqu'à satisfaction de ces amendements.
-- **Fidélité : non établie en routage naturel.** Jeux d'experts divergents dès L01 prefill / L03 preview-continuation ; top-1 différent sur 4/4 lignes de preview. Le top-1 amont de la ligne 1 est au rang 359 dans Claymore. Sur la voie causale GDN, l'erreur layer_output croît de 1,7e-3 à L00 à 5,2e-2 à L39 ; preview ≤ 4,9e-3. Le routage injecté concorde (top-1 identique, top-10 10/10) et ne prouve que le plumbing.
+- **Fidélité (constat historique du 28/11, avant G8) : non établie en routage naturel.** Jeux d'experts divergents dès L01 prefill / L03 preview-continuation ; top-1 différent sur 4/4 lignes de preview. Le top-1 amont de la ligne 1 est au rang 359 dans Claymore. Sur la voie causale GDN, l'erreur layer_output croît de 1,7e-3 à L00 à 5,2e-2 à L39 ; preview ≤ 4,9e-3. Le routage injecté concorde (top-1 identique, top-10 10/10) et ne prouve que le plumbing.
 - **LowConfidence threshold=0 :** le test exerce l'acceptation (la condition est strictement `confidence > threshold` et une softmax valide est positive), pas le fallback. Le fallback est exercé par threshold=1.0 ; le dossier doit le dire sans ambiguïté.
-- **#52 :** bloquée par #37 (graphe scheduler unique) et #57 (fidélité CPU/upstream). Aucun travail RTX 5090 sans gate et autorisation ponctuelle.
+- **#52 (état au 28/11/2026) :** alors bloquée par #37 et #57 ; cette photographie est supersédée par la clôture de #37 et la décision C1–C6 du 02/12/2026. Aucune campagne RTX 5090 sans les gates matériels et l'autorisation ponctuelle du propriétaire.
 
 
 **Audit Tech-Lead complémentaire :** le compteur diagnostique `gdn_committed_tokens` incrémente désormais uniquement les lignes valides du batch causal ; le test avec ligne invalide vérifie que l'état récurrent et le compteur restent cohérents. Correctif `f7ad046`, CI stable/MSRV verte sur le HEAD courant.
+
+
+## Contrat de fidélité CPU/upstream approuvé — décision architecturale du 2026-12-02
+
+La PR #70 est fusionnée dans `main` au commit `79bd4597cc206d1b7ea933a9593381f3c85c765b`. L'architecte a approuvé le contrat C1–C6 dans son commentaire du 2026-12-02 sur [l'issue #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136). Cette décision lève le gate de fidélité pour le développement CUDA de M11.5 ; elle ne ferme pas #57, ne valide pas #52 et n'autorise aucune opération GPU.
+
+
+### C1 — Gate dur G8.4
+
+Les **700 comparaisons** de la matrice G8.4 sous `SdpaBf16` restent l'oracle obligatoire des futurs tests d'étage CUDA : `relL2 ≤ 2⁻⁷` sur chaque paire couche × métrique. Résultat : zéro paire hors borne, pire `relL2 = 0,003992538`, et 700/700 mesures identiques au bit près entre les deux passes. Configuration, nombre, borne et mesures sont immuables. G8.4 doit être rejoué si l'arithmétique de la référence CPU Clover, la variante d'attention, le pin upstream ou le manifeste change. Les bornes CUDA de campagne doivent être pré-définies ; elles ne sont pas automatiquement héritées de G8.4.
+
+### C2 — Métriques d'état G7.5
+
+Les quatre métriques `gdn_conv_state`, `gdn_ssm_state`, `kv_key` et `kv_value` sont désormais `diagnostic_only`. Les résultats historiques restent publiés : G7.5 avait relevé **16 cas hors borne en SdpaBf16** et **12 en F32**. Ces dépassements ne sont ni effacés ni requalifiés en succès ; ils ne sont plus des critères bloquants automatiques. Cette décision n'est ni une amélioration numérique ni une satisfaction rétroactive de G7.5.
+
+### C3 — Sensibilité du routage
+
+Les quatre bornes approuvées, reprises exactement depuis l'artefact G5, sont `expert_set_divergence = 0.5`, `terminal_top1_disagreement = 0.75`, `terminal_top10_disagreement = 0.65` et `routing_layer_disagreement = 0.6954822954822955`. Aucune valeur n'est arrondie, recalculée ou élargie ; la valeur machine complète de la dernière borne est normative.
+
+### C4 — G8.5
+
+G8.5 reste une caractérisation sans seuil d'acceptation automatique. Toute comparaison naturelle future doit publier séparément les résultats du routage naturel et ceux du routage amont injecté. Les résultats injectés ne prouvent jamais la parité du routage naturel.
+
+### C5 — Variante d'attention
+
+`SdpaBf16` est la référence d'acceptation des futurs kernels CUDA. Le défaut de production reste `F32` ; cette décision ne change pas le dtype par défaut et n'autorise pas un basculement implicite vers `SdpaBf16`. Toute évolution du défaut de production nécessite une décision architecturale distincte.
+
+### C6 — Préfixe long et portée des revendications
+
+Les tests d'étage CPU↔CUDA de #52 devront inclure une continuation après un préfixe long d'au moins 128 tokens, dont la longueur sera fixée avant la campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.
+
+### Limites de preuve et conditions M11.5
+
+G8.4 couvre un checkpoint authentique et quatre prompts de 32 tokens maximum ; aucun préfixe long n'a été testé. Les 60 paires GDN de preview comparent 0 à 0 et attestent seulement le caractère read-only. La seule sous-passe avec préfixe non vide est une continuation d'un token après un préfixe de quatre tokens. Les divergences naturelles demeurent observées ; leur interprétation comme sensibilité du modèle BF16 est retenue mais explicitement non démontrée.
+
+Le développement CUDA de Clover peut commencer sous C1–C6. G8.4 reste obligatoire et aucune tolérance ne peut être élargie après mesure. Toute opération consommant de la VRAM exige une autorisation explicite et ponctuelle du propriétaire. Cette PR documentaire n'autorise aucune campagne GPU ni RTX 5090. Les validations matérielles de #52 restent soumises à leurs propres conditions, notamment gel SHA/PTX, CI stable + Rust 1.86, vérification checkpoint/driver, préflight, budget VRAM et autorisation de session.

@@ -87,7 +87,47 @@ Le PAD est Option<u32>, fourni uniquement par la requête / host depuis generati
 
 ## Gates de fidélité et de M11.5
 
-- Issue #57 suit la conformité numérique amont : routage naturel et arithmétique GDN causale. Elle est un prérequis obligatoire de #52.
-- Issue #37 reste ouverte et est également un prérequis de #52 : l'isolation typée des TaskId livrée par M11.4 ne remplace pas le graphe unique transfert/prefetch/diffusion.
+- Issue #57 : le gate de fidélité est remplacé par le contrat C1–C6 approuvé le 2026-12-02 et levé pour le développement CUDA de #52. #57 reste ouverte en attente de la PR documentaire de clôture.
+- Issue #37 est fermée ; elle ne constitue plus un prérequis ouvert de #52.
 - Issue #36 reste ouverte jusqu'à intégration de l'appel de réclamation dans le host et test de croissance multi-sessions au niveau ScheduledRuntime.
 - Aucune validation CUDA/VRAM n'est incluse dans ces décisions ; toute session matérielle requiert une autorisation explicite ponctuelle du propriétaire.
+
+## C1–C6 — Contrat de fidélité CPU/upstream Clover (décision du 2026-12-02)
+
+**Autorité :** décision écrite de l'architecte sur [l'issue #57, commentaire du 2026-12-02](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70 au commit `79bd4597cc206d1b7ea933a9593381f3c85c765b`. Cette décision remplace le gate de fidélité antérieur pour le développement M11.5. Elle ne ferme pas #57 et ne vaut pas validation matérielle de #52.
+
+
+### C1 — Gate dur G8.4
+
+Les **700 comparaisons** de la matrice G8.4 sous `SdpaBf16` restent l'oracle obligatoire des futurs tests d'étage CUDA : `relL2 ≤ 2⁻⁷` sur chaque paire couche × métrique. Résultat : zéro paire hors borne, pire `relL2 = 0,003992538`, et 700/700 mesures identiques au bit près entre les deux passes. Configuration, nombre, borne et mesures sont immuables. G8.4 doit être rejoué si l'arithmétique de la référence CPU Clover, la variante d'attention, le pin upstream ou le manifeste change. Les bornes CUDA de campagne doivent être pré-définies ; elles ne sont pas automatiquement héritées de G8.4.
+
+### C2 — Métriques d'état G7.5
+
+Les quatre métriques `gdn_conv_state`, `gdn_ssm_state`, `kv_key` et `kv_value` sont désormais `diagnostic_only`. Les résultats historiques restent publiés : G7.5 avait relevé **16 cas hors borne en SdpaBf16** et **12 en F32**. Ces dépassements ne sont ni effacés ni requalifiés en succès ; ils ne sont plus des critères bloquants automatiques. Cette décision n'est ni une amélioration numérique ni une satisfaction rétroactive de G7.5.
+
+### C3 — Sensibilité du routage
+
+Les quatre bornes approuvées, reprises exactement depuis l'artefact G5, sont `expert_set_divergence = 0.5`, `terminal_top1_disagreement = 0.75`, `terminal_top10_disagreement = 0.65` et `routing_layer_disagreement = 0.6954822954822955`. Aucune valeur n'est arrondie, recalculée ou élargie ; la valeur machine complète de la dernière borne est normative.
+
+### C4 — G8.5
+
+G8.5 reste une caractérisation sans seuil d'acceptation automatique. Toute comparaison naturelle future doit publier séparément les résultats du routage naturel et ceux du routage amont injecté. Les résultats injectés ne prouvent jamais la parité du routage naturel.
+
+### C5 — Variante d'attention
+
+`SdpaBf16` est la référence d'acceptation des futurs kernels CUDA. Le défaut de production reste `F32` ; cette décision ne change pas le dtype par défaut et n'autorise pas un basculement implicite vers `SdpaBf16`. Toute évolution du défaut de production nécessite une décision architecturale distincte.
+
+### Limites de preuve et conditions M11.5
+
+G8.4 couvre un checkpoint authentique et quatre prompts de 32 tokens maximum ; aucun préfixe long n'a été testé. Les 60 paires GDN de preview comparent 0 à 0 et attestent seulement le caractère read-only. La seule sous-passe avec préfixe non vide est une continuation d'un token après un préfixe de quatre tokens. Les divergences naturelles demeurent observées ; leur interprétation comme sensibilité du modèle BF16 est retenue mais explicitement non démontrée.
+
+Le développement CUDA de Clover peut commencer sous C1–C6. G8.4 reste obligatoire et aucune tolérance ne peut être élargie après mesure. Toute opération consommant de la VRAM exige une autorisation explicite et ponctuelle du propriétaire. Cette PR documentaire n'autorise aucune campagne GPU ni RTX 5090. Les validations matérielles de #52 restent soumises à leurs propres conditions, notamment gel SHA/PTX, CI stable + Rust 1.86, vérification checkpoint/driver, préflight, budget VRAM et autorisation de session.
+
+
+Le fichier `docs/audits/fixtures/issue57-g7-5-architect-decision-2026-12-01.json` porte désormais la décision amendée du 2026-12-02 : les quatre métriques sont `diagnostic_only`. L'original du 2026-12-01 est préservé byte pour byte dans `docs/audits/fixtures/issue57-g7-5-architect-decision-original-2026-12-01.json` et couvert par un test de non-régression. Les journaux, mesures et empreintes expérimentales ne sont pas modifiés ; les comparaisons dérivées sont régénérées selon la décision courante.
+
+Les ratios G8.5 sont des ratios de maxima agrégés par bras, pas des comparaisons d'un même tenseur/couche ; le bras injecté conserve un écart non nul. L'interprétation architecturale de sensibilité BF16 est retenue mais non démontrée.
+
+### C6 — Préfixe long et portée des revendications
+
+Les tests d'étage CPU↔CUDA de #52 devront inclure une continuation après un préfixe long d'au moins 128 tokens, dont la longueur sera fixée avant la campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.

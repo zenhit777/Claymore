@@ -1,6 +1,6 @@
 # Issue #57 — G8 : dossier d'exécution du différentiel de fidélité numérique (2026-12-01)
 
-Statut : **G8.4 exécuté ; dossier en réconciliation avant décision architecturale**. Le protocole a été appliqué tel que
+Statut : **G8.4 satisfait ; G8.5 caractérisé ; contrat C1–C6 approuvé par l'architecte le 2026-12-02**. Le protocole a été appliqué tel que
 pré-enregistré : commit `53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09`,
 `docs/audits/issue57-g8-preregistration-2026-12-01.md`.
 
@@ -252,7 +252,10 @@ les journaux publiés G3/G7 demeurent la référence.
   en SdpaBf16). Le bras injecté conserve toutefois un écart non nul à l'amont
   (pire relL2 0,121–0,242), donc le routage n'est pas l'unique source.
   G8.5 reste une caractérisation sans seuil d'acceptation ; les écarts
-  naturels ne sont pas corrigés et #57/#52 restent ouvertes.
+  naturels ne sont pas corrigés. La décision architecturale C1–C6 du 2026-12-02
+  lève le gate de fidélité pour le développement M11.5 ; #57 reste ouverte
+  uniquement en attente de sa PR documentaire et #52 reste ouverte pour ses
+  propres travaux et conditions matérielles.
 
 ## 9. Reproduction
 
@@ -404,7 +407,7 @@ confondre les statistiques échantillonnées et full-tensor. Le routage naturel
 amplifie l'écart à l'amont par rapport au routage injecté (ratio des pires
 relL2 3,02–3,60 en SdpaBf16), mais le bras injecté conserve un écart non nul.
 Les 12 variantes G3 sont exécutées ; aucune borne nouvelle n'est introduite
-et la décision architecte reste attendue.
+et la décision architecte du 2026-12-02 est rendue et consignée en §12.
 
 La preuve G8.2/G8.4 porte sur la fidélité arithmétique par couche sous
 entrée/états/routage amont forcés ; elle ne vaut pas conformité du
@@ -463,3 +466,46 @@ full-tenseur existante.
 **Aucun écart A3/crosswalk à signaler.** La réconciliation des domaines
 A3/G8.5 est exécutée et documentée ; le verdict numérique G8.5 reste une
 caractérisation, sans seuil d'acceptation ni décision architecturale présumée.
+
+## 12. Décision architecturale post-G8 — contrat C1–C6 (2026-12-02)
+
+L'architecte a rendu sa décision écrite sur [l'issue #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70. Cette section met à jour le statut décisionnel du présent rapport ; elle ne modifie aucun résultat, journal, manifeste de mesure ni empreinte expérimentale. Le fixture de décision G7.5 est amendé conformément à C2 ; son original du 2026-12-01 est archivé séparément. Les deux fixtures de comparaison dérivées sont régénérées sans altérer les journaux sources.
+
+
+
+### C1 — Gate dur G8.4
+
+Les **700 comparaisons** de la matrice G8.4 sous `SdpaBf16` restent l'oracle obligatoire des futurs tests d'étage CUDA : `relL2 ≤ 2⁻⁷` sur chaque paire couche × métrique. Résultat : zéro paire hors borne, pire `relL2 = 0,003992538`, et 700/700 mesures identiques au bit près entre les deux passes. Configuration, nombre, borne et mesures sont immuables. G8.4 doit être rejoué si l'arithmétique de la référence CPU Clover, la variante d'attention, le pin upstream ou le manifeste change. Les bornes CUDA de campagne doivent être pré-définies ; elles ne sont pas automatiquement héritées de G8.4.
+
+### C2 — Métriques d'état G7.5
+
+Les quatre métriques `gdn_conv_state`, `gdn_ssm_state`, `kv_key` et `kv_value` sont désormais `diagnostic_only`. Les résultats historiques restent publiés : G7.5 avait relevé **16 cas hors borne en SdpaBf16** et **12 en F32**. Ces dépassements ne sont ni effacés ni requalifiés en succès ; ils ne sont plus des critères bloquants automatiques. Cette décision n'est ni une amélioration numérique ni une satisfaction rétroactive de G7.5.
+
+### C3 — Sensibilité du routage
+
+Les quatre bornes approuvées, reprises exactement depuis l'artefact G5, sont `expert_set_divergence = 0.5`, `terminal_top1_disagreement = 0.75`, `terminal_top10_disagreement = 0.65` et `routing_layer_disagreement = 0.6954822954822955`. Aucune valeur n'est arrondie, recalculée ou élargie ; la valeur machine complète de la dernière borne est normative.
+
+### C4 — G8.5
+
+G8.5 reste une caractérisation sans seuil d'acceptation automatique. Toute comparaison naturelle future doit publier séparément les résultats du routage naturel et ceux du routage amont injecté. Les résultats injectés ne prouvent jamais la parité du routage naturel.
+
+### C5 — Variante d'attention
+
+`SdpaBf16` est la référence d'acceptation des futurs kernels CUDA. Le défaut de production reste `F32` ; cette décision ne change pas le dtype par défaut et n'autorise pas un basculement implicite vers `SdpaBf16`. Toute évolution du défaut de production nécessite une décision architecturale distincte.
+
+### Limites de preuve et conditions M11.5
+
+G8.4 couvre un checkpoint authentique et quatre prompts de 32 tokens maximum ; aucun préfixe long n'a été testé. Les 60 paires GDN de preview comparent 0 à 0 et attestent seulement le caractère read-only. La seule sous-passe avec préfixe non vide est une continuation d'un token après un préfixe de quatre tokens. Les divergences naturelles demeurent observées ; leur interprétation comme sensibilité du modèle BF16 est retenue mais explicitement non démontrée.
+
+Le développement CUDA de Clover peut commencer sous C1–C6. G8.4 reste obligatoire et aucune tolérance ne peut être élargie après mesure. Toute opération consommant de la VRAM exige une autorisation explicite et ponctuelle du propriétaire. Cette PR documentaire n'autorise aucune campagne GPU ni RTX 5090. Les validations matérielles de #52 restent soumises à leurs propres conditions, notamment gel SHA/PTX, CI stable + Rust 1.86, vérification checkpoint/driver, préflight, budget VRAM et autorisation de session.
+
+
+### G8.5 : résultats et interprétation
+
+En `SdpaBf16`, les pires `relL2` naturel/injecté sont 0,773327/0,242454 (`prefill`), 0,616229/0,192354 (`g3_p8`), 0,506977/0,167706 (`g3_p16`) et 0,435895/0,121088 (`g3_p31`), soit des ratios de maxima 3,190 ; 3,204 ; 3,023 ; 3,600. En F32 informatif, les ratios sont 2,498 ; 2,303 ; 2,332 ; 2,633. Ces ratios comparent les maxima agrégés des bras et non le même tenseur/couche ; le bras injecté garde un écart non nul à l'amont. Les anciennes mesures issues de la capture après `final_norm` et de la double normalisation restent historiques, explicitement invalidées.
+
+L'interprétation architecturale retenue est une sensibilité du modèle BF16 avec accumulation par couche et amplification par les bascules discrètes du routage. Elle est **retenue mais non démontrée**. Le plancher G3 naturel ne couvre qu'un point d'injection L00.
+
+### C6 — Préfixe long et portée des revendications
+
+Un seul checkpoint authentique et quatre prompts de 32 tokens maximum ont été utilisés ; aucun préfixe long n'est couvert. Les 60 paires GDN de preview comparent 0 à 0 (invariance/read-only) ; seule la continuation a un préfixe non vide, quatre tokens suivis d'un token. Les tests d'étage CPU↔CUDA de #52 doivent ajouter une continuation après un préfixe long d'au moins 128 tokens, fixé avant campagne. Aucune revendication de serving n'est permise sans extension CPU de G8 à ce même préfixe.
