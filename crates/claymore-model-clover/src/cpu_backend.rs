@@ -359,8 +359,10 @@ impl<D: Device> CloverCpuBackend<D> {
         ssm_state: &[f32],
         committed_tokens: usize,
     ) -> Result<(), String> {
-        let state = self.gdn[layer]
-            .as_mut()
+        let state = self
+            .gdn
+            .get_mut(layer)
+            .and_then(Option::as_mut)
             .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
         let conv_width = self.gdn_channels * (self.kernel_width - 1);
         let ssm_width = self.gdn_dims.value_heads * self.gdn_dims.value_dim * self.gdn_dims.key_dim;
@@ -396,8 +398,10 @@ impl<D: Device> CloverCpuBackend<D> {
         values: &[f32],
         tokens: usize,
     ) -> Result<(), String> {
-        let state = self.kv[layer]
-            .as_mut()
+        let state = self
+            .kv
+            .get_mut(layer)
+            .and_then(Option::as_mut)
             .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
         let row_width = self
             .config
