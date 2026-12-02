@@ -1,5 +1,6 @@
 use claymore_api::server::{LocalHttpConfig, LocalHttpServer, ServerError};
 use claymore_api::{ApiError, GeneratedText, InferenceBackend, ModelDescriptor, NormalizedRequest};
+use claymore_runtime::CancellationToken;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
@@ -14,7 +15,14 @@ impl InferenceBackend for Backend {
         }]
     }
 
-    fn generate(&mut self, _: &NormalizedRequest) -> Result<GeneratedText, ApiError> {
+    fn generate(
+        &mut self,
+        _: &NormalizedRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<GeneratedText, ApiError> {
+        if cancellation.is_cancelled() {
+            return Err(ApiError::Cancelled);
+        }
         Ok(GeneratedText {
             text: "local answer".into(),
             input_tokens: 2,
@@ -36,6 +44,14 @@ fn server(key: Option<&str>, max_body: usize) -> LocalHttpServer<Backend> {
 }
 
 fn exchange(server: &mut LocalHttpServer<Backend>, request: &str) -> String {
+    exchange_with_cancellation(server, request, CancellationToken::new())
+}
+
+fn exchange_with_cancellation(
+    server: &mut LocalHttpServer<Backend>,
+    request: &str,
+    cancellation: CancellationToken,
+) -> String {
     let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
     client.write_all(request.as_bytes()).unwrap();
     // The kernel may not have finished processing the handshake ACK when the
@@ -43,7 +59,7 @@ fn exchange(server: &mut LocalHttpServer<Backend>, request: &str) -> String {
     // pending connection. Pump until the request is actually served.
     let mut served = false;
     for _ in 0..1_000 {
-        if server.serve_one().unwrap() {
+        if server.serve_one_with_cancellation(cancellation.clone()).unwrap() {
             served = true;
             break;
         }
@@ -165,4 +181,18 @@ fn content_type_must_be_application_json_not_a_prefix_match() {
     );
     let response = exchange(&mut server, &request);
     assert!(response.starts_with("HTTP/1.1 415"));
+}
+
+#[test]
+fn caller_can_cancel_an_in_flight_http_request_cooperatively() {
+    let mut server = server(None, 1024);
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\\r\\nHost: localhost\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+        body.len(), body
+    );
+    let response = exchange_with_cancellation(&mut server, &request, cancellation);
+    assert!(response.starts_with("HTTP/1.1 499"));
 }
