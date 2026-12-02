@@ -219,7 +219,70 @@ def require_identical_manifests(first: dict, second: dict) -> dict:
     result = manifest_diff(first, second)
     if result["status"] != "identical":
         raise ValueError(f"manifest drift: {result['drift']}")
+    drift = provenance_drift(first, second)
+    if drift:
+        raise ValueError(f"provenance drift between passes: {drift}")
     return result
+
+
+PROVENANCE_INVARIANTS = (
+    "tiny_smoke",
+    "cuda_used",
+    "attention_backend",
+    "source_revision",
+    "source_sha256",
+    "index_sha256",
+    "config_sha256",
+)
+
+
+def manifest_pass_id(manifest: dict) -> str:
+    """Return the manifest's provenance pass_id, refusing to default it."""
+    provenance = manifest.get("provenance")
+    if not isinstance(provenance, dict):
+        raise ValueError("manifest has no provenance block")
+    pass_id = provenance.get("pass_id")
+    if not isinstance(pass_id, str) or not pass_id.strip():
+        raise ValueError("manifest provenance has no pass_id")
+    return pass_id.strip()
+
+
+def provenance_drift(first: dict, second: dict) -> list:
+    """Report provenance fields that must be identical for two manifests to be
+    the same experiment. pass_id is excluded: it legitimately differs per pass."""
+    p1 = first.get("provenance")
+    p2 = second.get("provenance")
+    for label, provenance in (("first", p1), ("second", p2)):
+        if not isinstance(provenance, dict):
+            raise ValueError(f"{label} manifest has no provenance block")
+    return [key for key in PROVENANCE_INVARIANTS if p1.get(key) != p2.get(key)]
+
+
+def _journal_pass_ids(journals: list[dict]) -> list[str]:
+    """Extract the single pass_id each journal identifies, refusing ambiguity."""
+    pass_ids = []
+    for document in journals:
+        ids = [str(value).strip() for value in document.get("pass_ids", [])]
+        if len(ids) != 1 or not ids[0]:
+            raise ValueError("each journal must identify exactly one pass")
+        pass_ids.extend(ids)
+    if len(set(pass_ids)) != len(pass_ids):
+        raise ValueError(f"pass IDs must be distinct across journals, got {pass_ids}")
+    return pass_ids
+
+
+def require_manifest_journal_binding(manifests: list[dict], journals: list[dict]) -> dict:
+    """Fail closed unless every manifest binds bijectively to the journal of the
+    same pass; a manifest from one pass must never report a journal from another."""
+    manifest_ids = sorted(manifest_pass_id(manifest) for manifest in manifests)
+    journal_ids = sorted(_journal_pass_ids(journals))
+    if len(manifest_ids) != len(set(manifest_ids)):
+        raise ValueError(f"manifest pass IDs must be distinct, got {manifest_ids}")
+    if manifest_ids != journal_ids:
+        raise ValueError(
+            f"manifest passes {manifest_ids} do not match journal passes {journal_ids}"
+        )
+    return {"passes": manifest_ids}
 
 
 def main() -> int:
@@ -244,10 +307,14 @@ def main() -> int:
         print("exactly two pass manifests are required", file=sys.stderr)
         return 2
     try:
-        summaries = require_identical_manifests(
-            *(json.loads(p.read_text(encoding="utf-8")) for p in args.manifest)
-        )
-    except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
+        manifest_docs = [json.loads(p.read_text(encoding="utf-8")) for p in args.manifest]
+    except (OSError, ValueError) as error:
+        print(f"G8.4 manifest check refused: {error}", file=sys.stderr)
+        return 2
+    try:
+        summaries = require_identical_manifests(*manifest_docs)
+        require_manifest_journal_binding(manifest_docs, journals)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"G8.4 manifest check refused: {error}", file=sys.stderr)
         return 2
 

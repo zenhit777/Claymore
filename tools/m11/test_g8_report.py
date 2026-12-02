@@ -91,6 +91,60 @@ class ManifestCrossCheck(unittest.TestCase):
             tool.require_identical_manifests(malformed, malformed)
 
 
+def manifest(pass_id, files=None, **provenance):
+    base = {
+        "tiny_smoke": False,
+        "cuda_used": False,
+        "attention_backend": "sdpa",
+        "source_revision": "rev",
+        "source_sha256": "s" * 64,
+        "index_sha256": "i" * 64,
+        "config_sha256": "c" * 64,
+    }
+    base.update(provenance)
+    return {
+        "provenance": {"pass_id": pass_id, **base},
+        "files": files if files is not None else [{"file": "a", "sha256": "a" * 64}],
+    }
+
+
+class ManifestProvenanceBinding(unittest.TestCase):
+    def test_manifest_binds_to_the_journal_of_its_own_pass(self):
+        left = manifest("run-a")
+        right = manifest("run-b")
+        journals = [
+            journal("run-a", [row("run-a", "prefill", "layer_output", 0, 1e-3)], matrix()),
+            journal("run-b", [row("run-b", "prefill", "layer_output", 0, 1e-3)], matrix()),
+        ]
+        binding = tool.require_manifest_journal_binding([left, right], journals)
+        self.assertEqual(binding["passes"], ["run-a", "run-b"])
+
+    def test_manifest_pass_mismatch_with_journal_is_rejected(self):
+        left = manifest("run-a")
+        right = manifest("run-z")
+        journals = [journal("run-a", [], matrix()), journal("run-b", [], matrix())]
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            tool.require_manifest_journal_binding([left, right], journals)
+
+    def test_manifest_without_provenance_block_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            tool.manifest_pass_id({"files": []})
+
+    def test_manifest_without_pass_id_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "pass_id"):
+            tool.manifest_pass_id({"provenance": {"cuda_used": False}})
+
+    def test_provenance_invariant_drift_is_fatal(self):
+        left = manifest("run-a")
+        right = manifest("run-b", source_sha256="d" * 64)
+        with self.assertRaisesRegex(ValueError, "provenance drift"):
+            tool.require_identical_manifests(left, right)
+
+    def test_provenance_pass_id_difference_is_tolerated(self):
+        # Two genuine passes: files identical, invariants identical, only pass_id differs.
+        tool.require_identical_manifests(manifest("run-a"), manifest("run-b"))
+
+
 def matrix(subpasses=("prefill",), gdn_layers=(0,), attn_layers=(1,),
            kv_preview_excluded=("preview",), all_layers=None):
     return {

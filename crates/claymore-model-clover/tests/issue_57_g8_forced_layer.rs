@@ -83,6 +83,58 @@ const UPSTREAM_REVISION: &str = "4b0402b65e523d0183a14c431955438714cb16ff";
 const UPSTREAM_SOURCE_SHA256: &str =
     "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c";
 
+/// Pre-registered protocol and base revisions for the authentic G8 / G8.5
+/// campaigns. A run is admissible only when the environment replays exactly
+/// these; they are the preregistration anchor, not tunables.
+const EXPECTED_PROTOCOL_SHA: &str = "53e7c53aacebd7c9d8dbff6a9a0bfceb5e793c09";
+const EXPECTED_BASE_SHA: &str = "d134681e37ab7246c051196580d87bd3e52fedfa";
+
+/// Validate a pre-registered reference before any experiment runs. Rejects an
+/// absent value, a blank value, the literal `unknown`, and any mismatch. Returns
+/// the pinned value so the caller cannot proceed on an unvalidated string.
+fn preregistered_reference(
+    name: &str,
+    provided: Option<String>,
+    expected: &str,
+) -> Result<String, String> {
+    let Some(raw) = provided else {
+        return Err(format!(
+            "{name}: missing pre-registered reference (expected {expected})"
+        ));
+    };
+    let value = raw.trim();
+    if value.is_empty() {
+        return Err(format!(
+            "{name}: empty pre-registered reference (expected {expected})"
+        ));
+    }
+    if value == "unknown" {
+        return Err(format!(
+            "{name}: 'unknown' is not an admissible pre-registered reference (expected {expected})"
+        ));
+    }
+    if value != expected {
+        return Err(format!(
+            "{name}: pre-registered reference mismatch: got {value}, expected {expected}"
+        ));
+    }
+    Ok(expected.to_owned())
+}
+
+/// Fail closed unless a dump manifest's provenance `pass_id` is exactly the
+/// pass that was requested; a manifest must never be consumed as another pass.
+fn bound_pass_id(provenance: &Value, requested: &str) -> Result<(), String> {
+    match provenance.get("pass_id").and_then(Value::as_str) {
+        Some(id) if id == requested => Ok(()),
+        Some(id) => Err(format!(
+            "manifest provenance pass_id '{id}' does not match requested pass '{requested}'"
+        )),
+        None => Err(format!(
+            "manifest provenance has no pass_id (requested pass '{requested}')"
+        )),
+    }
+}
+
 /// One forced-input sub-pass configuration. `prefix` is the committed cache
 /// length the prior state must hold; `positions` continue after the prefix.
 struct SubPass {
@@ -178,6 +230,9 @@ impl Dump {
             .get("provenance")
             .expect("manifest.provenance")
             .clone();
+        // Fail closed on identity: a manifest must belong to the pass it is
+        // opened as, so a journal can never be attributed to the wrong pass.
+        bound_pass_id(&provenance, pass_id).unwrap_or_else(|error| panic!("{pass_id}: {error}"));
         // Fail closed on provenance: authentic dumps only, sdpa pinned, no
         // CUDA, pinned upstream source, pinned checkpoint identity.
         assert_eq!(
@@ -951,9 +1006,18 @@ fn checkpoint_root() -> PathBuf {
 fn g8_forced_layer_differential() {
     let dump_root = env_path("CLAYMORE_M11_G8_DIR");
     let out_path = env_path("CLAYMORE_M11_G8_OUT");
-    let protocol_sha =
-        env::var("CLAYMORE_M11_G8_PROTOCOL_SHA").expect("CLAYMORE_M11_G8_PROTOCOL_SHA");
-    let base_sha = env::var("CLAYMORE_M11_G8_BASE_SHA").expect("CLAYMORE_M11_G8_BASE_SHA");
+    let protocol_sha = preregistered_reference(
+        "CLAYMORE_M11_G8_PROTOCOL_SHA",
+        env::var("CLAYMORE_M11_G8_PROTOCOL_SHA").ok(),
+        EXPECTED_PROTOCOL_SHA,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let base_sha = preregistered_reference(
+        "CLAYMORE_M11_G8_BASE_SHA",
+        env::var("CLAYMORE_M11_G8_BASE_SHA").ok(),
+        EXPECTED_BASE_SHA,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let pass_ids: Vec<String> = env::var("CLAYMORE_M11_G8_PASS_IDS")
         .unwrap_or_else(|_| "run-a,run-b".to_owned())
         .split(',')
@@ -1873,6 +1937,18 @@ fn g8_5_full_graph_natural_vs_injected() {
     let dump_root = env_path("CLAYMORE_M11_G8_DIR");
     let out_path = env_path("CLAYMORE_M11_G85_OUT");
     let pass_id = env::var("CLAYMORE_M11_G8_PASS_IDS").unwrap_or_else(|_| "run-a".to_owned());
+    let protocol_sha = preregistered_reference(
+        "CLAYMORE_M11_G8_PROTOCOL_SHA",
+        env::var("CLAYMORE_M11_G8_PROTOCOL_SHA").ok(),
+        EXPECTED_PROTOCOL_SHA,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let base_sha = preregistered_reference(
+        "CLAYMORE_M11_G8_BASE_SHA",
+        env::var("CLAYMORE_M11_G8_BASE_SHA").ok(),
+        EXPECTED_BASE_SHA,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let dump = Dump::open(&dump_root, &pass_id);
     let prompts = g85_subpass_prompts(&dump.provenance);
     let root = checkpoint_root();
@@ -2357,16 +2433,8 @@ fn g8_5_full_graph_natural_vs_injected() {
         "variant_delta_reference".to_owned(),
         Value::from("same-prompt SdpaBf16 injected baseline"),
     );
-    document.insert(
-        "protocol_sha".to_owned(),
-        Value::from(
-            env::var("CLAYMORE_M11_G8_PROTOCOL_SHA").unwrap_or_else(|_| "unknown".to_owned()),
-        ),
-    );
-    document.insert(
-        "base_sha".to_owned(),
-        Value::from(env::var("CLAYMORE_M11_G8_BASE_SHA").unwrap_or_else(|_| "unknown".to_owned())),
-    );
+    document.insert("protocol_sha".to_owned(), Value::from(protocol_sha));
+    document.insert("base_sha".to_owned(), Value::from(base_sha));
     document.insert("summaries".to_owned(), Value::Array(summaries));
     document.insert("rows".to_owned(), Value::Array(journal_rows));
     let text = serde_json::to_string_pretty(&Value::Object(document)).expect("journal JSON");
@@ -2796,5 +2864,77 @@ mod g85_tests {
                 .expect("GDN test stage")
         };
         assert_ne!(output.values(), input.values());
+    }
+}
+
+#[cfg(test)]
+mod preregistration_tests {
+    use super::{bound_pass_id, preregistered_reference, EXPECTED_BASE_SHA, EXPECTED_PROTOCOL_SHA};
+    use serde_json::json;
+
+    #[test]
+    fn preregistered_reference_accepts_the_pinned_revision() {
+        assert_eq!(
+            preregistered_reference(
+                "CLAYMORE_M11_G8_PROTOCOL_SHA",
+                Some(EXPECTED_PROTOCOL_SHA.to_owned()),
+                EXPECTED_PROTOCOL_SHA,
+            )
+            .as_deref(),
+            Ok(EXPECTED_PROTOCOL_SHA),
+        );
+        assert_eq!(
+            preregistered_reference(
+                "CLAYMORE_M11_G8_BASE_SHA",
+                Some(EXPECTED_BASE_SHA.to_owned()),
+                EXPECTED_BASE_SHA,
+            )
+            .as_deref(),
+            Ok(EXPECTED_BASE_SHA),
+        );
+    }
+
+    #[test]
+    fn preregistered_reference_rejects_an_absent_reference() {
+        assert!(preregistered_reference("X", None, EXPECTED_PROTOCOL_SHA).is_err());
+    }
+
+    #[test]
+    fn preregistered_reference_rejects_a_blank_reference() {
+        assert!(
+            preregistered_reference("X", Some("   ".to_owned()), EXPECTED_PROTOCOL_SHA).is_err()
+        );
+    }
+
+    #[test]
+    fn preregistered_reference_rejects_the_unknown_placeholder() {
+        assert!(
+            preregistered_reference("X", Some("unknown".to_owned()), EXPECTED_BASE_SHA).is_err()
+        );
+    }
+
+    #[test]
+    fn preregistered_reference_rejects_a_wrong_revision() {
+        assert!(
+            preregistered_reference("X", Some("deadbeef".to_owned()), EXPECTED_BASE_SHA).is_err()
+        );
+    }
+
+    #[test]
+    fn bound_pass_id_accepts_the_matching_manifest_provenance() {
+        let provenance = json!({ "pass_id": "run-a" });
+        assert!(bound_pass_id(&provenance, "run-a").is_ok());
+    }
+
+    #[test]
+    fn bound_pass_id_rejects_a_mismatched_pass() {
+        let provenance = json!({ "pass_id": "run-b" });
+        assert!(bound_pass_id(&provenance, "run-a").is_err());
+    }
+
+    #[test]
+    fn bound_pass_id_rejects_a_missing_provenance_pass_id() {
+        let provenance = json!({ "attention_backend": "sdpa" });
+        assert!(bound_pass_id(&provenance, "run-a").is_err());
     }
 }
