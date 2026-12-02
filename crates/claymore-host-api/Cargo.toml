@@ -18,4 +18,3 @@ claymore-model-clover = { path = "../claymore-model-clover" }
 claymore-model-gemma = { path = "../claymore-model-gemma", optional = true }
 claymore-runtime = { path = "../claymore-runtime" }
 claymore-scheduler = { path = "../claymore-scheduler" }
-thiserror = { workspace = true }
