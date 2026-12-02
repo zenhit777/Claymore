@@ -149,8 +149,10 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
     /// scheduler path together rather than treating checkpoint presence as
     /// proof of operational availability.
     pub fn preflight(&mut self) -> Result<GeneratedText, String> {
-        if let Some(output) = &self.preflight_output {
-            return Ok(output.clone());
+        if self.ready {
+            if let Some(output) = &self.preflight_output {
+                return Ok(output.clone());
+            }
         }
         let request = NormalizedRequest {
             model: self.descriptor.id.clone(),
@@ -177,6 +179,7 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
         };
         result.map_err(|_| {
             self.ready = false;
+            self.preflight_output = None;
             ApiError::ModelUnavailable
         })
     }
