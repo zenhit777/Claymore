@@ -588,11 +588,40 @@ mod tests {
             .unwrap();
         let outcome = runtime.run_diffusion_one(key, &mut executor).unwrap();
         assert!(matches!(outcome, DiffusionRunOutcome::StepFailed { .. }));
+        // The failed session stays retained until its lifecycle is closed.
+        assert_eq!(runtime.retained_diffusion_sessions(), 1);
+        assert!(runtime.retained_diffusion_tasks() > 0);
         let retired =
             reclaim_submitted_diffusion_session(&mut runtime, session, key, &mut executor, 4)
                 .unwrap();
         assert!(retired.reclaimed);
         assert_eq!(retired.result.state, DiffusionSessionState::Failed);
+        assert_eq!(runtime.retained_diffusion_sessions(), 0);
+        assert_eq!(runtime.retained_diffusion_tasks(), 0);
+
+        // The runtime stays usable for the next request: a request that
+        // failed mid-execution and was reclaimed must not strand the
+        // runtime for subsequent requests.
+        let mut next = ScriptedExecutor::new(None);
+        let key = runtime.register_diffusion_executor(&next).unwrap();
+        let session = runtime
+            .submit_diffusion(
+                GemmaModelBackend::<TestTokenizer>::generation_plan(3).unwrap(),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                key,
+            )
+            .unwrap();
+        for _ in 0..16 {
+            if runtime.diffusion_session(session).unwrap().state == DiffusionSessionState::Completed
+            {
+                break;
+            }
+            runtime.run_diffusion_one(key, &mut next).unwrap();
+        }
+        let retired = runtime.retire_diffusion_session(session).unwrap().unwrap();
+        assert!(retired.reclaimed);
+        assert_eq!(retired.result.state, DiffusionSessionState::Completed);
         assert_eq!(runtime.retained_diffusion_sessions(), 0);
         assert_eq!(runtime.retained_diffusion_tasks(), 0);
     }
