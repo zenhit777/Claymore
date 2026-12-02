@@ -231,8 +231,11 @@ class CommittedArchitectDecision(unittest.TestCase):
         # The inherited diagnostic rationales retain their measured envelopes.
         self.assertIn("2.6707336646182718", decisions["gdn_ssm_state"]["reason"])
         self.assertIn("1.3709930183681083", decisions["kv_value"]["reason"])
-        self.assertIn("architectural decision", decisions["gdn_conv_state"]["reason"].lower())
-        self.assertIn("architectural decision", decisions["kv_key"]["reason"].lower())
+        for metric in ("gdn_conv_state", "gdn_ssm_state", "kv_key", "kv_value"):
+            reason = decisions[metric]["reason"].lower()
+            self.assertIn("c2 architectural decision", reason)
+            self.assertIn("g8.4", reason)
+            self.assertIn("non-discriminating", reason)
 
     def test_original_decision_snapshot_preserves_the_2026_12_01_record(self):
         original = json.loads(ORIGINAL_APPROVAL_PATH.read_text(encoding="utf-8"))
