@@ -252,7 +252,7 @@ impl<T: CloverChatTokenizer> ModelBackend for CloverModelBackend<T> {
         }
 
         let inventory = self.inspect_request_inventory()?;
-        let backend = CloverCpuBackend::new(
+        let backend = match CloverCpuBackend::new(
             &self.config,
             inventory,
             CloverCpuBackendOptions {
@@ -261,8 +261,14 @@ impl<T: CloverChatTokenizer> ModelBackend for CloverModelBackend<T> {
                 cancellation: Some(cancellation.clone()),
                 attention_dtype: CloverAttentionDtype::F32,
             },
-        )
-        .map_err(|_| ApiError::ModelUnavailable)?;
+        ) {
+            Ok(backend) => backend,
+            Err(_) => {
+                self.ready = false;
+                self.preflight_output = None;
+                return Err(ApiError::ModelUnavailable);
+            }
+        };
         let generation = self.generation_options(request.max_new_tokens as usize);
         let session = self
             .host
