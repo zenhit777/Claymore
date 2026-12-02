@@ -236,14 +236,26 @@ def require_identical_manifests(first: dict, second: dict) -> dict:
     return result
 
 
+# Every provenance field that defines the experiment must be identical
+# across the two independent passes. Only pass_id is intentionally excluded.
+# Keeping prompt/tokenizer and execution-environment identity here prevents a
+# metadata-only drift from passing merely because the raw tensor files match.
 PROVENANCE_INVARIANTS = (
+    "prompt_token_ids",
+    "continuation_token_id",
+    "g3_prompts",
     "tiny_smoke",
     "cuda_used",
     "attention_backend",
     "source_revision",
     "source_sha256",
+    "sampling_source_sha256",
     "index_sha256",
     "config_sha256",
+    "torch_version",
+    "python_version",
+    "platform",
+    "torch_num_threads",
 )
 
 
@@ -266,7 +278,12 @@ def provenance_drift(first: dict, second: dict) -> list:
     for label, provenance in (("first", p1), ("second", p2)):
         if not isinstance(provenance, dict):
             raise ValueError(f"{label} manifest has no provenance block")
-    return [key for key in PROVENANCE_INVARIANTS if p1.get(key) != p2.get(key)]
+        missing = [key for key in PROVENANCE_INVARIANTS if key not in provenance]
+        if missing:
+            raise ValueError(
+                f"{label} manifest provenance missing required provenance field(s): {missing}"
+            )
+    return [key for key in PROVENANCE_INVARIANTS if p1[key] != p2[key]]
 
 
 def _journal_pass_ids(journals: list[dict]) -> list[str]:
