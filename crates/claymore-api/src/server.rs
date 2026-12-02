@@ -5,6 +5,7 @@
 //! moving model hosts or schedulers into detached HTTP worker threads.
 
 use crate::{anthropic_error, openai_error, ApiError, ApiResponse, ApiService, InferenceBackend};
+use claymore_runtime::CancellationToken;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
@@ -102,6 +103,15 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
     /// Accept and process at most one request. Call this on the model runtime's
     /// owner thread; false means no connection was ready.
     pub fn serve_one(&mut self) -> Result<bool, ServerError> {
+        self.serve_one_with_cancellation(CancellationToken::new())
+    }
+
+    /// Drive one request with a caller-owned cancellation token. The caller may
+    /// retain a clone and cancel cooperatively from another thread.
+    pub fn serve_one_with_cancellation(
+        &mut self,
+        cancellation: CancellationToken,
+    ) -> Result<bool, ServerError> {
         let listener = self.listener.as_ref().ok_or(ServerError::Stopped)?;
         let (mut stream, _) = match listener.accept() {
             Ok(connection) => connection,
@@ -110,7 +120,7 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         };
         stream.set_read_timeout(Some(self.config.read_timeout))?;
         stream.set_write_timeout(Some(self.config.read_timeout))?;
-        self.serve_stream(&mut stream)?;
+        self.serve_stream(&mut stream, &cancellation)?;
         Ok(true)
     }
 
@@ -136,7 +146,7 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         true
     }
 
-    fn serve_stream(&mut self, stream: &mut TcpStream) -> Result<(), ServerError> {
+    fn serve_stream(\n        &mut self,\n        stream: &mut TcpStream,\n        cancellation: &CancellationToken,\n    ) -> Result<(), ServerError> {
         let request = match read_request(stream, self.config.max_request_bytes) {
             Ok(request) => request,
             Err((status, error)) => {
@@ -183,8 +193,8 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
                     provider_error(&ApiError::InvalidField("content-type"), is_anthropic, 415)
                 } else {
                     match serde_json::from_slice::<Value>(&request.body) {
-                        Ok(body) if is_anthropic => self.service.handle_anthropic_messages(&body),
-                        Ok(body) => self.service.handle_openai_chat(&body),
+                        Ok(body) if is_anthropic => self.service.handle_anthropic_messages_with_cancellation(&body, cancellation),
+                        Ok(body) => self.service.handle_openai_chat_with_cancellation(&body, cancellation),
                         Err(_) => {
                             provider_error(&ApiError::InvalidField("json"), is_anthropic, 400)
                         }
@@ -330,7 +340,7 @@ fn write_response(stream: &mut TcpStream, response: ApiResponse) -> Result<(), S
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
-        415 => "Unsupported Media Type",
+        415 => "Unsupported Media Type",\n        499 => "Client Closed Request",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
