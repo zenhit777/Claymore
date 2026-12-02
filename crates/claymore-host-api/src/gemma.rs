@@ -37,7 +37,7 @@ pub trait GemmaChatTokenizer {
 
 #[derive(Clone, Copy)]
 pub struct GemmaApiBackendOptions {
-    pub device_id: usize,
+    pub device_id: u32,
     pub memory_budgets: MemoryBudgets,
     pub seed: u64,
 }
