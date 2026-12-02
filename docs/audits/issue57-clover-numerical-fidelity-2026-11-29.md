@@ -1527,7 +1527,7 @@ Rejeu `pinned_upstream_routing_matches_the_full_numeric_chain` revérifié sur l
 défaut pendant la même session (sortie inchangée).
 
 
-## S. Décision architecturale après G8 — contrat C1–C4 (2026-12-02)
+## S. Décision architecturale après G8 — contrat C1–C6 (2026-12-02)
 
 Cette section complète les constats historiques ; elle ne remplace ni les tableaux de mesures, ni les journaux, ni leurs empreintes. La section R décrit l'état de la décision G7.5 au 2026-12-01 et doit désormais être lue avec la décision architecturale du 2026-12-02 sur [l'issue #57](https://github.com/zenhit777/Claymore/issues/57#issuecomment-7341180136), après fusion de la PR #70.
 
