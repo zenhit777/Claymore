@@ -146,7 +146,11 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         true
     }
 
-    fn serve_stream(\n        &mut self,\n        stream: &mut TcpStream,\n        cancellation: &CancellationToken,\n    ) -> Result<(), ServerError> {
+    fn serve_stream(
+        &mut self,
+        stream: &mut TcpStream,
+        cancellation: &CancellationToken,
+    ) -> Result<(), ServerError> {
         let request = match read_request(stream, self.config.max_request_bytes) {
             Ok(request) => request,
             Err((status, error)) => {
