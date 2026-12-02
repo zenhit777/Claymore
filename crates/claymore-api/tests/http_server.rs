@@ -19,6 +19,7 @@ impl InferenceBackend for Backend {
             text: "local answer".into(),
             input_tokens: 2,
             output_tokens: 2,
+            finish_reason: claymore_api::FinishReason::Stop,
         })
     }
 }
@@ -152,4 +153,16 @@ fn oversized_http_headers_are_rejected_even_when_terminator_is_in_same_read() {
     );
     let response = exchange(&mut server, &request);
     assert!(response.starts_with("HTTP/1.1 400"));
+}
+
+#[test]
+fn content_type_must_be_application_json_not_a_prefix_match() {
+    let mut server = server(None, 1024);
+    let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\\r\\nHost: localhost\\r\\nContent-Type: application/jsonp\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 415"));
 }
