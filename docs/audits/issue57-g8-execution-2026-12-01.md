@@ -107,8 +107,7 @@ run-b: [issue-57][G8] gated_pairs=700 outside=0 worst_rel_l2=3.992538e-3 bound=7
   au bit près entre run-a et run-b** (comparaison directe des deux journaux).
 - Ordres de grandeur par métrique (gated, deux passes confondues, identiques) :
   `kv_key` relL2 max 7,05e-4, `kv_value` 5,58e-4, rapports de normes dans
-  [0,999978 ; 1,000020] — l'inversion du ratio KV pré-correctif (≈ 1/err) a
-  disparu ; `gdn_conv_state` max 6,31e-4, `gdn_ssm_state` max 1,02e-3 ;
+  [0,999978 ; 1,000020] — l'inversion du ratio KV pré-correctif (≈ 1/err) a  disparu ; `gdn_conv_state` max 6,31e-4, `gdn_ssm_state` max 1,02e-3 ;
   `layer_output` max 3,99e-3.
 - Aucun NaN/Inf : 0 ligne `NON-FINITE` dans les deux journaux.
 - Sous routage injecté, toutes les sub-passes G3 (`g3_p8`/`g3_p16`/`g3_p31`)
@@ -161,7 +160,7 @@ aucune borne assertée, jamais gated.**
 
 Ces ratios comparent les pires valeurs agrégées de chaque bras ; ils ne
 prétendent pas comparer un même tenseur/layer précis. Les lignes brutes
-per-métrique et par couche sont publiées dans le JSON. La conclusion d'attribution doit toutefois rester **provisoire** : le contrôle A3 naturel `prefill` publié dans `issue-57-g8-a3-sdpa-console-2026-12-01.txt` donne des valeurs `relL2` d'état supérieures au pire `relL2=0,773327` annoncé ici (voir la réconciliation §5.1). En conséquence, les ratios 3,02–3,60 ne doivent pas encore être présentés à l'architecte comme une comparaison exhaustive validée de toutes les familles. Le bras injecté conserve une divergence non nulle ; l'interprétation causale est suspendue jusqu'à réconciliation.
+per-métrique et par couche sont publiées dans le JSON. La comparaison A3/G8.5 doit être lue selon le domaine des éléments mesurés (échantillon stridé contre tenseur complet), comme détaillé au §5.1 ; les valeurs A3 ne sont pas directement substituables aux maxima full-tensor G8.5. Les ratios 3,02–3,60 restent des ratios de maxima full-tensor par bras, et non une comparaison du même tenseur/layer. Ils restent une caractérisation, sans seuil d'acceptation ni conclusion architecturale automatique.
 
 La campagne comporte **64 forwards complets** : 4 prompts ×
 {naturel, injecté} × {SdpaBf16, F32}, plus 4 prompts × 12 variantes
@@ -186,11 +185,16 @@ cette caractérisation G8.5. Le rapport G8.5 reste descriptif : aucun
 seuil d'acceptation n'a été ajouté et aucune décision architecte de
 clôture n'est présumée.
 
-### 5.1 Réconciliation A3 / G8.5 — écart non résolu
+### 5.1 Réconciliation A3 / G8.5 — domaines de mesure différents
 
-Le contrôle A3 `natural_routing_matches_upstream_with_attention_sdpa_bf16` sur le même sub-passe `prefill` rapporte, dans sa console publiée : `gdn_ssm_state` pire `relL2=2.430271` sur L25 et `kv_value` pire `relL2=1.081456` sur L35. Le tableau G8.5 ci-dessus annonce pourtant `0.773327` comme pire valeur naturelle SdpaBf16 de `prefill`, alors que son code parcourt explicitement les états GDN/KV et les ajoute au maximum `worst`.
+Le contrôle A3 `natural_routing_matches_upstream_with_attention_sdpa_bf16` sur `prefill` rapporte `gdn_ssm_state` L25 `relL2=2.430271` et `kv_value` L35 `relL2=1.081456`. Le résumé G8.5 annonce `0.773327` comme pire valeur naturelle SdpaBf16 du même sub-passe. L'audit du code explique pourquoi ces nombres ne sont pas directement comparables :
 
-Les deux chemins documentent la convention `||actual-reference||₂ / max(||reference||₂, f64::EPSILON)`. Il ne serait donc pas justifié d'expliquer l'écart par une différence de dénominateur. Il faut comparer les opérandes et points de capture exacts (état post-prefill, géométrie/ordre des tenseurs, initialisation/reset, poids et prompt) entre A3 et G8.5. **La déclaration antérieure selon laquelle les maxima par famille étaient concordants est retirée.** Tant que cet écart n'est pas expliqué par une comparaison des données brutes, les ratios natural/injected G8.5 ne sont pas une preuve suffisante de l'attribution de l'amplification aux seules décisions de routage.
+- A3 (`m11_4_upstream_differential.rs::compare_sample`) calcule son `relL2` sur les seuls éléments échantillonnés (`reference.values`, lus aux positions `position * stride`). Les agrégats `row_absmax` et `row_sum_squares` couvrent séparément le tenseur entier, mais le `worst_rel_l2` imprimé correspond à l'échantillon.
+- G8.5 (`issue_57_g8_forced_layer.rs::measure`) calcule `relL2` sur l'intégralité des tableaux `actual` et `reference` des états capturés, puis inclut ces valeurs dans le maximum `worst`.
+
+Les deux fonctions utilisent bien un plancher `f64::EPSILON`, mais les vecteurs/normes au numérateur et au dénominateur ne sont pas les mêmes : A3 = sous-échantillon stridé ; G8.5 = tenseur complet. Les valeurs 2.430271 et 1.081456 ne démontrent donc pas, à elles seules, un défaut ou une omission dans G8.5. **La réserve de l'auditeur est fondée sur une comparaison de métriques de domaines différents ; elle est maintenant expliquée par le code, et non par une différence de formule nominale.**
+
+Pour rendre cette réconciliation directement vérifiable par l'architecte, il reste utile de publier un tableau de correspondance calculé sur les mêmes indices A3 échantillonnés et, en regard, les métriques full-tensor G8.5. Ne pas comparer numériquement ces deux `relL2` comme s'ils étaient la même statistique. Les ratios G8.5 restent des ratios de maxima full-tensor par bras ; ils ne sont pas des comparaisons du même tenseur/layer et restent une caractérisation, non un seuil d'acceptation.
 
 Autre limite d'interprétation : les 60 paires GDN de `preview` (30 couches × 2 états) comparent l'état propre à l'état propre (0 contre 0) et sont donc triviales ; elles vérifient l'invariance/read-only du preview, pas l'évolution d'un état récurrent non vide. La seule sous-passe G8.4 avec préfixe non vide est `continuation` (1 token après un préfixe de 4 tokens). Ce point doit être explicite dans l'interprétation architecturale de G8.4.
 
@@ -217,8 +221,7 @@ les journaux publiés G3/G7 demeurent la référence.
 `docs/audits/logs/issue-57-g8-point8-evidence-2026-12-01.txt` :
 - **arrondis BF16 SiLU/up** : `issue_57_bf16_silu_up_rounding` — 5/5 OK
   (bits épinglés torch, discriminations : un arrondi en amont du SiLU est
-  rejeté par les cas qui séparent les formules).
-- **ordre `recurrent_commit`** : `issue_57_gdn_lifecycle` (6/6 OK :
+  rejeté par les cas qui séparent les formules).- **ordre `recurrent_commit`** : `issue_57_gdn_lifecycle` (6/6 OK :
   `causal_commit_advances_state_exactly_once`,
   `incremental_commit_equals_batched_commit_bitwise`,
   `invalid_tokens_do_not_advance_recurrent_state`, …) et
@@ -327,8 +330,7 @@ cargo test -p claymore-model-clover --release --locked \
 CLAYMORE_M11_CHECKPOINT=$HOME/models/Clover-35B-A3B-Preview-4b0402b \
 RAYON_NUM_THREADS=6 OMP_NUM_THREADS=6 MKL_NUM_THREADS=6 \
 cargo test -p claymore-model-clover --release --locked \
-    --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \
-    pinned_upstream_routing_matches_the_full_numeric_chain
+    --test m11_4_upstream_differential -- --ignored --nocapture --test-threads 1 \    pinned_upstream_routing_matches_the_full_numeric_chain
 
 # preuves des points 8 (section 8 du protocole)
 cargo test -p claymore-tensor
