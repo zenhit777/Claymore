@@ -1623,6 +1623,17 @@ mod tests {
     // -- Foreign-state loading (issue #57 G8 forced-input differential) ------
 
     #[test]
+    fn load_gdn_state_rejects_out_of_range_layer() {
+        let (_root, mut backend) = fixture_backend("gdn-load-state-out-of-range", 16);
+        let conv = vec![0.0f32; backend.gdn_conv_history(0).len()];
+        let ssm = vec![0.0f32; backend.gdn_ssm_state(0).len()];
+        let out_of_range = backend.config.layer_types.len();
+        assert!(backend
+            .load_gdn_state(out_of_range, &conv, &ssm, 0)
+            .is_err());
+    }
+
+    #[test]
     fn load_gdn_state_seeds_conv_ssm_and_committed_tokens() {
         let (_root, mut backend) = fixture_backend("gdn-load-state", 16);
         let conv_len = backend.gdn_conv_history(0).len();
@@ -1663,6 +1674,13 @@ mod tests {
             .iter()
             .all(|value| *value == 0.0));
         assert_eq!(backend.gdn_committed_tokens(0), 0);
+    }
+
+    #[test]
+    fn load_kv_cache_rejects_out_of_range_layer() {
+        let (_root, mut backend) = fixture_backend("kv-load-state-out-of-range", 16);
+        let out_of_range = backend.config.layer_types.len();
+        assert!(backend.load_kv_cache(out_of_range, &[], &[], 0).is_err());
     }
 
     #[test]
