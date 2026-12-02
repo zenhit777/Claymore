@@ -24,18 +24,31 @@ impl InferenceBackend for Backend {
 }
 
 fn server(key: Option<&str>, max_body: usize) -> LocalHttpServer<Backend> {
-    let mut config = LocalHttpConfig::default();
-    config.bind_addr = "127.0.0.1:0".parse::<SocketAddr>().unwrap();
-    config.api_key = key.map(str::to_owned);
-    config.max_request_bytes = max_body;
-    config.read_timeout = Duration::from_secs(2);
+    let config = LocalHttpConfig {
+        bind_addr: "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+        api_key: key.map(str::to_owned),
+        max_request_bytes: max_body,
+        read_timeout: Duration::from_secs(2),
+        ..Default::default()
+    };
     LocalHttpServer::bind(config, Backend).unwrap()
 }
 
 fn exchange(server: &mut LocalHttpServer<Backend>, request: &str) -> String {
     let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
     client.write_all(request.as_bytes()).unwrap();
-    server.serve_one().unwrap();
+    // The kernel may not have finished processing the handshake ACK when the
+    // client has already written, so a single accept can legitimately report no
+    // pending connection. Pump until the request is actually served.
+    let mut served = false;
+    for _ in 0..1_000 {
+        if server.serve_one().unwrap() {
+            served = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(served, "server never accepted the client connection");
     let mut response = String::new();
     client.read_to_string(&mut response).unwrap();
     response
@@ -43,8 +56,10 @@ fn exchange(server: &mut LocalHttpServer<Backend>, request: &str) -> String {
 
 #[test]
 fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
-    let mut config = LocalHttpConfig::default();
-    config.bind_addr = "0.0.0.0:0".parse().unwrap();
+    let mut config = LocalHttpConfig {
+        bind_addr: "0.0.0.0:0".parse().unwrap(),
+        ..Default::default()
+    };
     assert!(matches!(
         LocalHttpServer::bind(config.clone(), Backend),
         Err(ServerError::RemoteBindNotAllowed)
@@ -109,9 +124,11 @@ fn server_can_be_stopped_and_rejects_further_polls() {
 
 #[test]
 fn configured_rate_limit_returns_429_after_the_allowance() {
-    let mut config = LocalHttpConfig::default();
-    config.bind_addr = "127.0.0.1:0".parse().unwrap();
-    config.rate_limit_per_minute = 1;
+    let config = LocalHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        rate_limit_per_minute: 1,
+        ..Default::default()
+    };
     let mut server = LocalHttpServer::bind(config, Backend).unwrap();
 
     let first = exchange(

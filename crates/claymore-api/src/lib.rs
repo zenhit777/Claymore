@@ -98,8 +98,8 @@ fn reject_unknown_message_fields(messages: &[Value]) -> Result<(), ApiError> {
 fn reject_unsupported(value: &Value, fields: &[(&'static str, bool)]) -> Result<(), ApiError> {
     for (field, false_is_supported) in fields {
         if let Some(setting) = value.get(*field) {
-            if !(*false_is_supported && setting == &Value::Bool(false)) && !setting.is_null() {
-                return Err(ApiError::UnsupportedParameter(*field));
+            if !(setting.is_null() || *false_is_supported && setting == &Value::Bool(false)) {
+                return Err(ApiError::UnsupportedParameter(field));
             }
         }
     }
