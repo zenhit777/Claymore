@@ -93,6 +93,16 @@ fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
 }
 
 #[test]
+fn zero_socket_timeout_is_rejected_at_bind_time() {
+    let mut config = LocalHttpConfig::default();
+    config.read_timeout = Duration::ZERO;
+    assert!(matches!(
+        LocalHttpServer::bind(config, Backend),
+        Err(ServerError::InvalidTimeout)
+    ));
+}
+
+#[test]
 fn empty_api_key_is_rejected_even_for_loopback_binding() {
     let mut config = LocalHttpConfig::default();
     config.bind_addr = "127.0.0.1:0".parse().unwrap();
