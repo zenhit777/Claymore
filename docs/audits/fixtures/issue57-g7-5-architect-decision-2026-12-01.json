@@ -7,19 +7,19 @@
   "decisions": {
     "gdn_conv_state": {
       "disposition": "diagnostic_only",
-      "reason": "C2 architectural decision (2026-12-02): the former G7.5 approved bound is retired. Preserve and report natural divergence per layer; this metric is diagnostic-only and is not an acceptance gate."
+      "reason": "C2 architectural decision (2026-12-02): diagnostic_only, not an acceptance gate. The former G7.5 bound 0.5839099185610239 is retired because G8.4 now requires relL2 <= 2^-7 for every layer and state, a stricter criterion at the relevant point, and natural state divergence was shown non-discriminating given model sensitivity and the underspecified natural G3 floor. The 16 SdpaBf16 and 12 F32 historical exceedances remain published; no numerical conformity or retroactive G7.5 satisfaction is claimed."
     },
     "gdn_ssm_state": {
       "disposition": "diagnostic_only",
-      "reason": "C2 architectural decision (2026-12-02): remains diagnostic-only. Union envelope 2.6707336646182718 (L33) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5)."
+      "reason": "C2 architectural decision (2026-12-02): diagnostic_only, not an acceptance gate. G8.4 now requires relL2 <= 2^-7 for every layer and state, a stricter criterion at the relevant point; natural state divergence was shown non-discriminating given model sensitivity and the underspecified natural G3 floor. The historical union envelope 2.6707336646182718 at L33 reaches 1.0, so no tolerance is derivable. The 16 SdpaBf16 and 12 F32 historical exceedances remain published; no numerical conformity or retroactive G7.5 satisfaction is claimed."
     },
     "kv_key": {
       "disposition": "diagnostic_only",
-      "reason": "C2 architectural decision (2026-12-02): the former G7.5 approved bound is retired. Preserve and report natural divergence per layer; this metric is diagnostic-only and is not an acceptance gate."
+      "reason": "C2 architectural decision (2026-12-02): diagnostic_only, not an acceptance gate. The former G7.5 bound 0.7240191247557651 is retired because G8.4 now requires relL2 <= 2^-7 for every layer and state, a stricter criterion at the relevant point, and natural state divergence was shown non-discriminating given model sensitivity and the underspecified natural G3 floor. The 16 SdpaBf16 and 12 F32 historical exceedances remain published; no numerical conformity or retroactive G7.5 satisfaction is claimed."
     },
     "kv_value": {
       "disposition": "diagnostic_only",
-      "reason": "C2 architectural decision (2026-12-02): remains diagnostic-only. Union envelope 1.3709930183681083 (L35) reaches 1.0: the deviation exceeds the reference norm and is driven by upstream's own sdpa -> f32 attention variant, so no tolerance is derivable. Reported per layer, never a gate (architect decision, issue #57, G7.5)."
+      "reason": "C2 architectural decision (2026-12-02): diagnostic_only, not an acceptance gate. G8.4 now requires relL2 <= 2^-7 for every layer and state, a stricter criterion at the relevant point; natural state divergence was shown non-discriminating given model sensitivity and the underspecified natural G3 floor. The historical union envelope 1.3709930183681083 at L35 reaches 1.0, so no tolerance is derivable. The 16 SdpaBf16 and 12 F32 historical exceedances remain published; no numerical conformity or retroactive G7.5 satisfaction is claimed."
     }
   }
 }
