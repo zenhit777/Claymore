@@ -315,7 +315,7 @@ pub fn openai_response(
         "usage": {
             "prompt_tokens": input_tokens,
             "completion_tokens": output_tokens,
-            "total_tokens": input_tokens + output_tokens
+            "total_tokens": u64::from(input_tokens) + u64::from(output_tokens)
         }
     })
 }
