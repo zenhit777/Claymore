@@ -8,7 +8,7 @@ use claymore_api::{
     NormalizedRequest,
 };
 use claymore_device::CpuDevice;
-use claymore_host_clover::CloverGenerationHost;
+use claymore_host_clover::{CloverGenerationHost, CloverHostMetrics};
 use claymore_memory::{EvictionPolicy, MemoryBudgets};
 use claymore_model_clover::{
     CloverAttentionDtype, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
@@ -135,6 +135,11 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
             pinned,
             ready: false,
         })
+    }
+
+    /// Snapshot the host's admission, scheduler and session-lifecycle metrics.
+    pub fn host_metrics(&self) -> CloverHostMetrics {
+        self.host.host_metrics()
     }
 
     /// Execute a real one-token request before this model is advertised by
