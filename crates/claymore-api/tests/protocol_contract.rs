@@ -24,7 +24,11 @@ fn openai_chat_request_normalizes_system_and_user_messages() {
     .unwrap();
 
     assert_eq!(request.model, "clover-local");
-    assert_eq!(request.prompt, "System: Be concise.\n\nUser: Hello");
+    assert_eq!(request.system.as_deref(), Some("Be concise."));
+    assert_eq!(request.messages[0].role, "system");
+    assert_eq!(request.messages[0].content, "Be concise.");
+    assert_eq!(request.messages[1].role, "user");
+    assert_eq!(request.messages[1].content, "Hello");
     assert_eq!(request.max_new_tokens, 24);
 }
 
@@ -39,7 +43,9 @@ fn anthropic_messages_request_normalizes_system_and_user_messages() {
     .unwrap();
 
     assert_eq!(request.model, "clover-local");
-    assert_eq!(request.prompt, "System: Be concise.\n\nUser: Hello");
+    assert_eq!(request.system.as_deref(), Some("Be concise."));
+    assert_eq!(request.messages[0].role, "user");
+    assert_eq!(request.messages[0].content, "Hello");
     assert_eq!(request.max_new_tokens, 24);
 }
 
@@ -102,11 +108,13 @@ fn request_validation_rejects_missing_fields_and_invalid_limits() {
 
 #[test]
 fn response_envelopes_follow_openai_and_anthropic_shapes() {
-    let openai = openai_response("clover-local", "Hello", "req-1");
+    let openai = openai_response("clover-local", "Hello", "req-1", 3, 1);
     assert_eq!(openai["id"], "chatcmpl-req-1");
     assert_eq!(openai["choices"][0]["message"]["role"], "assistant");
     assert_eq!(openai["choices"][0]["message"]["content"], "Hello");
     assert_eq!(openai["choices"][0]["finish_reason"], "stop");
+    assert_eq!(openai["usage"]["prompt_tokens"], 3);
+    assert_eq!(openai["usage"]["completion_tokens"], 1);
 
     let anthropic = anthropic_response("clover-local", "Hello", "req-1", 3, 1);
     assert_eq!(anthropic["id"], "msg_req-1");
@@ -235,4 +243,52 @@ fn service_translates_backend_failures_without_fabricating_output() {
     }));
     assert_eq!(response.status, 503);
     assert_eq!(response.body["error"]["type"], "server_error");
+}
+
+#[test]
+fn stream_flag_must_be_boolean_for_both_protocols() {
+    let openai = json!({
+        "model":"clover-local",
+        "messages":[{"role":"user","content":"x"}],
+        "max_tokens":1,
+        "stream":"false"
+    });
+    assert_eq!(parse_openai_chat(&openai), Err(ApiError::InvalidField("stream")));
+
+    let anthropic = json!({
+        "model":"clover-local",
+        "messages":[{"role":"user","content":"x"}],
+        "max_tokens":1,
+        "stream":0
+    });
+    assert_eq!(parse_anthropic_messages(&anthropic), Err(ApiError::InvalidField("stream")));
+}
+
+#[test]
+fn openai_response_rejects_ambiguous_token_limit_aliases() {
+    let request = json!({
+        "model":"clover-local",
+        "messages":[{"role":"user","content":"x"}],
+        "max_tokens":8,
+        "max_completion_tokens":16
+    });
+    assert_eq!(parse_openai_chat(&request), Err(ApiError::InvalidField("max_tokens")));
+}
+
+#[test]
+fn normalized_messages_preserve_roles_without_inventing_a_chat_template() {
+    let request = parse_openai_chat(&json!({
+        "model":"gemma-local",
+        "messages":[
+            {"role":"developer","content":"Follow policy"},
+            {"role":"user","content":"Explain diffusion"},
+            {"role":"assistant","content":"Earlier answer"},
+            {"role":"user","content":"Continue"}
+        ],
+        "max_tokens":32
+    })).unwrap();
+    assert_eq!(request.system, None);
+    assert_eq!(request.messages.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
+        ["developer", "user", "assistant", "user"]);
+    assert_eq!(request.messages[0].content, "Follow policy");
 }
