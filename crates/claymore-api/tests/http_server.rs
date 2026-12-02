@@ -160,7 +160,7 @@ fn content_type_must_be_application_json_not_a_prefix_match() {
     let mut server = server(None, 1024);
     let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
     let request = format!(
-        "POST /v1/chat/completions HTTP/1.1\\r\\nHost: localhost\\r\\nContent-Type: application/jsonp\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/jsonp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(), body
     );
     let response = exchange(&mut server, &request);
