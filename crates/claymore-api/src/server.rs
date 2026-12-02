@@ -50,6 +50,8 @@ pub enum ServerError {
     InvalidApiKey,
     #[error("max_request_bytes and rate_limit_per_minute must be greater than zero")]
     InvalidRequestLimit,
+    #[error("read_timeout must be greater than zero")]
+    InvalidTimeout,
     #[error("HTTP server has been stopped")]
     Stopped,
     #[error(transparent)]
@@ -78,6 +80,9 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         }
         if config.max_request_bytes == 0 || config.rate_limit_per_minute == 0 {
             return Err(ServerError::InvalidRequestLimit);
+        }
+        if config.read_timeout.is_zero() {
+            return Err(ServerError::InvalidTimeout);
         }
         if !config.bind_addr.ip().is_loopback() && !config.allow_remote {
             return Err(ServerError::RemoteBindNotAllowed);
