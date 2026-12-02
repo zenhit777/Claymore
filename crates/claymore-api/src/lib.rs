@@ -475,7 +475,11 @@ pub struct GeneratedText {
 pub trait ModelBackend {
     fn descriptor(&self) -> ModelDescriptor;
     fn is_available(&self) -> bool;
-    fn generate(\n        &mut self,\n        request: &NormalizedRequest,\n        cancellation: &CancellationToken,\n    ) -> Result<GeneratedText, ApiError>;
+    fn generate(
+        &mut self,
+        request: &NormalizedRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<GeneratedText, ApiError>;
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -530,7 +534,11 @@ pub trait InferenceBackend {
         self.available_models().iter().any(|model| model.id == model_id)
     }
 
-    fn generate(\n        &mut self,\n        request: &NormalizedRequest,\n        cancellation: &CancellationToken,\n    ) -> Result<GeneratedText, ApiError>;
+    fn generate(
+        &mut self,
+        request: &NormalizedRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<GeneratedText, ApiError>;
 }
 
 impl InferenceBackend for ModelRegistry {
@@ -546,7 +554,11 @@ impl InferenceBackend for ModelRegistry {
         ModelRegistry::is_configured(self, model_id)
     }
 
-    fn generate(\n        &mut self,\n        request: &NormalizedRequest,\n        cancellation: &CancellationToken,\n    ) -> Result<GeneratedText, ApiError> {
+    fn generate(
+        &mut self,
+        request: &NormalizedRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<GeneratedText, ApiError> {
         let backend = self.models.iter_mut()
             .find(|model| model.descriptor().id == request.model)
             .ok_or_else(|| ApiError::ModelNotFound(request.model.clone()))?;
@@ -575,7 +587,8 @@ impl ApiResponse {
             ApiError::RequestTooLarge => 413,
             ApiError::Unauthorized => 401,
             ApiError::RateLimited => 429,
-            ApiError::ExecutionFailed => 500,\n            ApiError::Cancelled => 499,
+            ApiError::ExecutionFailed => 500,
+            ApiError::Cancelled => 499,
             _ => 400,
         };
         let body = if anthropic {
