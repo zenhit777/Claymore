@@ -331,6 +331,17 @@ mod tests {
     }
 
     #[test]
+    fn gemma_host_uses_one_shared_scheduler_graph() {
+        let runtime = ScheduledRuntime::new(
+            RuntimeConfig::default(),
+            SchedulerConfig::default(),
+            DiffusionOnlyRequestStrategy,
+        )
+        .unwrap();
+        assert_eq!(runtime.graph_identity(), runtime.diffusion_graph_identity());
+    }
+
+    #[test]
     fn gemma_plan_preserves_diffusion_step_semantics() {
         let plan = GemmaModelBackend::<TestTokenizer>::generation_plan(3).unwrap();
         assert_eq!(plan.steps().len(), 6);
