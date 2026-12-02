@@ -1,6 +1,6 @@
 use claymore_api::{
     anthropic_error, anthropic_response, list_models, openai_error, openai_response,
-    parse_anthropic_messages, parse_openai_chat, ApiError, ModelDescriptor,
+    parse_anthropic_messages, parse_openai_chat, ApiError, InferenceBackend, ModelDescriptor,
 };
 use serde_json::{json, Value};
 
