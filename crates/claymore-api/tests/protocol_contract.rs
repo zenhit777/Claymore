@@ -108,20 +108,20 @@ fn request_validation_rejects_missing_fields_and_invalid_limits() {
 
 #[test]
 fn response_envelopes_follow_openai_and_anthropic_shapes() {
-    let openai = openai_response("clover-local", "Hello", "req-1", 3, 1);
+    let openai = openai_response("clover-local", "Hello", "req-1", 3, 1, claymore_api::FinishReason::Length);
     assert_eq!(openai["id"], "chatcmpl-req-1");
     assert_eq!(openai["choices"][0]["message"]["role"], "assistant");
     assert_eq!(openai["choices"][0]["message"]["content"], "Hello");
-    assert_eq!(openai["choices"][0]["finish_reason"], "stop");
+    assert_eq!(openai["choices"][0]["finish_reason"], "length");
     assert_eq!(openai["usage"]["prompt_tokens"], 3);
     assert_eq!(openai["usage"]["completion_tokens"], 1);
 
-    let anthropic = anthropic_response("clover-local", "Hello", "req-1", 3, 1);
+    let anthropic = anthropic_response("clover-local", "Hello", "req-1", 3, 1, claymore_api::FinishReason::Length);
     assert_eq!(anthropic["id"], "msg_req-1");
     assert_eq!(anthropic["type"], "message");
     assert_eq!(anthropic["content"][0]["type"], "text");
     assert_eq!(anthropic["content"][0]["text"], "Hello");
-    assert_eq!(anthropic["stop_reason"], "end_turn");
+    assert_eq!(anthropic["stop_reason"], "max_tokens");
 }
 
 #[test]
