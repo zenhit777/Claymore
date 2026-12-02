@@ -70,6 +70,7 @@ pub struct CloverModelBackend<T: CloverChatTokenizer> {
     options: CloverApiBackendOptions,
     pinned: bool,
     ready: bool,
+    preflight_output: Option<GeneratedText>,
 }
 
 impl<T: CloverChatTokenizer> CloverModelBackend<T> {
@@ -134,6 +135,7 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
             options,
             pinned,
             ready: false,
+            preflight_output: None,
         })
     }
 
@@ -147,8 +149,8 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
     /// scheduler path together rather than treating checkpoint presence as
     /// proof of operational availability.
     pub fn preflight(&mut self) -> Result<GeneratedText, String> {
-        if self.ready {
-            return Err("Clover model preflight has already completed".to_owned());
+        if let Some(output) = &self.preflight_output {
+            return Ok(output.clone());
         }
         let request = NormalizedRequest {
             model: self.descriptor.id.clone(),
@@ -163,6 +165,7 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
             .generate(&request, &CancellationToken::new())
             .map_err(|error| error.to_string())?;
         self.ready = true;
+        self.preflight_output = Some(output.clone());
         Ok(output)
     }
 
