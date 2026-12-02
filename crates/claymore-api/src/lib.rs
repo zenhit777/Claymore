@@ -54,6 +54,8 @@ pub enum ApiError {
     ModelUnavailable,
     #[error("request body is too large")]
     RequestTooLarge,
+    #[error("request read deadline was exceeded")]
+    RequestTimeout,
     #[error("authentication is required")]
     Unauthorized,
     #[error("request limit has been reached")]
@@ -426,6 +428,12 @@ fn error_parts(
             None,
             Some("request_too_large"),
         ),
+        ApiError::RequestTimeout => (
+            error.to_string(),
+            "invalid_request_error",
+            None,
+            Some("request_timeout"),
+        ),
         ApiError::Unauthorized => (
             error.to_string(),
             "authentication_error",
@@ -592,6 +600,7 @@ impl ApiResponse {
             ApiError::ModelNotFound(_) => 404,
             ApiError::ModelUnavailable => 503,
             ApiError::RequestTooLarge => 413,
+            ApiError::RequestTimeout => 408,
             ApiError::Unauthorized => 401,
             ApiError::RateLimited => 429,
             ApiError::ExecutionFailed => 500,

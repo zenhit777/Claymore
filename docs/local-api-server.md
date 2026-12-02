@@ -34,7 +34,12 @@ The synchronous HTTP listener:
   binding.
 - Enforces a configurable body-size limit (1 MiB by default), a global request
   rate limit (60/minute by default), and socket read/write timeouts (30 seconds
-  by default).
+  by default). Receiving one request is bounded by an absolute monotonic
+  deadline of `read_timeout` across the head and the body together: a client
+  that dribbles bytes is cut with HTTP 408 when the deadline passes. Bearer
+  authentication and the rate-limit admission are evaluated as soon as the
+  request head is complete, before the body is read, so an unauthenticated or
+  over-limit connection is rejected without waiting for its upload.
 - Exposes `serve_one()` and `shutdown()`; the embedding application pumps
   requests on the model runtime's owner thread. No worker thread moves a
   thread-affine model host.

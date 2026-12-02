@@ -58,13 +58,6 @@ pub enum ServerError {
     Io(#[from] io::Error),
 }
 
-struct HttpRequest {
-    method: String,
-    path: String,
-    headers: HashMap<String, String>,
-    body: Vec<u8>,
-}
-
 /// Owner-thread HTTP server over one model-backed API service.
 pub struct LocalHttpServer<B: InferenceBackend> {
     listener: Option<TcpListener>,
@@ -161,8 +154,12 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         stream: &mut TcpStream,
         cancellation: &CancellationToken,
     ) -> Result<(), ServerError> {
-        let request = match read_request(stream, self.config.max_request_bytes) {
-            Ok(request) => request,
+        // One absolute receive budget per request, monotonic clock: a client
+        // that dribbles bytes can hold the owner thread at most read_timeout
+        // in total, across the head and the body.
+        let deadline = Instant::now() + self.config.read_timeout;
+        let mut head = match read_head(stream, self.config.max_request_bytes, deadline) {
+            Ok(head) => head,
             Err((status, error, path)) => {
                 let anthropic = path
                     .as_deref()
@@ -171,9 +168,14 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
                 return write_response(stream, response);
             }
         };
+        let path = head.path.split('?').next().unwrap_or(&head.path).to_owned();
+        let is_anthropic = path == "/v1/messages";
 
+        // Authentication is checked as soon as the head is complete: an
+        // unauthenticated connection is rejected before its body is read,
+        // so it cannot pin the owner thread with a slow or endless upload.
         if let Some(expected) = self.config.api_key.as_deref() {
-            let supplied = request
+            let supplied = head
                 .headers
                 .get("authorization")
                 .and_then(|value| value.strip_prefix("Bearer "))
@@ -181,7 +183,7 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
             if !constant_time_eq(expected.as_bytes(), supplied.as_bytes()) {
                 return write_response(
                     stream,
-                    provider_error(&ApiError::Unauthorized, request.path == "/v1/messages", 401),
+                    provider_error(&ApiError::Unauthorized, is_anthropic, 401),
                 );
             }
         }
@@ -189,25 +191,35 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         if !self.admit_request() {
             return write_response(
                 stream,
-                provider_error(&ApiError::RateLimited, request.path == "/v1/messages", 429),
+                provider_error(&ApiError::RateLimited, is_anthropic, 429),
             );
         }
 
-        let is_anthropic = request.path == "/v1/messages";
-        let response = match (request.method.as_str(), request.path.as_str()) {
+        let method = std::mem::take(&mut head.method);
+        let content_type = head
+            .headers
+            .get("content-type")
+            .cloned()
+            .unwrap_or_default();
+        let body = match read_body(stream, head, deadline) {
+            Ok(body) => body,
+            Err((status, error, path)) => {
+                let anthropic = path
+                    .as_deref()
+                    .is_some_and(|path| path.split('?').next() == Some("/v1/messages"));
+                let response = provider_error(&error, anthropic, status);
+                return write_response(stream, response);
+            }
+        };
+        let response = match (method.as_str(), path.as_str()) {
             ("GET", "/v1/models") => self.service.handle_models(),
             ("POST", "/v1/chat/completions") | ("POST", "/v1/messages") => {
-                let content_type = request
-                    .headers
-                    .get("content-type")
-                    .map(String::as_str)
-                    .unwrap_or("");
                 if !content_type.split(';').next().is_some_and(|media_type| {
                     media_type.trim().eq_ignore_ascii_case("application/json")
                 }) {
                     provider_error(&ApiError::InvalidField("content-type"), is_anthropic, 415)
                 } else {
-                    match serde_json::from_slice::<Value>(&request.body) {
+                    match serde_json::from_slice::<Value>(&body) {
                         Ok(body) if is_anthropic => self
                             .service
                             .handle_anthropic_messages_with_cancellation(&body, cancellation),
@@ -229,10 +241,44 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
     }
 }
 
-fn read_request(
+/// Everything the pipeline needs before the body is read: once the head is
+/// complete, authentication and admission can run without waiting for the
+/// body to arrive.
+struct HttpHead {
+    method: String,
+    path: String,
+    headers: HashMap<String, String>,
+    body_len: usize,
+    /// Bytes already consumed from the socket: the header block plus any
+    /// body bytes that arrived with it.
+    prefix: Vec<u8>,
+    body_start: usize,
+}
+
+/// One socket read capped by the request's absolute monotonic deadline:
+/// `SO_RCVTIMEO` is re-armed to the remaining budget on every read, so a
+/// client that keeps the connection alive but slow cannot extend the total
+/// receive time past `read_timeout`.
+fn read_with_deadline(
+    stream: &mut TcpStream,
+    chunk: &mut [u8],
+    deadline: Instant,
+) -> Result<usize, io::ErrorKind> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::ErrorKind::TimedOut);
+    }
+    stream
+        .set_read_timeout(Some(remaining))
+        .map_err(|error| error.kind())?;
+    stream.read(chunk).map_err(|error| error.kind())
+}
+
+fn read_head(
     stream: &mut TcpStream,
     max_body_bytes: usize,
-) -> Result<HttpRequest, (u16, ApiError, Option<String>)> {
+    deadline: Instant,
+) -> Result<HttpHead, (u16, ApiError, Option<String>)> {
     let mut bytes = Vec::new();
     let mut chunk = [0_u8; 2048];
     let header_end = loop {
@@ -242,9 +288,13 @@ fn read_request(
         if bytes.len() > MAX_HEADER_BYTES {
             return Err((400, ApiError::InvalidField("http_headers"), None));
         }
-        let count = stream
-            .read(&mut chunk)
-            .map_err(|_| (400, ApiError::InvalidField("http_request"), None))?;
+        let count = read_with_deadline(stream, &mut chunk, deadline).map_err(|kind| {
+            if matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                (408, ApiError::RequestTimeout, None)
+            } else {
+                (400, ApiError::InvalidField("http_request"), None)
+            }
+        })?;
         if count == 0 {
             return Err((400, ApiError::InvalidField("http_request"), None));
         }
@@ -313,31 +363,53 @@ fn read_request(
         return Err((413, ApiError::RequestTooLarge, path_for_error));
     }
     let body_start = header_end + 4;
-    let expected_len = body_start.checked_add(body_len).ok_or((
-        413,
-        ApiError::RequestTooLarge,
-        path_for_error.clone(),
-    ))?;
-    while bytes.len() < expected_len {
-        let count = stream.read(&mut chunk).map_err(|_| {
-            (
-                400,
-                ApiError::InvalidField("http_body"),
-                path_for_error.clone(),
-            )
+    body_start
+        .checked_add(body_len)
+        .ok_or((413, ApiError::RequestTooLarge, path_for_error))?;
+
+    Ok(HttpHead {
+        method,
+        path,
+        headers,
+        body_len,
+        prefix: bytes,
+        body_start,
+    })
+}
+
+fn read_body(
+    stream: &mut TcpStream,
+    head: HttpHead,
+    deadline: Instant,
+) -> Result<Vec<u8>, (u16, ApiError, Option<String>)> {
+    let HttpHead {
+        path,
+        body_len,
+        mut prefix,
+        body_start,
+        ..
+    } = head;
+    let path_for_error = Some(path);
+    let expected_len = body_start + body_len;
+    let mut chunk = [0_u8; 2048];
+    while prefix.len() < expected_len {
+        let count = read_with_deadline(stream, &mut chunk, deadline).map_err(|kind| {
+            if matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                (408, ApiError::RequestTimeout, path_for_error.clone())
+            } else {
+                (
+                    400,
+                    ApiError::InvalidField("http_body"),
+                    path_for_error.clone(),
+                )
+            }
         })?;
         if count == 0 {
             return Err((400, ApiError::InvalidField("http_body"), path_for_error));
         }
-        bytes.extend_from_slice(&chunk[..count]);
+        prefix.extend_from_slice(&chunk[..count]);
     }
-
-    Ok(HttpRequest {
-        method,
-        path: path.split('?').next().unwrap_or(&path).to_owned(),
-        headers,
-        body: bytes[body_start..expected_len].to_vec(),
-    })
+    Ok(prefix[body_start..expected_len].to_vec())
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -377,6 +449,7 @@ fn write_response(stream: &mut TcpStream, response: ApiResponse) -> Result<(), S
         401 => "Unauthorized",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        408 => "Request Timeout",
         413 => "Payload Too Large",
         415 => "Unsupported Media Type",
         499 => "Client Closed Request",

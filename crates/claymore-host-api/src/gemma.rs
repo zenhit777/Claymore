@@ -14,7 +14,8 @@ use claymore_model_gemma::{
     GenerationPolicy,
 };
 use claymore_runtime::{
-    BlockId, CancellationToken, DiffusionMetrics, DiffusionPlan, DiffusionSessionState,
+    BlockId, CancellationToken, DiffusionExecutor, DiffusionExecutorKey, DiffusionMetrics,
+    DiffusionPlan, DiffusionRetiredSession, DiffusionSessionId, DiffusionSessionState,
     DiffusionStep, ExecutionContext, GenerationStrategy, RequestInput, RequestOutput,
     RuntimeConfig, ScheduledRuntime, ScheduledRuntimeMetrics,
 };
@@ -182,15 +183,78 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
         steps.push(DiffusionStep::CommitBlock { block });
         DiffusionPlan::new(steps).map_err(|_| ApiError::ExecutionFailed)
     }
+}
 
-    fn is_terminal(state: DiffusionSessionState) -> bool {
-        matches!(
-            state,
-            DiffusionSessionState::Completed
-                | DiffusionSessionState::Failed
-                | DiffusionSessionState::Cancelled
-        )
+fn is_terminal_state(state: DiffusionSessionState) -> bool {
+    matches!(
+        state,
+        DiffusionSessionState::Completed
+            | DiffusionSessionState::Failed
+            | DiffusionSessionState::Cancelled
+    )
+}
+
+/// Guaranteed lifecycle closure of one submitted diffusion session.
+///
+/// The terminal state is reached (a session still live at cleanup time is
+/// cancelled through its owning executor, which delivers the terminal
+/// notification synchronously), the terminal notification is delivered, and
+/// the session is retired with one owner-driven retry. The executor stays
+/// borrowed for the whole cleanup, so no early return on an execution error
+/// can strand the session and its task records inside the runtime.
+fn reclaim_submitted_diffusion_session<S, E>(
+    runtime: &mut ScheduledRuntime<S>,
+    session: DiffusionSessionId,
+    executor_key: DiffusionExecutorKey,
+    executor: &mut E,
+    cleanup_drives: usize,
+) -> Result<DiffusionRetiredSession, ApiError>
+where
+    S: GenerationStrategy,
+    E: DiffusionExecutor + ?Sized,
+{
+    for _ in 0..cleanup_drives.max(1) {
+        let snapshot = match runtime.diffusion_session(session) {
+            Ok(snapshot) => snapshot,
+            Err(_) => break,
+        };
+        if is_terminal_state(snapshot.state) {
+            match runtime.diffusion_terminal_notification_pending(session) {
+                Ok(false) => break,
+                Ok(true) => {}
+                Err(_) => break,
+            }
+        } else {
+            // Still queued or running: owner-side cancellation flushes the
+            // terminal notification, so a following retirement reclaims
+            // immediately.
+            if runtime
+                .cancel_diffusion_with_executor(session, executor_key, executor)
+                .is_ok()
+            {
+                continue;
+            }
+        }
+        if runtime.run_diffusion_one(executor_key, executor).is_err() {
+            break;
+        }
     }
+    let mut retired = runtime
+        .retire_diffusion_session(session)
+        .map_err(|_| ApiError::ExecutionFailed)?;
+    if retired.as_ref().is_none_or(|outcome| !outcome.reclaimed) {
+        // One owner-driven flush for a deferred terminal notification or a
+        // retried cleanup, then retirement is attempted once more.
+        let _ = runtime.run_diffusion_one(executor_key, executor);
+        retired = runtime
+            .retire_diffusion_session(session)
+            .map_err(|_| ApiError::ExecutionFailed)?;
+    }
+    let retired = retired.ok_or(ApiError::ExecutionFailed)?;
+    if !retired.reclaimed {
+        return Err(ApiError::ExecutionFailed);
+    }
+    Ok(retired)
 }
 
 impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
@@ -259,42 +323,49 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
             )
             .map_err(|_| ApiError::ExecutionFailed)?;
 
+        // After submission, no error may return before the session's
+        // lifecycle is closed: every failure is recorded here and the
+        // guaranteed reclaim below runs regardless, with the executor
+        // borrowed until cleanup is complete.
+        let mut drive_error: Option<ApiError> = None;
         for _ in 0..step_count.saturating_add(2) {
-            let snapshot = self
+            match self.runtime.diffusion_session(session) {
+                Ok(snapshot) if is_terminal_state(snapshot.state) => break,
+                Ok(_) => {}
+                Err(_) => {
+                    drive_error = Some(ApiError::ExecutionFailed);
+                    break;
+                }
+            }
+            if self
                 .runtime
-                .diffusion_session(session)
-                .map_err(|_| ApiError::ExecutionFailed)?;
-            if Self::is_terminal(snapshot.state) {
+                .run_diffusion_one(executor_key, &mut executor)
+                .is_err()
+            {
+                drive_error = Some(ApiError::ExecutionFailed);
                 break;
             }
-            self.runtime
-                .run_diffusion_one(executor_key, &mut executor)
-                .map_err(|_| ApiError::ExecutionFailed)?;
+        }
+        if drive_error.is_none() {
+            let terminal = self
+                .runtime
+                .diffusion_session(session)
+                .map(|snapshot| is_terminal_state(snapshot.state))
+                .unwrap_or(false);
+            if !terminal {
+                drive_error = Some(ApiError::ExecutionFailed);
+            }
         }
 
-        let snapshot = self
-            .runtime
-            .diffusion_session(session)
-            .map_err(|_| ApiError::ExecutionFailed)?;
-        if !Self::is_terminal(snapshot.state) {
-            return Err(ApiError::ExecutionFailed);
-        }
-        if self
-            .runtime
-            .diffusion_terminal_notification_pending(session)
-            .map_err(|_| ApiError::ExecutionFailed)?
-        {
-            self.runtime
-                .run_diffusion_one(executor_key, &mut executor)
-                .map_err(|_| ApiError::ExecutionFailed)?;
-        }
-        let retired = self
-            .runtime
-            .retire_diffusion_session(session)
-            .map_err(|_| ApiError::ExecutionFailed)?
-            .ok_or(ApiError::ExecutionFailed)?;
-        if !retired.reclaimed {
-            return Err(ApiError::ExecutionFailed);
+        let retired = reclaim_submitted_diffusion_session(
+            &mut self.runtime,
+            session,
+            executor_key,
+            &mut executor,
+            step_count.saturating_add(2),
+        )?;
+        if let Some(error) = drive_error {
+            return Err(error);
         }
 
         match retired.result.state {
@@ -404,5 +475,125 @@ mod tests {
             DiffusionStep::ValidateBlock { .. }
         ));
         assert!(matches!(plan.steps()[5], DiffusionStep::CommitBlock { .. }));
+    }
+
+    use claymore_runtime::{
+        AdapterInstanceId, DiffusionRunOutcome, DiffusionStepError, DiffusionStepOutcome,
+    };
+
+    struct ScriptedExecutor {
+        instance: AdapterInstanceId,
+        fail_at: Option<usize>,
+        steps: usize,
+    }
+
+    impl ScriptedExecutor {
+        fn new(fail_at: Option<usize>) -> Self {
+            Self {
+                instance: AdapterInstanceId::new(),
+                fail_at,
+                steps: 0,
+            }
+        }
+    }
+
+    impl DiffusionExecutor for ScriptedExecutor {
+        fn execute_step(
+            &mut self,
+            _: DiffusionStep,
+        ) -> Result<DiffusionStepOutcome, DiffusionStepError> {
+            self.steps += 1;
+            if self.fail_at == Some(self.steps) {
+                return Err("injected step failure".into());
+            }
+            Ok(DiffusionStepOutcome::Executed)
+        }
+
+        fn adapter_instance_id(&self) -> AdapterInstanceId {
+            self.instance
+        }
+    }
+
+    fn reclaim_runtime() -> ScheduledRuntime<DiffusionOnlyRequestStrategy> {
+        ScheduledRuntime::new(
+            RuntimeConfig::default(),
+            SchedulerConfig::default(),
+            DiffusionOnlyRequestStrategy,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn submitted_gemma_session_is_reclaimed_when_a_drive_fails() {
+        let mut runtime = reclaim_runtime();
+        let mut executor = ScriptedExecutor::new(None);
+        let key = runtime.register_diffusion_executor(&executor).unwrap();
+        let session = runtime
+            .submit_diffusion(
+                GemmaModelBackend::<TestTokenizer>::generation_plan(3).unwrap(),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                key,
+            )
+            .unwrap();
+        // A submitted session is retained until its lifecycle is closed; a
+        // post-submit execution error used to return before retirement and
+        // leak it.
+        assert_eq!(runtime.retained_diffusion_sessions(), 1);
+        let retired =
+            reclaim_submitted_diffusion_session(&mut runtime, session, key, &mut executor, 5)
+                .unwrap();
+        assert!(retired.reclaimed);
+        assert_eq!(retired.result.state, DiffusionSessionState::Cancelled);
+        assert_eq!(runtime.retained_diffusion_sessions(), 0);
+        assert_eq!(runtime.retained_diffusion_tasks(), 0);
+
+        // The runtime stays usable for the next request.
+        let mut next = ScriptedExecutor::new(None);
+        let key = runtime.register_diffusion_executor(&next).unwrap();
+        let session = runtime
+            .submit_diffusion(
+                GemmaModelBackend::<TestTokenizer>::generation_plan(3).unwrap(),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                key,
+            )
+            .unwrap();
+        for _ in 0..16 {
+            if runtime.diffusion_session(session).unwrap().state == DiffusionSessionState::Completed
+            {
+                break;
+            }
+            runtime.run_diffusion_one(key, &mut next).unwrap();
+        }
+        let retired = runtime.retire_diffusion_session(session).unwrap().unwrap();
+        assert!(retired.reclaimed);
+        assert_eq!(retired.result.state, DiffusionSessionState::Completed);
+        assert_eq!(runtime.retained_diffusion_sessions(), 0);
+        assert_eq!(runtime.retained_diffusion_tasks(), 0);
+    }
+
+    #[test]
+    fn failed_gemma_session_is_reclaimed() {
+        let mut runtime = reclaim_runtime();
+        let mut executor = ScriptedExecutor::new(Some(1));
+        let key = runtime.register_diffusion_executor(&executor).unwrap();
+        let session = runtime
+            .submit_diffusion(
+                GemmaModelBackend::<TestTokenizer>::generation_plan(3).unwrap(),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+                key,
+            )
+            .unwrap();
+        let outcome = runtime.run_diffusion_one(key, &mut executor).unwrap();
+        assert!(matches!(outcome, DiffusionRunOutcome::StepFailed { .. }));
+        let retired =
+            reclaim_submitted_diffusion_session(&mut runtime, session, key, &mut executor, 4)
+                .unwrap();
+        assert!(retired.reclaimed);
+        assert_eq!(retired.result.state, DiffusionSessionState::Failed);
+        assert_eq!(runtime.retained_diffusion_sessions(), 0);
+        assert_eq!(runtime.retained_diffusion_tasks(), 0);
     }
 }

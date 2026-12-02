@@ -3,7 +3,7 @@ use claymore_api::{ApiError, GeneratedText, InferenceBackend, ModelDescriptor, N
 use claymore_runtime::CancellationToken;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Backend;
 
@@ -226,4 +226,96 @@ fn pre_cancelled_http_request_is_rejected_by_the_model_backend() {
     );
     let response = exchange_with_cancellation(&mut server, &request, cancellation);
     assert!(response.starts_with("HTTP/1.1 499"));
+}
+
+#[test]
+fn dribbling_headers_are_cut_by_the_absolute_request_deadline() {
+    let config = LocalHttpConfig {
+        bind_addr: "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+        read_timeout: Duration::from_millis(300),
+        ..Default::default()
+    };
+    let mut server = LocalHttpServer::bind(config, Backend).unwrap();
+    let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+    client
+        .write_all(b"GET /v1/models HTTP/1.1\r\nHost: localhost\r\n")
+        .unwrap();
+    // Keep the connection alive while dribbling header lines that never
+    // terminate the head. A per-operation socket timeout resets on every
+    // fragment, so only an absolute per-request deadline can cut this off;
+    // it must fire while the client is still writing.
+    let dribbler = std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut fragments = 0_usize;
+        while started.elapsed() < Duration::from_millis(1_200) {
+            std::thread::sleep(Duration::from_millis(60));
+            let fragment = format!("X-Filler-{fragments}: x\r\n");
+            if client.write_all(fragment.as_bytes()).is_err() {
+                break;
+            }
+            fragments += 1;
+        }
+        (client, fragments)
+    });
+    let started = Instant::now();
+    let mut served = false;
+    for _ in 0..2_000 {
+        if server.serve_one().unwrap() {
+            served = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let elapsed = started.elapsed();
+    assert!(served, "server never accepted the client connection");
+    let (mut client, fragments_written) = dribbler.join().unwrap();
+    let mut response = String::new();
+    client.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 408"), "{response}");
+    assert!(elapsed < Duration::from_secs(1), "elapsed {elapsed:?}");
+    assert!(
+        fragments_written >= 4,
+        "server waited for the whole dribble instead of the deadline: {fragments_written} fragments"
+    );
+}
+
+#[test]
+fn authentication_is_rejected_before_the_body_is_fully_sent() {
+    let config = LocalHttpConfig {
+        bind_addr: "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+        api_key: Some("local-secret".into()),
+        max_request_bytes: 8 * 1024 * 1024,
+        read_timeout: Duration::from_secs(5),
+        ..Default::default()
+    };
+    let mut server = LocalHttpServer::bind(config, Backend).unwrap();
+    let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+    // A complete head that announces a large body; the body never arrives.
+    // Authentication must be decided from the head alone, otherwise this
+    // request would hold the owner thread until the socket timeout.
+    client
+        .write_all(
+            b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n\
+               Authorization: Bearer wrong\r\nContent-Type: application/json\r\n\
+               Content-Length: 400000\r\n\r\n",
+        )
+        .unwrap();
+    let started = Instant::now();
+    let mut served = false;
+    for _ in 0..1_000 {
+        if server.serve_one().unwrap() {
+            served = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let elapsed = started.elapsed();
+    assert!(served, "server never accepted the client connection");
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "the server waited for the body before authenticating: {elapsed:?}"
+    );
+    let mut response = String::new();
+    client.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
 }
