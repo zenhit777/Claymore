@@ -175,12 +175,20 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
         // unauthenticated connection is rejected before its body is read,
         // so it cannot pin the owner thread with a slow or endless upload.
         if let Some(expected) = self.config.api_key.as_deref() {
-            let supplied = head
+            let bearer_ok = head
                 .headers
                 .get("authorization")
                 .and_then(|value| value.strip_prefix("Bearer "))
-                .unwrap_or("");
-            if !constant_time_eq(expected.as_bytes(), supplied.as_bytes()) {
+                .is_some_and(|supplied| constant_time_eq(expected.as_bytes(), supplied.as_bytes()));
+            // The official Anthropic SDKs send the key in `x-api-key` by
+            // default; accept it on /v1/messages only, with the same
+            // constant-time comparison. Wrong values in either header stay
+            // unauthorized.
+            let api_key_ok = is_anthropic
+                && head.headers.get("x-api-key").is_some_and(|supplied| {
+                    constant_time_eq(expected.as_bytes(), supplied.as_bytes())
+                });
+            if !bearer_ok && !api_key_ok {
                 return write_response(
                     stream,
                     provider_error(&ApiError::Unauthorized, is_anthropic, 401),

@@ -8,7 +8,7 @@ use claymore_api::{
     NormalizedRequest,
 };
 use claymore_device::CpuDevice;
-use claymore_host_clover::{CloverGenerationHost, CloverHostMetrics};
+use claymore_host_clover::{CloverGenerationHost, CloverHostMetrics, HostSessionId, RetireOutcome};
 use claymore_memory::{EvictionPolicy, MemoryBudgets};
 use claymore_model_clover::{
     CloverAttentionDtype, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
@@ -215,6 +215,25 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
     }
 }
 
+/// Guaranteed lifecycle closure of one Clover host session.
+///
+/// A hard error after `submit` (drain or consume failure) can leave the
+/// session live; closing it follows the host's only legal lifecycle order:
+/// termination (owner-carrying cancellation, which delivers the terminal
+/// notification synchronously), notification delivery, result consumption,
+/// reclamation. Each step is best-effort — later steps no-op when the
+/// session already passed that stage — and the final `retire` verdict is
+/// propagated: `Ok` only when the session is closed and reclaimed.
+fn reclaim_clover_session(
+    host: &mut CloverGenerationHost<CloverCpuBackend>,
+    session: HostSessionId,
+) -> Result<RetireOutcome, ApiError> {
+    let _ = host.cancel(session);
+    let _ = host.deliver_terminal_notification(session);
+    let _ = host.consume(session);
+    host.retire(session).map_err(|_| ApiError::ExecutionFailed)
+}
+
 impl<T: CloverChatTokenizer> ModelBackend for CloverModelBackend<T> {
     fn descriptor(&self) -> ModelDescriptor {
         self.descriptor.clone()
@@ -276,17 +295,36 @@ impl<T: CloverChatTokenizer> ModelBackend for CloverModelBackend<T> {
             )
             .map_err(|_| ApiError::ExecutionFailed)?;
 
-        self.host
-            .drain_all()
-            .map_err(|_| ApiError::ExecutionFailed)?;
-        let output = self
-            .host
-            .consume(session)
-            .map_err(|_| ApiError::ExecutionFailed)?;
-        let retired = self
-            .host
-            .retire(session)
-            .map_err(|_| ApiError::ExecutionFailed)?;
+        // After submission, no return may happen before the session's
+        // lifecycle is closed: a hard drain or consume failure is recorded
+        // and the reclaim below closes the session in the host's legal
+        // order before the error surfaces.
+        let mut drive_error: Option<ApiError> = None;
+        let mut output = None;
+        match self.host.drain_all() {
+            Ok(()) => match self.host.consume(session) {
+                Ok(consumed) => output = Some(consumed),
+                Err(_) => drive_error = Some(ApiError::ExecutionFailed),
+            },
+            Err(_) => drive_error = Some(ApiError::ExecutionFailed),
+        }
+        // `retire` closes a consumed session on the normal path; on any
+        // failure the guaranteed reclaim closes and reclaims the session
+        // (owner-side cancel while live → notification flush → consume →
+        // retire).
+        let retired = match self.host.retire(session) {
+            Ok(retired) => retired,
+            Err(_) => {
+                if drive_error.is_none() {
+                    drive_error = Some(ApiError::ExecutionFailed);
+                }
+                reclaim_clover_session(&mut self.host, session)?
+            }
+        };
+        let output = output.ok_or(ApiError::ExecutionFailed)?;
+        if let Some(error) = drive_error {
+            return Err(error);
+        }
 
         if cancellation.is_cancelled()
             || retired.result_state == claymore_runtime::DiffusionSessionState::Cancelled
@@ -412,6 +450,84 @@ mod tests {
         if output.output_tokens == 1 {
             assert_eq!(output.finish_reason, FinishReason::Length);
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_clover_session_is_reclaimed_and_host_stays_reusable() {
+        let root = std::env::temp_dir().join(format!(
+            "claymore-host-api-clover-failed-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let config = tiny_clover_config();
+        SynthCloverCheckpoint::new(&config).write(&root);
+        let load_plan = CloverCheckpointInventory::inspect(&root)
+            .unwrap()
+            .load_plan()
+            .unwrap();
+        let mut backend = CloverModelBackend::from_test_checkpoint(
+            "clover-test",
+            &root,
+            config,
+            load_plan,
+            TestTokenizer,
+            CloverApiBackendOptions {
+                cache_budgets: budgets(),
+                expert_budgets: budgets(),
+                threshold: 0.0,
+            },
+        )
+        .unwrap();
+
+        // Admit the session exactly as generate() does, then force a hard
+        // post-submit failure: retiring before the result is consumed fails
+        // — the class of error a drain or consume failure produces at this
+        // point, with the session still live.
+        let inventory = backend.inspect_request_inventory().unwrap();
+        let cpu = CloverCpuBackend::new(
+            &backend.config,
+            inventory,
+            CloverCpuBackendOptions {
+                expert_budgets: backend.options.expert_budgets,
+                eviction: EvictionPolicy::Lru,
+                cancellation: Some(CancellationToken::new()),
+                attention_dtype: CloverAttentionDtype::F32,
+            },
+        )
+        .unwrap();
+        let session = backend
+            .host
+            .submit(
+                cpu,
+                vec![1, 2, 3],
+                backend.generation_options(4),
+                CancellationToken::new(),
+                TaskPriority::Normal,
+            )
+            .unwrap();
+        assert!(backend.host.retire(session).is_err());
+        // The live session keeps its runtime records retained.
+        assert_eq!(backend.host.retained_diffusion_sessions(), 1);
+        assert!(backend.host.retained_diffusion_tasks() > 0);
+
+        // The guarantee closes and reclaims the session.
+        let retired = reclaim_clover_session(&mut backend.host, session).unwrap();
+        assert!(!retired.deferred);
+        assert_eq!(
+            retired.result_state,
+            claymore_runtime::DiffusionSessionState::Cancelled
+        );
+        assert_eq!(backend.host.retained_diffusion_sessions(), 0);
+        assert_eq!(backend.host.retained_diffusion_tasks(), 0);
+
+        // A fresh full request succeeds on the same host afterwards.
+        let output = backend.preflight().unwrap();
+        assert!(output.text.starts_with("decoded "));
+        assert_eq!(backend.host.retained_diffusion_sessions(), 0);
+        assert_eq!(backend.host.retained_diffusion_tasks(), 0);
+
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -40,6 +40,10 @@ The synchronous HTTP listener:
   authentication and the rate-limit admission are evaluated as soon as the
   request head is complete, before the body is read, so an unauthenticated or
   over-limit connection is rejected without waiting for its upload.
+  Authentication accepts the `Authorization: Bearer` header on every route and,
+  additionally, the `x-api-key` header on `/v1/messages` (the default header of
+  the official Anthropic SDKs); both are compared in constant time, and a wrong
+  value in either header is rejected with 401.
 - Exposes `serve_one()` and `shutdown()`; the embedding application pumps
   requests on the model runtime's owner thread. No worker thread moves a
   thread-affine model host.

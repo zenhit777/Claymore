@@ -319,3 +319,52 @@ fn authentication_is_rejected_before_the_body_is_fully_sent() {
     client.read_to_string(&mut response).unwrap();
     assert!(response.starts_with("HTTP/1.1 401"), "{response}");
 }
+
+#[test]
+fn anthropic_messages_route_authenticates_with_x_api_key() {
+    let mut server = server(Some("local-secret"), 1024);
+    let body =
+        r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let request = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nx-api-key: local-secret\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+}
+
+#[test]
+fn wrong_or_misplaced_api_keys_stay_unauthorized() {
+    let mut server = server(Some("local-secret"), 1024);
+    let body =
+        r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    // Wrong x-api-key on /v1/messages.
+    let request = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nx-api-key: not-the-secret\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+    // Correct x-api-key but on the OpenAI route, which only accepts the
+    // Authorization bearer header.
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nx-api-key: local-secret\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+    // Both headers present with wrong values.
+    let request = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer nope\r\nx-api-key: nope\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+    // A correct bearer token keeps working on the Anthropic route.
+    let request = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer local-secret\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(), body
+    );
+    let response = exchange(&mut server, &request);
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+}
