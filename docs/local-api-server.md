@@ -44,15 +44,28 @@ The HTTP layer depends on an `InferenceBackend` implementation. That boundary
 must be connected to the real model hosts, scheduler/admission path, cancellation
 and telemetry before either model can be advertised as available.
 
-At this point, this branch does **not** provide production `InferenceBackend`
-implementations for DiffusionGemma or Clover, a CLI command that constructs and
-starts those hosts, or a verified real-checkpoint request path. A test backend
-is used only by protocol and transport tests; it is not a fallback runtime.
+The branch now contains model-host adapters in `claymore-host-api`:
 
-The existing Clover host is owner-thread-bound and its crate documentation
-explicitly does not claim a serving stack or production-validated long-running
-operation. DiffusionGemma still needs an equivalent serving integration. These
-are integration dependencies, not reasons to fabricate a model response.
+- `CloverModelBackend::open_pinned` validates the pinned Clover checkpoint and
+  uses the real `CloverCpuBackend`, `CloverGenerationHost`, admission/cache
+  path and `ScheduledRuntime`.
+- With the `gemma-cuda` feature, `GemmaModelBackend::open_pinned` validates the
+  pinned DiffusionGemma checkpoint and generation policy, uses the real
+  `CudaGraph` through `GemmaDiffusionExecutor`, and drives its block-diffusion
+  plan through `DiffusionOrchestrator` and the shared scheduler. It remains
+  diffusion generation, not autoregressive decoding.
+- Both adapters require a model-specific tokenizer implementation to be
+  supplied by the embedding application. The repository does not yet ship
+  concrete tokenizer/chat-template implementations for these API adapters.
+- There is not yet a CLI command that constructs the registry and starts the
+  HTTP listener. The embedding application must load the adapter, register it
+  in `ModelRegistry`, and pump `serve_one()` on the runtime owner thread.
+
+The Clover adapter has a CPU synthetic-checkpoint integration test; that test
+must pass before the adapter is considered validated. The Gemma adapter has a
+CPU compile/contract test, while real checkpoint execution still requires the
+CUDA hardware validation lane. A test backend is used only by protocol and
+transport tests; it is not a fallback runtime.
 
 ## Operational limitations
 
