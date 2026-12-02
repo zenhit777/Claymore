@@ -108,7 +108,14 @@ fn request_validation_rejects_missing_fields_and_invalid_limits() {
 
 #[test]
 fn response_envelopes_follow_openai_and_anthropic_shapes() {
-    let openai = openai_response("clover-local", "Hello", "req-1", 3, 1, claymore_api::FinishReason::Length);
+    let openai = openai_response(
+        "clover-local",
+        "Hello",
+        "req-1",
+        3,
+        1,
+        claymore_api::FinishReason::Length,
+    );
     assert_eq!(openai["id"], "chatcmpl-req-1");
     assert_eq!(openai["choices"][0]["message"]["role"], "assistant");
     assert_eq!(openai["choices"][0]["message"]["content"], "Hello");
@@ -116,7 +123,14 @@ fn response_envelopes_follow_openai_and_anthropic_shapes() {
     assert_eq!(openai["usage"]["prompt_tokens"], 3);
     assert_eq!(openai["usage"]["completion_tokens"], 1);
 
-    let anthropic = anthropic_response("clover-local", "Hello", "req-1", 3, 1, claymore_api::FinishReason::Length);
+    let anthropic = anthropic_response(
+        "clover-local",
+        "Hello",
+        "req-1",
+        3,
+        1,
+        claymore_api::FinishReason::Length,
+    );
     assert_eq!(anthropic["id"], "msg_req-1");
     assert_eq!(anthropic["type"], "message");
     assert_eq!(anthropic["content"][0]["type"], "text");
@@ -256,7 +270,10 @@ fn stream_flag_must_be_boolean_for_both_protocols() {
         "max_tokens":1,
         "stream":"false"
     });
-    assert_eq!(parse_openai_chat(&openai), Err(ApiError::InvalidField("stream")));
+    assert_eq!(
+        parse_openai_chat(&openai),
+        Err(ApiError::InvalidField("stream"))
+    );
 
     let anthropic = json!({
         "model":"clover-local",
@@ -264,7 +281,10 @@ fn stream_flag_must_be_boolean_for_both_protocols() {
         "max_tokens":1,
         "stream":0
     });
-    assert_eq!(parse_anthropic_messages(&anthropic), Err(ApiError::InvalidField("stream")));
+    assert_eq!(
+        parse_anthropic_messages(&anthropic),
+        Err(ApiError::InvalidField("stream"))
+    );
 }
 
 #[test]
@@ -275,7 +295,10 @@ fn openai_response_rejects_ambiguous_token_limit_aliases() {
         "max_tokens":8,
         "max_completion_tokens":16
     });
-    assert_eq!(parse_openai_chat(&request), Err(ApiError::InvalidField("max_tokens")));
+    assert_eq!(
+        parse_openai_chat(&request),
+        Err(ApiError::InvalidField("max_tokens"))
+    );
 }
 
 #[test]
@@ -289,10 +312,17 @@ fn normalized_messages_preserve_roles_without_inventing_a_chat_template() {
             {"role":"user","content":"Continue"}
         ],
         "max_tokens":32
-    })).unwrap();
+    }))
+    .unwrap();
     assert_eq!(request.system, None);
-    assert_eq!(request.messages.iter().map(|m| m.role.as_str()).collect::<Vec<_>>(),
-        ["developer", "user", "assistant", "user"]);
+    assert_eq!(
+        request
+            .messages
+            .iter()
+            .map(|m| m.role.as_str())
+            .collect::<Vec<_>>(),
+        ["developer", "user", "assistant", "user"]
+    );
     assert_eq!(request.messages[0].content, "Follow policy");
 }
 
@@ -328,25 +358,45 @@ impl claymore_api::ModelBackend for RegistryBackend {
 #[test]
 fn registry_routes_each_model_and_lists_only_loaded_models() {
     let mut registry = claymore_api::ModelRegistry::new();
-    registry.register(Box::new(RegistryBackend {
-        descriptor: ModelDescriptor { id: "clover".into(), owned_by: "claymore".into() },
-        available: true,
-        text: "clover output",
-    })).unwrap();
-    registry.register(Box::new(RegistryBackend {
-        descriptor: ModelDescriptor { id: "gemma".into(), owned_by: "claymore".into() },
-        available: true,
-        text: "gemma output",
-    })).unwrap();
-    registry.register(Box::new(RegistryBackend {
-        descriptor: ModelDescriptor { id: "not-loaded".into(), owned_by: "claymore".into() },
-        available: false,
-        text: "must never be returned",
-    })).unwrap();
+    registry
+        .register(Box::new(RegistryBackend {
+            descriptor: ModelDescriptor {
+                id: "clover".into(),
+                owned_by: "claymore".into(),
+            },
+            available: true,
+            text: "clover output",
+        }))
+        .unwrap();
+    registry
+        .register(Box::new(RegistryBackend {
+            descriptor: ModelDescriptor {
+                id: "gemma".into(),
+                owned_by: "claymore".into(),
+            },
+            available: true,
+            text: "gemma output",
+        }))
+        .unwrap();
+    registry
+        .register(Box::new(RegistryBackend {
+            descriptor: ModelDescriptor {
+                id: "not-loaded".into(),
+                owned_by: "claymore".into(),
+            },
+            available: false,
+            text: "must never be returned",
+        }))
+        .unwrap();
 
     let available = registry.available_models();
-    assert_eq!(available.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
-        ["clover", "gemma"]);
+    assert_eq!(
+        available
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["clover", "gemma"]
+    );
 
     let mut service = claymore_api::ApiService::new(registry);
     let response = service.handle_openai_chat(&json!({
@@ -355,7 +405,10 @@ fn registry_routes_each_model_and_lists_only_loaded_models() {
         "max_tokens":8
     }));
     assert_eq!(response.status, 200);
-    assert_eq!(response.body["choices"][0]["message"]["content"], "gemma output");
+    assert_eq!(
+        response.body["choices"][0]["message"]["content"],
+        "gemma output"
+    );
 
     let unavailable = service.handle_openai_chat(&json!({
         "model":"not-loaded",
@@ -375,11 +428,16 @@ fn registry_routes_each_model_and_lists_only_loaded_models() {
 #[test]
 fn registry_rejects_duplicate_stable_model_ids() {
     let mut registry = claymore_api::ModelRegistry::new();
-    let backend = || Box::new(RegistryBackend {
-        descriptor: ModelDescriptor { id: "clover".into(), owned_by: "claymore".into() },
-        available: true,
-        text: "output",
-    }) as Box<dyn claymore_api::ModelBackend>;
+    let backend = || {
+        Box::new(RegistryBackend {
+            descriptor: ModelDescriptor {
+                id: "clover".into(),
+                owned_by: "claymore".into(),
+            },
+            available: true,
+            text: "output",
+        }) as Box<dyn claymore_api::ModelBackend>
+    };
     registry.register(backend()).unwrap();
     assert!(matches!(
         registry.register(backend()),

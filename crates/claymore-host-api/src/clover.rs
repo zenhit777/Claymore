@@ -12,8 +12,7 @@ use claymore_host_clover::{CloverGenerationHost, CloverHostMetrics};
 use claymore_memory::{EvictionPolicy, MemoryBudgets};
 use claymore_model_clover::{
     CloverAttentionDtype, CloverCheckpointInventory, CloverConfig, CloverCpuBackend,
-    CloverCpuBackendOptions, CloverExpertCache, CloverGenerationOptions,
-    CloverInvalidTokenPolicy,
+    CloverCpuBackendOptions, CloverExpertCache, CloverGenerationOptions, CloverInvalidTokenPolicy,
 };
 use claymore_runtime::CancellationToken;
 use claymore_scheduler::TaskPriority;
@@ -114,12 +113,8 @@ impl<T: CloverChatTokenizer> CloverModelBackend<T> {
             return Err("Clover generation threshold must be in [0, 1]".to_owned());
         }
         let cache = Rc::new(RefCell::new(
-            CloverExpertCache::new(
-                CpuDevice::new(),
-                options.cache_budgets,
-                EvictionPolicy::Lru,
-            )
-            .map_err(|error| error.to_string())?,
+            CloverExpertCache::new(CpuDevice::new(), options.cache_budgets, EvictionPolicy::Lru)
+                .map_err(|error| error.to_string())?,
         ));
         let host = CloverGenerationHost::new(&config, cache, &root, load_plan.clone())
             .map_err(|error| error.to_string())?;
@@ -307,19 +302,20 @@ impl<T: CloverChatTokenizer> ModelBackend for CloverModelBackend<T> {
             .generated_tokens
             .iter()
             .any(|token| eos_ids.contains(token));
-        let output_tokens = u32::try_from(output.generated_tokens.len())
-            .map_err(|_| ApiError::ExecutionFailed)?;
+        let output_tokens =
+            u32::try_from(output.generated_tokens.len()).map_err(|_| ApiError::ExecutionFailed)?;
         let input_tokens =
             u32::try_from(output.prompt_tokens.len()).map_err(|_| ApiError::ExecutionFailed)?;
         let text = self
             .tokenizer
             .decode(&output.generated_tokens)
             .map_err(|_| ApiError::ExecutionFailed)?;
-        let finish_reason = if stopped_on_eos || output.generated_tokens.len() < request.max_new_tokens as usize {
-            FinishReason::Stop
-        } else {
-            FinishReason::Length
-        };
+        let finish_reason =
+            if stopped_on_eos || output.generated_tokens.len() < request.max_new_tokens as usize {
+                FinishReason::Stop
+            } else {
+                FinishReason::Length
+            };
         Ok(GeneratedText {
             text,
             input_tokens,
@@ -383,10 +379,8 @@ mod tests {
 
     #[test]
     fn clover_adapter_runs_real_cpu_generation_host_and_returns_backend_counts() {
-        let root = std::env::temp_dir().join(format!(
-            "claymore-host-api-clover-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("claymore-host-api-clover-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
 

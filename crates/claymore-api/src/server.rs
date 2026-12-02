@@ -202,16 +202,18 @@ impl<B: InferenceBackend> LocalHttpServer<B> {
                     .get("content-type")
                     .map(String::as_str)
                     .unwrap_or("");
-                if !content_type
-                    .split(';')
-                    .next()
-                    .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
-                {
+                if !content_type.split(';').next().is_some_and(|media_type| {
+                    media_type.trim().eq_ignore_ascii_case("application/json")
+                }) {
                     provider_error(&ApiError::InvalidField("content-type"), is_anthropic, 415)
                 } else {
                     match serde_json::from_slice::<Value>(&request.body) {
-                        Ok(body) if is_anthropic => self.service.handle_anthropic_messages_with_cancellation(&body, cancellation),
-                        Ok(body) => self.service.handle_openai_chat_with_cancellation(&body, cancellation),
+                        Ok(body) if is_anthropic => self
+                            .service
+                            .handle_anthropic_messages_with_cancellation(&body, cancellation),
+                        Ok(body) => self
+                            .service
+                            .handle_openai_chat_with_cancellation(&body, cancellation),
                         Err(_) => {
                             provider_error(&ApiError::InvalidField("json"), is_anthropic, 400)
                         }
@@ -268,18 +270,22 @@ fn read_request(
         .ok_or((400, ApiError::InvalidField("http_request"), None))?
         .to_owned();
     let path_for_error = Some(path.clone());
-    let version = request_parts
-        .next()
-        .ok_or((400, ApiError::InvalidField("http_request"), path_for_error.clone()))?;
+    let version = request_parts.next().ok_or((
+        400,
+        ApiError::InvalidField("http_request"),
+        path_for_error.clone(),
+    ))?;
     if request_parts.next().is_some() || !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
         return Err((400, ApiError::InvalidField("http_request"), path_for_error));
     }
 
     let mut headers = HashMap::new();
     for line in lines {
-        let (name, value) = line
-            .split_once(':')
-            .ok_or((400, ApiError::InvalidField("http_headers"), path_for_error.clone()))?;
+        let (name, value) = line.split_once(':').ok_or((
+            400,
+            ApiError::InvalidField("http_headers"),
+            path_for_error.clone(),
+        ))?;
         let name = name.trim().to_ascii_lowercase();
         if name.is_empty() || headers.contains_key(&name) {
             return Err((400, ApiError::InvalidField("http_headers"), path_for_error));
@@ -295,7 +301,11 @@ fn read_request(
     }
     let body_len = match headers.get("content-length") {
         Some(value) => value.parse::<usize>().map_err(|_| {
-            (400, ApiError::InvalidField("content-length"), path_for_error.clone())
+            (
+                400,
+                ApiError::InvalidField("content-length"),
+                path_for_error.clone(),
+            )
         })?,
         None => 0,
     };
@@ -303,12 +313,18 @@ fn read_request(
         return Err((413, ApiError::RequestTooLarge, path_for_error));
     }
     let body_start = header_end + 4;
-    let expected_len = body_start
-        .checked_add(body_len)
-        .ok_or((413, ApiError::RequestTooLarge, path_for_error.clone()))?;
+    let expected_len = body_start.checked_add(body_len).ok_or((
+        413,
+        ApiError::RequestTooLarge,
+        path_for_error.clone(),
+    ))?;
     while bytes.len() < expected_len {
         let count = stream.read(&mut chunk).map_err(|_| {
-            (400, ApiError::InvalidField("http_body"), path_for_error.clone())
+            (
+                400,
+                ApiError::InvalidField("http_body"),
+                path_for_error.clone(),
+            )
         })?;
         if count == 0 {
             return Err((400, ApiError::InvalidField("http_body"), path_for_error));

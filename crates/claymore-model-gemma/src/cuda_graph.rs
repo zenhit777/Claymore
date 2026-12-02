@@ -1589,7 +1589,6 @@ impl CudaGraph {
     }
 }
 
-
 /// Request-local DiffusionGemma backend over a reusable CUDA graph. The graph
 /// owns resident weights; prompt KV and self-conditioning remain request-local.
 pub struct CudaGemmaBackend {
@@ -1617,10 +1616,15 @@ impl CudaGemmaBackend {
             .text_config
             .as_ref()
             .and_then(|text| text.vocab_size)
-            .ok_or_else(|| crate::executor::GemmaExecutorError::Backend(
-                "Gemma checkpoint has no text vocabulary size".to_owned(),
-            ))?;
-        if prompt_tokens.iter().any(|token| *token as usize >= vocabulary) {
+            .ok_or_else(|| {
+                crate::executor::GemmaExecutorError::Backend(
+                    "Gemma checkpoint has no text vocabulary size".to_owned(),
+                )
+            })?;
+        if prompt_tokens
+            .iter()
+            .any(|token| *token as usize >= vocabulary)
+        {
             return Err(crate::executor::GemmaExecutorError::Backend(
                 "Gemma prompt contains a token outside the checkpoint vocabulary".to_owned(),
             ));
@@ -1656,9 +1660,11 @@ impl CudaGemmaBackend {
             .text_config
             .as_ref()
             .and_then(|text| text.vocab_size)
-            .ok_or_else(|| crate::executor::GemmaExecutorError::InvalidState(
-                "Gemma checkpoint has no text vocabulary size".to_owned(),
-            ))?;
+            .ok_or_else(|| {
+                crate::executor::GemmaExecutorError::InvalidState(
+                    "Gemma checkpoint has no text vocabulary size".to_owned(),
+                )
+            })?;
         if state
             .canvas
             .iter()
@@ -1716,8 +1722,9 @@ impl crate::executor::DiffusionGemmaBackend for CudaGemmaBackend {
             graph.download_f32(logits)
         })();
         graph.release_scope(marker, &[]);
-        let logits = result
-            .map_err(|error: GraphError| crate::executor::GemmaExecutorError::Backend(error.to_string()))?;
+        let logits = result.map_err(|error: GraphError| {
+            crate::executor::GemmaExecutorError::Backend(error.to_string())
+        })?;
         self.self_conditioning = Some(logits.clone());
         Ok(logits)
     }

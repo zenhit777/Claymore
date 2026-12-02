@@ -22,8 +22,6 @@ pub use claymore_checkpoint::sha256;
 pub mod stream;
 pub(crate) use claymore_checkpoint::strict_json;
 
-#[cfg(feature = "cuda-streaming")]
-pub use cuda_graph::CudaGemmaBackend;
 pub use canvas::{CanvasError, CanvasMetrics, CanvasPosition, CanvasTokenState, GemmaCanvas};
 pub use checkpoint::{
     expected_tensors, Checkpoint, CheckpointError, CheckpointIdentity, ShardIndex, TensorLocation,
@@ -31,6 +29,8 @@ pub use checkpoint::{
 pub use config::{
     GemmaConfigError, GemmaModelConfig, LayerAttention, TextConfig, VisionConfig, MODEL_ID,
 };
+#[cfg(feature = "cuda-streaming")]
+pub use cuda_graph::CudaGemmaBackend;
 pub use executor::{
     BlockId, BlockState, CommittedBlock, DiffusionGemmaBackend, GemmaDiffusionExecutor,
     GemmaExecutorError, IterationMetrics,

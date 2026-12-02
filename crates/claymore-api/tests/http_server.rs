@@ -59,7 +59,10 @@ fn exchange_with_cancellation(
     // pending connection. Pump until the request is actually served.
     let mut served = false;
     for _ in 0..1_000 {
-        if server.serve_one_with_cancellation(cancellation.clone()).unwrap() {
+        if server
+            .serve_one_with_cancellation(cancellation.clone())
+            .unwrap()
+        {
             served = true;
             break;
         }
@@ -94,8 +97,10 @@ fn server_defaults_to_loopback_and_requires_explicit_remote_security() {
 
 #[test]
 fn zero_socket_timeout_is_rejected_at_bind_time() {
-    let mut config = LocalHttpConfig::default();
-    config.read_timeout = Duration::ZERO;
+    let config = LocalHttpConfig {
+        read_timeout: Duration::ZERO,
+        ..Default::default()
+    };
     assert!(matches!(
         LocalHttpServer::bind(config, Backend),
         Err(ServerError::InvalidTimeout)
@@ -104,9 +109,11 @@ fn zero_socket_timeout_is_rejected_at_bind_time() {
 
 #[test]
 fn empty_api_key_is_rejected_even_for_loopback_binding() {
-    let mut config = LocalHttpConfig::default();
-    config.bind_addr = "127.0.0.1:0".parse().unwrap();
-    config.api_key = Some(String::new());
+    let config = LocalHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        api_key: Some(String::new()),
+        ..Default::default()
+    };
     assert!(matches!(
         LocalHttpServer::bind(config, Backend),
         Err(ServerError::InvalidApiKey)
@@ -196,7 +203,8 @@ fn oversized_http_headers_are_rejected_even_when_terminator_is_in_same_read() {
 #[test]
 fn content_type_must_be_application_json_not_a_prefix_match() {
     let mut server = server(None, 1024);
-    let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let body =
+        r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
     let request = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/jsonp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(), body
@@ -210,7 +218,8 @@ fn pre_cancelled_http_request_is_rejected_by_the_model_backend() {
     let mut server = server(None, 1024);
     let cancellation = CancellationToken::new();
     cancellation.cancel();
-    let body = r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
+    let body =
+        r#"{"model":"clover-local","messages":[{"role":"user","content":"Hi"}],"max_tokens":8}"#;
     let request = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(), body

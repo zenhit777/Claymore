@@ -503,15 +503,16 @@ impl ModelRegistry {
         Self::default()
     }
 
-    pub fn register(
-        &mut self,
-        backend: Box<dyn ModelBackend>,
-    ) -> Result<(), ModelRegistryError> {
+    pub fn register(&mut self, backend: Box<dyn ModelBackend>) -> Result<(), ModelRegistryError> {
         let descriptor = backend.descriptor();
         if descriptor.id.trim().is_empty() {
             return Err(ModelRegistryError::EmptyModelId);
         }
-        if self.models.iter().any(|existing| existing.descriptor().id == descriptor.id) {
+        if self
+            .models
+            .iter()
+            .any(|existing| existing.descriptor().id == descriptor.id)
+        {
             return Err(ModelRegistryError::DuplicateModel(descriptor.id));
         }
         self.models.push(backend);
@@ -520,7 +521,9 @@ impl ModelRegistry {
     }
 
     pub fn is_configured(&self, model_id: &str) -> bool {
-        self.models.iter().any(|model| model.descriptor().id == model_id)
+        self.models
+            .iter()
+            .any(|model| model.descriptor().id == model_id)
     }
 }
 
@@ -531,7 +534,9 @@ pub trait InferenceBackend {
     /// Distinguishes an unknown identifier (404) from a configured but
     /// currently unloaded/unavailable model (503).
     fn is_configured(&self, model_id: &str) -> bool {
-        self.available_models().iter().any(|model| model.id == model_id)
+        self.available_models()
+            .iter()
+            .any(|model| model.id == model_id)
     }
 
     fn generate(
@@ -559,7 +564,9 @@ impl InferenceBackend for ModelRegistry {
         request: &NormalizedRequest,
         cancellation: &CancellationToken,
     ) -> Result<GeneratedText, ApiError> {
-        let backend = self.models.iter_mut()
+        let backend = self
+            .models
+            .iter_mut()
             .find(|model| model.descriptor().id == request.model)
             .ok_or_else(|| ApiError::ModelNotFound(request.model.clone()))?;
         if !backend.is_available() {

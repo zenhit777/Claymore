@@ -10,13 +10,13 @@ use claymore_api::{
 use claymore_memory::{CudaTensorMemory, EvictionPolicy, MemoryBudgets};
 use claymore_model_gemma::cuda_graph::CudaGraph;
 use claymore_model_gemma::{
-    BlockId, Checkpoint, CudaGemmaBackend, DiffusionGenerationConfig,
-    GemmaDiffusionExecutor, GenerationPolicy,
+    Checkpoint, CudaGemmaBackend, DiffusionGenerationConfig, GemmaDiffusionExecutor,
+    GenerationPolicy,
 };
 use claymore_runtime::{
-    CancellationToken, DiffusionPlan, DiffusionSessionState, DiffusionStep, ExecutionContext,
-    DiffusionMetrics, GenerationStrategy, RequestInput, RequestOutput, RuntimeConfig,
-    ScheduledRuntime, ScheduledRuntimeMetrics,
+    BlockId, CancellationToken, DiffusionMetrics, DiffusionPlan, DiffusionSessionState,
+    DiffusionStep, ExecutionContext, GenerationStrategy, RequestInput, RequestOutput,
+    RuntimeConfig, ScheduledRuntime, ScheduledRuntimeMetrics,
 };
 use claymore_scheduler::{SchedulerConfig, TaskPriority};
 
@@ -55,7 +55,10 @@ impl GenerationStrategy for DiffusionOnlyRequestStrategy {
         _: &mut ExecutionContext<'_>,
         _: &RequestInput,
     ) -> Result<RequestOutput, String> {
-        Err("DiffusionGemma accepts block-diffusion sessions, not autoregressive compute requests".to_owned())
+        Err(
+            "DiffusionGemma accepts block-diffusion sessions, not autoregressive compute requests"
+                .to_owned(),
+        )
     }
 }
 
@@ -103,8 +106,8 @@ impl<T: GemmaChatTokenizer> GemmaModelBackend<T> {
             .map_err(|error| format!("cannot read {}: {error}", generation_path.display()))?;
         let generation_config = DiffusionGenerationConfig::from_json(&generation_json)
             .map_err(|error| error.to_string())?;
-        let policy = GenerationPolicy::from_config(&generation_config)
-            .map_err(|error| error.to_string())?;
+        let policy =
+            GenerationPolicy::from_config(&generation_config).map_err(|error| error.to_string())?;
         let memory = CudaTensorMemory::new(
             options.device_id,
             options.memory_budgets,
@@ -218,7 +221,11 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
             .tokenizer
             .encode_chat(request.system.as_deref(), &request.messages)
             .map_err(|_| ApiError::InvalidField("messages"))?;
-        if prompt.is_empty() || prompt.iter().any(|token| *token as usize >= self.vocabulary) {
+        if prompt.is_empty()
+            || prompt
+                .iter()
+                .any(|token| *token as usize >= self.vocabulary)
+        {
             return Err(ApiError::InvalidField("messages"));
         }
 
@@ -242,7 +249,8 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
             .runtime
             .register_diffusion_executor(&executor)
             .map_err(|_| ApiError::ExecutionFailed)?;
-        let session = self.runtime
+        let session = self
+            .runtime
             .submit_diffusion(
                 plan,
                 cancellation.clone(),
@@ -252,7 +260,8 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
             .map_err(|_| ApiError::ExecutionFailed)?;
 
         for _ in 0..step_count.saturating_add(2) {
-            let snapshot = self.runtime
+            let snapshot = self
+                .runtime
                 .diffusion_session(session)
                 .map_err(|_| ApiError::ExecutionFailed)?;
             if Self::is_terminal(snapshot.state) {
@@ -263,13 +272,15 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
                 .map_err(|_| ApiError::ExecutionFailed)?;
         }
 
-        let snapshot = self.runtime
+        let snapshot = self
+            .runtime
             .diffusion_session(session)
             .map_err(|_| ApiError::ExecutionFailed)?;
         if !Self::is_terminal(snapshot.state) {
             return Err(ApiError::ExecutionFailed);
         }
-        if self.runtime
+        if self
+            .runtime
             .diffusion_terminal_notification_pending(session)
             .map_err(|_| ApiError::ExecutionFailed)?
         {
@@ -312,8 +323,7 @@ impl<T: GemmaChatTokenizer> ModelBackend for GemmaModelBackend<T> {
         };
         let output_tokens =
             u32::try_from(output_token_count).map_err(|_| ApiError::ExecutionFailed)?;
-        let input_tokens =
-            u32::try_from(prompt.len()).map_err(|_| ApiError::ExecutionFailed)?;
+        let input_tokens = u32::try_from(prompt.len()).map_err(|_| ApiError::ExecutionFailed)?;
         let text = self
             .tokenizer
             .decode(&generated)
@@ -347,11 +357,7 @@ mod tests {
             8
         }
 
-        fn encode_chat(
-            &self,
-            _: Option<&str>,
-            _: &[ChatMessage],
-        ) -> Result<Vec<u32>, String> {
+        fn encode_chat(&self, _: Option<&str>, _: &[ChatMessage]) -> Result<Vec<u32>, String> {
             Ok(vec![1, 2])
         }
 
@@ -381,10 +387,22 @@ mod tests {
     fn gemma_plan_preserves_diffusion_step_semantics() {
         let plan = GemmaModelBackend::<TestTokenizer>::generation_plan(3).unwrap();
         assert_eq!(plan.steps().len(), 6);
-        assert!(matches!(plan.steps()[0], DiffusionStep::PrepareBlock { block: BlockId(0) }));
-        assert!(matches!(plan.steps()[1], DiffusionStep::Denoise { iteration: 0, .. }));
-        assert!(matches!(plan.steps()[3], DiffusionStep::Denoise { iteration: 2, .. }));
-        assert!(matches!(plan.steps()[4], DiffusionStep::ValidateBlock { .. }));
+        assert!(matches!(
+            plan.steps()[0],
+            DiffusionStep::PrepareBlock { block: BlockId(0) }
+        ));
+        assert!(matches!(
+            plan.steps()[1],
+            DiffusionStep::Denoise { iteration: 0, .. }
+        ));
+        assert!(matches!(
+            plan.steps()[3],
+            DiffusionStep::Denoise { iteration: 2, .. }
+        ));
+        assert!(matches!(
+            plan.steps()[4],
+            DiffusionStep::ValidateBlock { .. }
+        ));
         assert!(matches!(plan.steps()[5], DiffusionStep::CommitBlock { .. }));
     }
 }
