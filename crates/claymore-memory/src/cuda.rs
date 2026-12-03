@@ -2912,6 +2912,13 @@ mod tests {
     }
 
     #[test]
+    fn rms_norm_silu_gate_launch_dimensions_flatten_all_leading_axes() {
+        assert_eq!(rowwise_launch_dimensions(&[8], 8).unwrap(), (1, 8));
+        assert_eq!(rowwise_launch_dimensions(&[2, 3, 4], 24).unwrap(), (6, 4));
+        assert_eq!(rowwise_launch_dimensions(&[2, 3, 4, 5], 120).unwrap(), (6, 20));
+        assert!(rowwise_launch_dimensions(&[2, 0], 0).is_err());
+    }
+    #[test]
     fn router_logits_preflight_stages_only_the_tensor_window() {
         assert_eq!(
             router_logits_window_len(64 * 1024 * 1024, 4096, 2, 2).unwrap(),
