@@ -2220,20 +2220,42 @@ mod tests {
             self.0.store(true, Ordering::Release);
         }
     }
+    impl CudaBufferRelease for DropObserved {
+        fn release(&mut self) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+
+    fn tracked_staging(policy: &mut MemoryOrchestrator, id: &str) {
+        policy
+            .record_allocation(Allocation {
+                id: id.to_owned(),
+                tier: MemoryTier::PinnedHost,
+                bytes: 4,
+                last_used_tick: 0,
+                hit_count: 0,
+                safe_after_tick: 0,
+                expert: false,
+            })
+            .unwrap();
+    }
 
     #[test]
     fn router_preflight_recovery_drops_staging_only_after_stream_quiescence() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "logits");
         policy.mark_in_flight_until("logits", 0).unwrap();
+        tracked_staging(&mut policy, "staging");
         let dropped = Arc::new(AtomicBool::new(false));
         let mut poisoned = false;
         let error = recover_router_preflight_failure(
             &FakeStream(None),
             DropObserved(Arc::clone(&dropped)),
+            "staging",
             "logits",
             &mut policy,
             &mut poisoned,
+            0,
             CudaError::Driver {
                 operation: "cuEventRecord",
                 code: 700,
@@ -2249,20 +2271,24 @@ mod tests {
         assert!(dropped.load(Ordering::Acquire));
         assert!(!poisoned);
         assert_eq!(policy.allocation("logits").unwrap().safe_after_tick, 0);
+        assert!(policy.allocation("staging").is_none());
     }
 
     #[test]
     fn router_preflight_recovery_poison_retains_staging_when_stream_is_uncertain() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "logits");
+        tracked_staging(&mut policy, "staging");
         let dropped = Arc::new(AtomicBool::new(false));
         let mut poisoned = false;
         let error = recover_router_preflight_failure(
             &FakeStream(Some(719)),
             DropObserved(Arc::clone(&dropped)),
+            "staging",
             "logits",
             &mut policy,
             &mut poisoned,
+            0,
             CudaError::Driver {
                 operation: "cuEventSynchronize",
                 code: 722,
@@ -2279,6 +2305,10 @@ mod tests {
         assert!(poisoned);
         assert_eq!(
             policy.allocation("logits").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+        assert_eq!(
+            policy.allocation("staging").unwrap().safe_after_tick,
             IN_FLIGHT
         );
     }
