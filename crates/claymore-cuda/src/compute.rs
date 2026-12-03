@@ -3027,6 +3027,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn partial_rotary_windows_reject_u64_overflow() {
+        assert_eq!(checked_partial_rotary_windows(2, 3, 4, 2).unwrap(), (24, 4));
+        assert!(matches!(
+            checked_partial_rotary_windows(u64::MAX as usize, 2, 2, 2),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+        assert!(matches!(
+            checked_partial_rotary_windows(2, u64::MAX as usize, 2, 2),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+        assert!(matches!(
+            checked_partial_rotary_windows(2, 2, u64::MAX as usize, 2),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+    }
+
+    #[test]
     fn clover_output_windows_reject_u64_overflow() {
         for result in [
             checked_causal_conv_output_elements(usize::MAX, 1, 2),
