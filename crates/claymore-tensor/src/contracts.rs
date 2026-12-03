@@ -3096,6 +3096,78 @@ mod tests {
     }
 
     #[test]
+    fn clover_gdn_contract_requires_fp32_storage_for_every_primitive() {
+        let device = CpuDevice::new();
+        let matrix = bf16_host_tensor(&device, vec![1, 1], &[0x3f80]);
+        let vector = bf16_host_tensor(&device, vec![1], &[0x3f80]);
+        let history = bf16_host_tensor(&device, vec![1], &[0x3f80]);
+        let weights = bf16_host_tensor(&device, vec![1, 1], &[0x3f80]);
+        let state = bf16_host_tensor(&device, vec![1, 1, 1], &[0x3f80]);
+        let dims = GdnDimensions {
+            key_heads: 1,
+            value_heads: 1,
+            key_dim: 1,
+            value_dim: 1,
+        };
+
+        let ops = [
+            TensorOp::GdnGates {
+                a: &matrix,
+                b: &matrix,
+                a_log: &vector,
+                dt_bias: &vector,
+                output_dtype: GdnOutputDType::BF16,
+            },
+            TensorOp::CausalConvSilu {
+                input: &matrix,
+                history: &history,
+                weights: &weights,
+                kernel_width: 1,
+                valid: &vector,
+                output_dtype: GdnOutputDType::BF16,
+            },
+            TensorOp::BlockConvSilu {
+                input: &matrix,
+                clean_history: &history,
+                causal_weights: &weights,
+                right_weights: &history,
+                kernel_width: 1,
+                valid: &vector,
+                output_dtype: GdnOutputDType::BF16,
+            },
+            TensorOp::RecurrentCommit {
+                dims,
+                q: &state,
+                k: &state,
+                v: &state,
+                g: &matrix,
+                beta: &matrix,
+                valid: &vector,
+                output_dtype: GdnOutputDType::BF16,
+                state: &state,
+            },
+            TensorOp::BlockPreview {
+                dims,
+                q: &state,
+                k: &state,
+                v: &state,
+                g: &matrix,
+                valid: &vector,
+                clean_state: &state,
+                scale: 1.0,
+                output_dtype: GdnOutputDType::BF16,
+                logit_scale: &vector,
+                history_bias: &vector,
+                history_c: &vector,
+            },
+        ];
+
+        for op in &ops {
+            assert_eq!(op.validate(), Err(OpError::UnsupportedDType), "{op:?}");
+        }
+    }
+
+    #[test]
     fn contract_rejects_non_contiguous_and_mixed_devices() {
         let first = CpuDevice::new();
         let second = CpuDevice::new();
