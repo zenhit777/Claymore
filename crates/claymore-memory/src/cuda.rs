@@ -369,23 +369,28 @@ fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
 /// The copy may have been enqueued even when submission, event creation,
 /// recording, or synchronization reports an error. Never drop the pinned
 /// buffer until the transfer stream is known to be quiescent.
-fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B>(
+fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
     stream: &S,
-    staging: B,
+    mut staging: B,
+    staging_id: &str,
     indices_id: &str,
     policy: &mut MemoryOrchestrator,
     poisoned: &mut bool,
+    tick: u64,
     original_error: CudaError,
 ) -> CudaMemoryError {
     match synchronize_stream(stream) {
-        Ok(()) => {
-            drop(staging);
-            original_error.into()
-        }
+        Ok(()) => match release_and_confirm(&mut staging, policy, staging_id, tick) {
+            Ok(_) => original_error.into(),
+            Err(error) => error,
+        },
         Err(sync_error) => {
             *poisoned = true;
             if policy.allocation(indices_id).is_some() {
                 let _ = policy.mark_in_flight_until(indices_id, IN_FLIGHT);
+            }
+            if policy.allocation(staging_id).is_some() {
+                let _ = policy.mark_in_flight_until(staging_id, IN_FLIGHT);
             }
             // The DMA may still reference this host allocation. Leaking it is
             // intentional: freeing it would permit a DMA use-after-free.
@@ -1181,11 +1186,11 @@ impl CudaMemoryManager {
         // kernel may still be producing this indices allocation, so wait for
         // every tracked use before issuing the D2H preflight copy.
         self.wait_for_allocation(indices_id, tick)?;
-        let indices = self
+        let bytes = self
             .device
             .get(indices_id)
-            .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?;
-        let bytes = indices.len();
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?
+            .len();
         if bytes == 0 {
             return Ok(());
         }
@@ -1197,19 +1202,47 @@ impl CudaMemoryManager {
                 capacity: bytes,
             }));
         }
-        let mut staging = self.driver.allocate_pinned(bytes as u64)?;
+        if window == 0 {
+            return Ok(());
+        }
+        let staging_bytes = u64::try_from(window).map_err(|_| CudaError::SizeOverflow)?;
+        let staging_id = format!(
+            "__gather_preflight_{}_{}",
+            self.manager_id,
+            allocate_transfer_id()?
+        );
+        // Temporary readback participates in the pinned-host admission budget.
+        self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
+        let mut staging = self
+            .pinned
+            .remove(&staging_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
         // SAFETY: both allocations are owned by this manager. Every failure
         // after submission passes through recovery, which synchronizes the
-        // transfer stream before staging can be dropped.
-        if let Err(error) =
-            unsafe { indices.copy_to_pinned_async(&mut staging, bytes, &self.transfer_stream) }
-        {
+        // transfer stream before staging can be released or forgotten.
+        let copy_result = {
+            let indices = self
+                .device
+                .get(indices_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?;
+            unsafe {
+                indices.copy_to_pinned_range_async(
+                    &mut staging,
+                    offset,
+                    window,
+                    &self.transfer_stream,
+                )
+            }
+        };
+        if let Err(error) = copy_result {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
+                &staging_id,
                 indices_id,
                 &mut self.transfers.policy,
                 &mut self.poisoned,
+                tick,
                 error,
             ));
         }
@@ -1219,9 +1252,11 @@ impl CudaMemoryManager {
                 return Err(recover_gather_indices_preflight_failure(
                     &self.transfer_stream,
                     staging,
+                    &staging_id,
                     indices_id,
                     &mut self.transfers.policy,
                     &mut self.poisoned,
+                    tick,
                     error,
                 ));
             }
@@ -1230,9 +1265,11 @@ impl CudaMemoryManager {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
+                &staging_id,
                 indices_id,
                 &mut self.transfers.policy,
                 &mut self.poisoned,
+                tick,
                 error,
             ));
         }
@@ -1240,24 +1277,35 @@ impl CudaMemoryManager {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
+                &staging_id,
                 indices_id,
                 &mut self.transfers.policy,
                 &mut self.poisoned,
+                tick,
                 error,
             ));
         }
-        let raw = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), bytes) };
-        for chunk in raw[offset..end].chunks_exact(4) {
+        // SAFETY: the event above completed the bounded D2H transfer.
+        let raw = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), window) };
+        let validation = raw.chunks_exact(4).try_for_each(|chunk| {
             let value = f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             if !value.is_finite()
                 || value < 0.0
                 || value >= input_rows as f32
                 || (value as usize) as f32 != value
             {
-                return Err(CudaMemoryError::Tensor(OpError::InvalidIndex));
+                Err(CudaMemoryError::Tensor(OpError::InvalidIndex))
+            } else {
+                Ok(())
             }
-        }
-        Ok(())
+        });
+        release_and_confirm(
+            &mut staging,
+            &mut self.transfers.policy,
+            &staging_id,
+            tick,
+        )?;
+        validation
     }
 
     /// Enqueue one native CUDA kernel for a validated M8 tensor operation.
