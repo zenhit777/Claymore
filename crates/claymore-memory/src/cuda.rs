@@ -1060,6 +1060,10 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<(), CudaMemoryError> {
         self.advance_tick(tick)?;
+        // The transfer stream is independent from the compute stream. A prior
+        // kernel may still be producing this indices allocation, so wait for
+        // every tracked use before issuing the D2H preflight copy.
+        self.wait_for_allocation(indices_id, tick)?;
         let indices = self
             .device
             .get(indices_id)
