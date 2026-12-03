@@ -2839,7 +2839,9 @@ fn validate_nonnegative_finite(value: f32, label: &str) -> Result<(), CudaError>
 
 fn validate_positive_finite(value: f32, label: &str) -> Result<(), CudaError> {
     if !value.is_finite() || value <= 0.0 {
-        return Err(invalid(&format!("{label} must be finite and strictly positive")));
+        return Err(invalid(&format!(
+            "{label} must be finite and strictly positive"
+        )));
     }
     Ok(())
 }
