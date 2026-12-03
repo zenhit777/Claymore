@@ -3177,6 +3177,7 @@ mod tests {
     fn gather_indices_readback_waits_for_prior_compute_write_event() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "indices");
+        guarded_allocation(&mut policy, "other");
         let completed = Arc::new(AtomicBool::new(false));
         let mut tracker = CudaTransferTracker {
             policy,
