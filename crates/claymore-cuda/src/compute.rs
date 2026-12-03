@@ -3051,6 +3051,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clover_attention_windows_reject_u64_overflow() {
+        assert_eq!(
+            checked_clover_attention_windows(2, 3, 4, 1, 2).unwrap(),
+            (24, 8, 6)
+        );
+        assert!(checked_clover_attention_windows(2, usize::MAX, 4, 1, 2).is_err());
+        assert!(checked_clover_attention_windows(2, 1, 4, usize::MAX, 2).is_err());
+        assert!(checked_clover_attention_windows(2, 1, 4, 1, usize::MAX).is_err());
+    }
+
+    #[test]
     fn clover_rowwise_output_windows_reject_u64_overflow() {
         assert_eq!(checked_rowwise_output_elements(3, 5).unwrap(), 15);
         assert!(matches!(
