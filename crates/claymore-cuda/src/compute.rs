@@ -2926,18 +2926,19 @@ fn checked_clover_attention_windows(
     key_tokens: usize,
     kv_heads: usize,
 ) -> Result<(u64, u64, u64), CudaError> {
-    let query_output =
-        checked_output_product("Clover attention query/output", &[query_tokens, heads, head_dim])?;
-    let key_value =
-        checked_output_product("Clover attention key/value", &[key_tokens, kv_heads, head_dim])?;
+    let query_output = checked_output_product(
+        "Clover attention query/output",
+        &[query_tokens, heads, head_dim],
+    )?;
+    let key_value = checked_output_product(
+        "Clover attention key/value",
+        &[key_tokens, kv_heads, head_dim],
+    )?;
     let mask = checked_output_product("Clover attention mask", &[query_tokens, key_tokens])?;
     Ok((query_output, key_value, mask))
 }
 
-fn checked_rowwise_output_elements(
-    rows: usize,
-    width: usize,
-) -> Result<u64, CudaError> {
+fn checked_rowwise_output_elements(rows: usize, width: usize) -> Result<u64, CudaError> {
     checked_output_product("Clover rowwise output", &[rows, width])
 }
 
@@ -2947,12 +2948,9 @@ fn checked_partial_rotary_windows(
     head_dim: usize,
     rotary_dim: usize,
 ) -> Result<(u64, u64), CudaError> {
-    let output_elements = checked_output_product(
-        "partial rotary input/output",
-        &[tokens, heads, head_dim],
-    )?;
-    let table_elements =
-        checked_output_product("partial rotary tables", &[tokens, rotary_dim])?;
+    let output_elements =
+        checked_output_product("partial rotary input/output", &[tokens, heads, head_dim])?;
+    let table_elements = checked_output_product("partial rotary tables", &[tokens, rotary_dim])?;
     Ok((output_elements, table_elements))
 }
 
