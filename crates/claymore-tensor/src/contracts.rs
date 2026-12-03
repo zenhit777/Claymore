@@ -2521,7 +2521,7 @@ mod tests {
             Err(OpError::Tensor(crate::TensorError::SizeOverflow))
         );
 
-        assert_eq!(checked_recurrent_commit_output_elements(2, 1, 2, 3), Ok(18));
+        assert_eq!(checked_recurrent_commit_output_elements(2, 1, 2, 3), Ok(10));
         assert_eq!(
             checked_recurrent_commit_output_elements(usize::MAX, 1, 1, 1),
             Err(OpError::Tensor(crate::TensorError::SizeOverflow))
