@@ -1376,13 +1376,23 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
             tokens,
             out_features,
             ..
-        } => (out_features.div_ceil(256), tokens),
-        ShapeSignature::RotaryEmbed { tokens, heads, .. } => (tokens.saturating_mul(heads), 1),
+        } => (out_features.div_ceil(64), tokens),
+        // The launchers map heads to grid.x and tokens to grid.y. Do not
+        // flatten these independent CUDA axes into a single product.
+        ShapeSignature::RotaryEmbed { tokens, heads, .. } => (heads, tokens),
         ShapeSignature::Attention {
             query_tokens,
+            key_tokens,
             heads,
             ..
-        } => (query_tokens.saturating_mul(heads), 1),
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("attention_key_tokens", key_tokens, CLOVER_MAX_ATTENTION_KEYS)
+            {
+                return Some(refusal);
+            }
+            (heads, query_tokens)
+        },
         ShapeSignature::SoftCap { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::Scale { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::ScaleScalar { numel, .. } => (numel.div_ceil(256), 1),
