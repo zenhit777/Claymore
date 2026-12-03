@@ -28,6 +28,17 @@ use crate::{CudaMemoryError, CudaMemoryManager, EvictionPolicy, MemoryBudgets, M
 /// Dtype-neutral backend identifier used in dispatch plans and error messages.
 pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 
+fn validate_tensor_owner<T>(
+    buffer_owner: &Rc<T>,
+    expected_owner: &Rc<T>,
+) -> Result<(), CudaTensorError> {
+    if Rc::ptr_eq(buffer_owner, expected_owner) {
+        Ok(())
+    } else {
+        Err(CudaTensorError::ForeignOwner)
+    }
+}
+
 fn validate_contiguous_transfer_layout(layout: &TensorLayout) -> Result<(), CudaTensorError> {
     if layout.is_contiguous() {
         Ok(())
@@ -752,6 +763,19 @@ impl TaskExecutor for CudaTensorComputeExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tensor_memory_rejects_buffers_from_another_owner() {
+        let owner = Rc::new(());
+        let same_owner = Rc::clone(&owner);
+        let other_owner = Rc::new(());
+
+        assert_eq!(validate_tensor_owner(&owner, &same_owner), Ok(()));
+        assert_eq!(
+            validate_tensor_owner(&owner, &other_owner),
+            Err(CudaTensorError::ForeignOwner)
+        );
+    }
 
     #[test]
     fn tensor_transfer_rejects_non_contiguous_layouts() {
