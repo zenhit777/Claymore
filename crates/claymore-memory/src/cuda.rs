@@ -2218,6 +2218,33 @@ mod tests {
     use crate::CudaTensorMemory;
     use claymore_tensor::Tensor;
 
+    #[test]
+    fn fresh_output_rejects_alias_with_first_input() {
+        assert!(matches!(
+            validate_fresh_output_allocation(&["input-a", "input-b"], "input-a"),
+            Err(CudaMemoryError::OutputAliasesInput(id)) if id == "input-a"
+        ));
+    }
+
+    #[test]
+    fn fresh_output_rejects_alias_with_any_other_input() {
+        assert!(matches!(
+            validate_fresh_output_allocation(&["input-a", "input-b", "input-c"], "input-c"),
+            Err(CudaMemoryError::OutputAliasesInput(id)) if id == "input-c"
+        ));
+    }
+
+    #[test]
+    fn fresh_output_accepts_distinct_allocation() {
+        assert!(validate_fresh_output_allocation(&["input-a", "input-b"], "output").is_ok());
+    }
+
+    #[test]
+    fn fresh_output_accepts_duplicate_read_only_inputs() {
+        assert!(validate_fresh_output_allocation(&["shared-input", "shared-input"], "output")
+            .is_ok());
+    }
+
     /// Resets injected faults even when a test panics, so worker-thread state
     /// cannot leak into another test.
     struct FaultGuard;
