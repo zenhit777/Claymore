@@ -1065,12 +1065,11 @@ impl CudaComputeEngine {
             ));
         }
         let (grid_x, grid_y) = attention_grid(heads, query_tokens)?;
-        let query64 = u64::try_from(query_tokens)
-            .map_err(|_| invalid("attention query count overflow"))?;
-        let key64 = u64::try_from(key_tokens)
-            .map_err(|_| invalid("attention key count overflow"))?;
-        let heads64 = u64::try_from(heads)
-            .map_err(|_| invalid("attention head count overflow"))?;
+        let query64 =
+            u64::try_from(query_tokens).map_err(|_| invalid("attention query count overflow"))?;
+        let key64 =
+            u64::try_from(key_tokens).map_err(|_| invalid("attention key count overflow"))?;
+        let heads64 = u64::try_from(heads).map_err(|_| invalid("attention head count overflow"))?;
         let kv64 =
             u64::try_from(kv_heads).map_err(|_| invalid("attention KV head count overflow"))?;
         let dim64 =
