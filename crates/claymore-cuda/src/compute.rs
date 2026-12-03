@@ -2289,7 +2289,13 @@ impl CudaComputeEngine {
                 "recurrent_commit block exceeds CUDA block thread limit",
             ));
         }
-        checked_recurrent_commit_output_elements(tokens, key_heads, value_heads, value_dim, key_dim)?;
+        checked_recurrent_commit_output_elements(
+            tokens,
+            key_heads,
+            value_heads,
+            value_dim,
+            key_dim,
+        )?;
         let grid = grid_for(value_heads as u64, 1, CUDA_GRID_X_MAX)?;
         let shared = (key_dim as u32)
             .checked_mul(2)
@@ -3154,14 +3160,10 @@ mod tests {
         }
 
         #[cfg(target_pointer_width = "64")]
-        assert!(checked_recurrent_commit_output_elements(
-            u64::MAX as usize / 2,
-            1,
-            1,
-            1,
-            1024
-        )
-        .is_err());
+        assert!(
+            checked_recurrent_commit_output_elements(u64::MAX as usize / 2, 1, 1, 1, 1024)
+                .is_err()
+        );
 
         assert_eq!(checked_causal_conv_output_elements(2, 3, 2).unwrap(), 9);
         assert_eq!(checked_gdn_gates_output_elements(2, 3).unwrap(), 12);
