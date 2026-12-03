@@ -2829,6 +2829,71 @@ mod tests {
     }
 
     #[test]
+    fn transfer_submission_failure_syncs_before_returning_original_error() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let ids = vec!["pinned".to_owned(), "device".to_owned()];
+        let mut poisoned = false;
+        let original = CudaError::Driver {
+            operation: "cuMemcpyAsync",
+            code: 700,
+        };
+
+        let error = recover_transfer_submission_failure(
+            &FakeStream(None),
+            &ids,
+            &mut policy,
+            &mut poisoned,
+            original,
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuMemcpyAsync",
+                code: 700
+            })
+        ));
+        assert!(!poisoned);
+        for id in &ids {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 0);
+        }
+    }
+
+    #[test]
+    fn transfer_submission_failure_poisons_and_pins_when_sync_is_uncertain() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let ids = vec!["pinned".to_owned(), "device".to_owned()];
+        let mut poisoned = false;
+
+        let error = recover_transfer_submission_failure(
+            &FakeStream(Some(901)),
+            &ids,
+            &mut policy,
+            &mut poisoned,
+            CudaError::Driver {
+                operation: "cuMemcpyAsync",
+                code: 700,
+            },
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 901
+            })
+        ));
+        assert!(poisoned);
+        for id in &ids {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, IN_FLIGHT);
+        }
+    }
+
+    #[test]
     fn transfer_guard_failure_synchronizes_and_retires_registered_event() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "pinned");
