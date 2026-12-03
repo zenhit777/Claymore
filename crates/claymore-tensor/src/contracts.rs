@@ -747,8 +747,12 @@ impl<'a> TensorOp<'a> {
                 }
             }
             TensorOp::SoftmaxLastDim { input } => {
-                if input.layout().shape().is_empty() {
+                let shape = input.layout().shape();
+                if shape.is_empty() {
                     return Err(OpError::InvalidRank);
+                }
+                if shape.last() == Some(&0) {
+                    return Err(OpError::ShapeMismatch);
                 }
             }
             TensorOp::RmsNorm {
@@ -760,6 +764,9 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidRank);
                 }
                 let width = input.layout().shape().last().copied().unwrap_or(0);
+                if width == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
                 if scale.layout().shape() != [width] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -1038,6 +1045,9 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidRank);
                 }
                 let width = input.layout().shape().last().copied().unwrap_or(0);
+                if width == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
                 if scale.layout().shape() != [width] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -1505,7 +1515,7 @@ impl TensorOp<'_> {
             TensorOp::SoftmaxLastDim { input } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::LastDim {
-                    rows: input.layout().numel() / width,
+                    rows: if width == 0 { 0 } else { input.layout().numel() / width },
                     width,
                     epsilon: None,
                 }
@@ -1513,7 +1523,7 @@ impl TensorOp<'_> {
             TensorOp::RmsNorm { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::LastDim {
-                    rows: input.layout().numel() / width,
+                    rows: if width == 0 { 0 } else { input.layout().numel() / width },
                     width,
                     epsilon: Some(*epsilon),
                 }
@@ -1660,7 +1670,7 @@ impl TensorOp<'_> {
             TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::RmsNormSiluGate {
-                    rows: input.layout().numel() / width,
+                    rows: if width == 0 { 0 } else { input.layout().numel() / width },
                     width,
                     epsilon: *epsilon,
                 }

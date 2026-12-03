@@ -223,6 +223,9 @@ pub fn rms_norm_zero_centered(
     }
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
+    if width == 0 {
+        return Err(OpError::ShapeMismatch);
+    }
     if scale.layout().shape() != [width] {
         return Err(OpError::ScaleMismatch);
     }
@@ -364,6 +367,9 @@ pub fn matmul(device: &dyn Device, lhs: &Tensor, rhs: &Tensor) -> Result<Tensor,
 pub fn softmax_last_dim(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
+    if width == 0 {
+        return Err(OpError::ShapeMismatch);
+    }
     let source = read_numeric(device, input)?;
     let dtype = source.dtype();
     let values = source.to_f32();
