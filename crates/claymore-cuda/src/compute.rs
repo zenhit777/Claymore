@@ -3061,6 +3061,16 @@ mod tests {
     }
 
     #[test]
+    fn row_per_block_launch_grids_reject_cuda_axis_overflow() {
+        let too_many = usize::try_from(CUDA_GRID_X_MAX)
+            .expect("CUDA grid limit fits usize")
+            .saturating_add(1);
+        assert!(grid_for(too_many as u64, 1, CUDA_GRID_X_MAX).is_err());
+        assert!(grid_for(too_many as u64, 1, CUDA_GRID_Y_MAX).is_err());
+        assert_eq!(grid_for(1, 1, CUDA_GRID_X_MAX).unwrap(), 1);
+    }
+
+    #[test]
     fn grid_rounding_and_axis_limits_are_explicit() {
         assert_eq!(grid_for(1, ELEMENTWISE_BLOCK, CUDA_GRID_X_MAX).unwrap(), 1);
         assert_eq!(
