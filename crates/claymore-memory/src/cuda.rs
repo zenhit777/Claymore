@@ -497,8 +497,7 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
                     continue;
                 }
                 if let Err(error) = policy.mark_in_flight_until(id, tick) {
-                    // Lifting a guard failed; fail closed instead of allowing
-                    // an uncertain allocation to become evictable.
+                    // Lifting a guard failed; fail closed instead of allowing                    // an uncertain allocation to become evictable.
                     *poisoned = true;
                     for id in allocation_ids {
                         let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
@@ -997,8 +996,7 @@ impl CudaMemoryManager {
     }
 
     pub fn copy_d2h(
-        &mut self,
-        device_id: &str,
+        &mut self,        device_id: &str,
         pinned_id: &str,
         bytes: usize,
         tick: u64,
@@ -1497,8 +1495,7 @@ impl CudaMemoryManager {
             }
             let record = event.record(&self.compute_stream);
             #[cfg(test)]
-            let record = match launch_faults::current().record_code {
-                Some(code) => Err(injected_driver_error("cuEventRecord", code)),
+            let record = match launch_faults::current().record_code {                Some(code) => Err(injected_driver_error("cuEventRecord", code)),
                 None => record,
             };
             if let Err(error) = record {
@@ -1997,8 +1994,7 @@ impl CudaMemoryManager {
                             pointers[0],
                             pointers[1],
                             pointers[2],
-                            pointers[3],
-                            source.layout().shape()[0],
+                            pointers[3],                            source.layout().shape()[0],
                             width,
                             *out_rows,
                             &self.compute_stream,
@@ -2477,16 +2473,24 @@ impl Drop for CudaMemoryManager {
         // every operation enqueued on it has completed. Older events in
         // `pending` cannot prove completion of a later copy whose event record
         // failed, so never use them as a fallback.
-        let safe_to_drop = synchronize_stream(&self.transfer_stream).is_ok()
-            && synchronize_stream(&self.compute_stream).is_ok();
+        let safe_to_drop =
+            synchronize_shutdown_streams(&self.transfer_stream, &self.compute_stream);
         if safe_to_drop {
             for transfer in self.transfers.pending.drain(..) {
                 transfer.completed.store(true, Ordering::Release);
                 drop(transfer.event);
             }
         } else {
-            // A failed driver synchronization leaves buffer lifetime uncertain.
-            // Leak these CUDA owners rather than risk freeing memory still in use.
+            // A failed driver synchronization leaves device work uncertain.
+            // Keep the loaded PTX modules alive as well: unloading a module
+            // while one of its kernels may still be executing is unsafe.
+            // CudaComputeEngine is Rc-backed, so leaking one clone preserves
+            // every module and its retained context without changing the
+            // manager's public ownership model.
+            std::mem::forget(self.compute_engine.clone());
+
+            // Leak buffers and event handles rather than risk freeing or
+            // destroying resources that queued device work may still use.
             for (_, buffer) in self.device.drain() {
                 std::mem::forget(buffer);
             }
@@ -2497,8 +2501,7 @@ impl Drop for CudaMemoryManager {
                 std::mem::forget(transfer.event);
             }
         }
-    }
-}
+    }}
 
 #[cfg(test)]
 mod tests {
@@ -2997,8 +3000,7 @@ mod tests {
         assert_eq!(compute_calls.load(Ordering::Relaxed), 1);
     }
 
-    #[test]
-    fn shutdown_succeeds_only_when_both_streams_synchronize() {
+    #[test]    fn shutdown_succeeds_only_when_both_streams_synchronize() {
         let calls = Arc::new(AtomicU64::new(0));
         let transfer = CountingStream {
             calls: Arc::clone(&calls),
@@ -3497,8 +3499,7 @@ mod tests {
             policy,
             pending: vec![PendingTransfer {
                 id: 41,
-                allocation_ids: vec!["guarded".to_owned()],
-                event: FakeEvent {
+                allocation_ids: vec!["guarded".to_owned()],                event: FakeEvent {
                     complete: false,
                     query_error: None,
                     sync_error: None,
@@ -3997,8 +3998,7 @@ mod tests {
             error,
             Some(CudaMemoryError::Policy(MemoryError::AllocationNotFound(_)))
         ));
-        {
-            let manager = memory.manager();
+        {            let manager = memory.manager();
             assert!(!manager.poisoned);
             assert!(manager.transfers.pending.is_empty());
             // The first guard was installed, then lifted on recovery.
