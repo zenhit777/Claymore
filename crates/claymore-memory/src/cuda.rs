@@ -2507,15 +2507,18 @@ mod tests {
     fn gather_preflight_recovery_drops_staging_after_stream_quiescence() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "indices");
+        tracked_staging(&mut policy, "staging");
         let dropped = Arc::new(AtomicBool::new(false));
         let mut poisoned = false;
 
         let error = recover_gather_indices_preflight_failure(
             &FakeStream(None),
             DropObserved(Arc::clone(&dropped)),
+            "staging",
             "indices",
             &mut policy,
             &mut poisoned,
+            10,
             CudaError::Driver {
                 operation: "cuEventCreate",
                 code: 719,
@@ -2535,21 +2538,25 @@ mod tests {
             policy.allocation("indices").unwrap().safe_after_tick,
             IN_FLIGHT
         );
+        assert!(policy.allocation("staging").is_none());
     }
 
     #[test]
     fn gather_preflight_recovery_leaks_staging_and_pins_indices_when_stream_is_uncertain() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "indices");
+        tracked_staging(&mut policy, "staging");
         let dropped = Arc::new(AtomicBool::new(false));
         let mut poisoned = false;
 
         let error = recover_gather_indices_preflight_failure(
             &FakeStream(Some(901)),
             DropObserved(Arc::clone(&dropped)),
+            "staging",
             "indices",
             &mut policy,
             &mut poisoned,
+            10,
             CudaError::Driver {
                 operation: "cuEventSynchronize",
                 code: 722,
@@ -2567,6 +2574,10 @@ mod tests {
         assert!(poisoned);
         assert_eq!(
             policy.allocation("indices").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+        assert_eq!(
+            policy.allocation("staging").unwrap().safe_after_tick,
             IN_FLIGHT
         );
     }
