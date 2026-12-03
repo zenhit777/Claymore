@@ -634,6 +634,21 @@ impl<'a> TensorOp<'a> {
             _ => 0,
         };
         let dtype = inputs[primary].layout().dtype();
+        // These five GDN kernels use FP32 pointers for every storage slot.
+        // BF16 is an activation-rounding policy carried separately by
+        // GdnOutputDType; it is never the storage dtype of their inputs.
+        let requires_fp32_storage = matches!(
+            self,
+            TensorOp::GdnGates { .. }
+                | TensorOp::CausalConvSilu { .. }
+                | TensorOp::BlockConvSilu { .. }
+                | TensorOp::RecurrentCommit { .. }
+                | TensorOp::BlockPreview { .. }
+                | TensorOp::RouterTopKClover { .. }
+        );
+        if requires_fp32_storage && dtype != DType::F32 {
+            return Err(OpError::UnsupportedDType);
+        }
         // FP16 (and every other metadata-only dtype) is explicitly refused:
         // no CPU reference, kernel or conversion path exists for it.
         if !matches!(dtype, DType::F32 | DType::BF16) {
