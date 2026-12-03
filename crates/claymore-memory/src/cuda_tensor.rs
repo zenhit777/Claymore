@@ -705,7 +705,7 @@ mod tests {
         ));
         assert_eq!(cleanup_count, 0);
 
-        let failure = Err(CudaTensorError::ValueCountMismatch);
+        let failure: Result<(), CudaTensorError> = Err(CudaTensorError::ValueCountMismatch);
         assert!(matches!(
             cleanup_staging_on_error(failure, || {
                 cleanup_count += 1;
@@ -715,7 +715,7 @@ mod tests {
         ));
         assert_eq!(cleanup_count, 1);
 
-        let failure = Err(CudaTensorError::ValueCountMismatch);
+        let failure: Result<(), CudaTensorError> = Err(CudaTensorError::ValueCountMismatch);
         assert!(matches!(
             cleanup_staging_on_error(failure, || {
                 cleanup_count += 1;
