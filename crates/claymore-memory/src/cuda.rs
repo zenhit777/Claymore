@@ -481,6 +481,26 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
     }
 }
 
+/// Recover an asynchronous copy submission error before returning ownership.
+fn recover_transfer_submission_failure<S: CudaStreamOps>(
+    stream: &S,
+    allocation_ids: &[String],
+    policy: &mut MemoryOrchestrator,
+    poisoned: &mut bool,
+    original_error: CudaError,
+) -> CudaMemoryError {
+    match synchronize_stream(stream) {
+        Ok(()) => original_error.into(),
+        Err(sync_error) => {
+            *poisoned = true;
+            for id in allocation_ids {
+                let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
+            }
+            sync_error.into()
+        }
+    }
+}
+
 /// Register a submitted transfer before installing its allocation guards.
 ///
 /// If guard installation fails partway through, the pending event is already
@@ -874,6 +894,7 @@ impl CudaMemoryManager {
         self.advance_tick(tick)?;
         let transfer_id = allocate_transfer_id()?;
         let event = self.driver.create_event()?;
+        let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
         let source = self
             .pinned
             .get(pinned_id)
@@ -883,8 +904,16 @@ impl CudaMemoryManager {
             .get_mut(device_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
         // SAFETY: both allocations stay owned by this manager until the event completes.
-        unsafe {
-            destination.copy_from_pinned_async(source, bytes, &self.transfer_stream)?;
+        let copy_result =
+            unsafe { destination.copy_from_pinned_async(source, bytes, &self.transfer_stream) };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
         }
         if let Err(error) = event.record(&self.transfer_stream) {
             if let Err(sync_error) = self.transfer_stream.synchronize() {
@@ -937,6 +966,7 @@ impl CudaMemoryManager {
         self.advance_tick(tick)?;
         let transfer_id = allocate_transfer_id()?;
         let event = self.driver.create_event()?;
+        let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
         let source = self
             .device
             .get(device_id)
@@ -946,8 +976,16 @@ impl CudaMemoryManager {
             .get_mut(pinned_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
         // SAFETY: both allocations stay owned by this manager until the event completes.
-        unsafe {
-            source.copy_to_pinned_async(destination, bytes, &self.transfer_stream)?;
+        let copy_result =
+            unsafe { source.copy_to_pinned_async(destination, bytes, &self.transfer_stream) };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
         }
         if let Err(error) = event.record(&self.transfer_stream) {
             if let Err(sync_error) = self.transfer_stream.synchronize() {
