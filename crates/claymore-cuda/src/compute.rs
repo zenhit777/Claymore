@@ -3043,6 +3043,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clover_rowwise_output_windows_reject_u64_overflow() {
+        assert_eq!(checked_rowwise_output_elements(3, 5).unwrap(), 15);
+        assert!(matches!(
+            checked_rowwise_output_elements(usize::MAX, 2),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+        assert!(matches!(
+            checked_rowwise_output_elements(2, usize::MAX),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+    }
+
+    #[test]
     fn partial_rotary_windows_reject_u64_overflow() {
         assert_eq!(checked_partial_rotary_windows(2, 3, 4, 2).unwrap(), (24, 4));
         assert!(matches!(
