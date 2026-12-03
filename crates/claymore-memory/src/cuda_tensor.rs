@@ -28,9 +28,7 @@ use crate::{CudaMemoryError, CudaMemoryManager, EvictionPolicy, MemoryBudgets, M
 /// Dtype-neutral backend identifier used in dispatch plans and error messages.
 pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 
-fn validate_contiguous_transfer_layout(
-    layout: &TensorLayout,
-) -> Result<(), CudaTensorError> {
+fn validate_contiguous_transfer_layout(layout: &TensorLayout) -> Result<(), CudaTensorError> {
     if layout.is_contiguous() {
         Ok(())
     } else {
