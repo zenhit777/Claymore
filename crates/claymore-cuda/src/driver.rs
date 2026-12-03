@@ -435,12 +435,7 @@ impl CudaDeviceBuffer {
     ) -> Result<(), CudaError> {
         ensure_same_context(self.context.raw, source.context.raw)?;
         ensure_same_context(self.context.raw, stream.context.raw)?;
-        let destination = checked_device_range(
-            self.pointer,
-            destination_offset,
-            bytes,
-            self.len,
-        )?;
+        let destination = checked_device_range(self.pointer, destination_offset, bytes, self.len)?;
         if bytes > source.len {
             return Err(CudaError::BufferTooSmall {
                 requested: bytes,
@@ -450,9 +445,7 @@ impl CudaDeviceBuffer {
         self.context.activate()?;
         // SAFETY: caller upholds asynchronous buffer lifetime and access requirements.
         check(
-            unsafe {
-                cuMemcpyHtoDAsync_v2(destination, source.pointer, bytes, stream.raw)
-            },
+            unsafe { cuMemcpyHtoDAsync_v2(destination, source.pointer, bytes, stream.raw) },
             "cuMemcpyHtoDAsync_v2",
         )
     }
