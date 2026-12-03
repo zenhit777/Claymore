@@ -2181,6 +2181,7 @@ mod tests {
     fn router_preflight_recovery_drops_staging_only_after_stream_quiescence() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "logits");
+        policy.mark_in_flight_until("logits", 0).unwrap();
         let dropped = Arc::new(AtomicBool::new(false));
         let mut poisoned = false;
         let error = recover_router_preflight_failure(
