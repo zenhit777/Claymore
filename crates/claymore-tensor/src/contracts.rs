@@ -1397,7 +1397,12 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
         ShapeSignature::Scale { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::ScaleScalar { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::Widen { numel } => (numel.div_ceil(256), 1),
-        ShapeSignature::RouterTopK { rows, .. } => (rows, 1),
+        ShapeSignature::RouterTopK { rows, width, .. } => {
+            if let Some(refusal) = kernel_constraint("router_experts", width, 256) {
+                return Some(refusal);
+            }
+            (rows, 1)
+        }
         ShapeSignature::GeluMulUp { numel } => (numel.div_ceil(256), 1),
         ShapeSignature::GatherRows { out_rows, width } => (out_rows, width.div_ceil(256)),
         ShapeSignature::ScatterAdd {
