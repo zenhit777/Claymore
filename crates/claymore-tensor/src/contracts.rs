@@ -2529,6 +2529,15 @@ mod tests {
     }
 
     #[test]
+    fn doubled_output_width_rejects_usize_overflow() {
+        assert_eq!(checked_doubled_width(3), Ok(6));
+        assert_eq!(
+            checked_doubled_width(usize::MAX / 2 + 1),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
     fn cuda_launch_grid_limits_are_axis_specific_and_typed() {
         assert_eq!(
             cuda_grid_limit(ShapeSignature::MatMul {
