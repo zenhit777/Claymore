@@ -3097,11 +3097,16 @@ mod tests {
     }
 
     #[test]
-    fn attention_grid_rejects_head_count_beyond_cuda_x_axis() {
+    fn attention_grid_rejects_either_axis_beyond_cuda_limits() {
         assert_eq!(attention_grid(1, 1).unwrap(), (1, 1));
         let too_many_heads = usize::try_from(CUDA_GRID_X_MAX + 1).unwrap();
         assert!(matches!(
             attention_grid(too_many_heads, 1),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+        let too_many_queries = usize::try_from(CUDA_GRID_Y_MAX + 1).unwrap();
+        assert!(matches!(
+            attention_grid(1, too_many_queries),
             Err(CudaError::InvalidLaunchConfiguration(_))
         ));
     }
