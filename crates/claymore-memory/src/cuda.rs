@@ -1298,6 +1298,13 @@ impl CudaMemoryManager {
         validate_fresh_output_allocation(input_ids, output_id)?;
         self.advance_tick(tick)?;
         let validated = op.validate()?;
+        // Compute and DMA use independent CUDA streams. Before a kernel reads
+        // any input or writes its output, retire all tracked work that could
+        // still access those allocations on the other stream.
+        let mut accessed_ids = input_ids.to_vec();
+        accessed_ids.push(output_id);
+        self.transfers
+            .wait_for_allocations(&accessed_ids, tick)?;
         // `GatherRows` indices are data, not descriptors: refuse an
         // out-of-range index on the host, exactly like the CPU primitive,
         // before any kernel can read outside the input allocation.
