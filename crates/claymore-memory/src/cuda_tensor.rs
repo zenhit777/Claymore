@@ -742,10 +742,12 @@ mod tests {
         assert_eq!(checked_tensor_window(4, 8, 16).unwrap(), (4, 12));
         assert!(matches!(
             checked_tensor_window(12, 8, 16),
-            Err(CudaMemoryError::Cuda(claymore_cuda::CudaError::BufferTooSmall {
-                requested: 20,
-                capacity: 16,
-            }))
+            Err(CudaMemoryError::Cuda(
+                claymore_cuda::CudaError::BufferTooSmall {
+                    requested: 20,
+                    capacity: 16,
+                }
+            ))
         ));
         assert!(matches!(
             checked_tensor_window(usize::MAX, 1, usize::MAX),
