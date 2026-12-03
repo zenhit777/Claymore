@@ -217,11 +217,7 @@ impl<E: CudaEventOps> CudaTransferTracker<E> {
         wait_for_pending_allocation(&mut self.policy, &mut self.pending, id, tick)
     }
 
-    fn wait_for_allocations(
-        &mut self,
-        ids: &[&str],
-        tick: u64,
-    ) -> Result<(), CudaMemoryError> {
+    fn wait_for_allocations(&mut self, ids: &[&str], tick: u64) -> Result<(), CudaMemoryError> {
         for id in ids {
             self.wait_for_allocation(id, tick)?;
         }
@@ -1303,8 +1299,7 @@ impl CudaMemoryManager {
         // still access those allocations on the other stream.
         let mut accessed_ids = input_ids.to_vec();
         accessed_ids.push(output_id);
-        self.transfers
-            .wait_for_allocations(&accessed_ids, tick)?;
+        self.transfers.wait_for_allocations(&accessed_ids, tick)?;
         // `GatherRows` indices are data, not descriptors: refuse an
         // out-of-range index on the host, exactly like the CPU primitive,
         // before any kernel can read outside the input allocation.
