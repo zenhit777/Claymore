@@ -654,6 +654,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn staging_cleanup_runs_only_when_operation_fails() {
+        let mut cleanup_count = 0;
+        let success: Result<u8, &str> = Ok(7);
+        assert_eq!(
+            cleanup_staging_on_error(success, || cleanup_count += 1),
+            Ok(7)
+        );
+        assert_eq!(cleanup_count, 0);
+
+        let failure: Result<u8, &str> = Err("operation failed");
+        assert_eq!(
+            cleanup_staging_on_error(failure, || cleanup_count += 1),
+            Err("operation failed")
+        );
+        assert_eq!(cleanup_count, 1);
+    }
+
+    #[test]
     fn backend_preserves_typed_tensor_validation_errors_from_memory_manager() {
         let error = map_backend_error(CudaTensorError::Memory(CudaMemoryError::Tensor(
             OpError::InvalidRouterLogit {
