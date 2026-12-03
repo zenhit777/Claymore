@@ -517,6 +517,7 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
+        validate_nonnegative_finite(epsilon, "RMSNorm epsilon")?;
         let (rows64, width64) = checked_last_dim(rows, width)?;
         let grid = grid_for(rows64, 1, CUDA_GRID_X_MAX)?;
         let params = [
@@ -1156,6 +1157,7 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
+        validate_positive_finite(cap, "soft cap")?;
         let count = checked_count(numel, "soft_cap requires at least one element")?;
         let grid = grid_for(count, ELEMENTWISE_BLOCK, CUDA_GRID_X_MAX)?;
         let params = [
@@ -1833,6 +1835,7 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
+        validate_finite(scale, "embedding scale")?;
         let (tokens64, width64) = checked_last_dim(tokens, width)?;
         let grid_x = grid_for(tokens64, 1, CUDA_GRID_X_MAX)?;
         let grid_y = grid_for(width64, ELEMENTWISE_BLOCK, CUDA_GRID_Y_MAX)?;
@@ -2815,6 +2818,27 @@ impl CudaComputeEngine {
 fn validate_attention_scale(scale: f32) -> Result<(), CudaError> {
     if !scale.is_finite() || scale == 0.0 {
         return Err(invalid("attention scale must be finite and non-zero"));
+    }
+    Ok(())
+}
+
+fn validate_finite(value: f32, label: &str) -> Result<(), CudaError> {
+    if !value.is_finite() {
+        return Err(invalid(&format!("{label} must be finite")));
+    }
+    Ok(())
+}
+
+fn validate_nonnegative_finite(value: f32, label: &str) -> Result<(), CudaError> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(invalid(&format!("{label} must be finite and non-negative")));
+    }
+    Ok(())
+}
+
+fn validate_positive_finite(value: f32, label: &str) -> Result<(), CudaError> {
+    if !value.is_finite() || value <= 0.0 {
+        return Err(invalid(&format!("{label} must be finite and strictly positive")));
     }
     Ok(())
 }
