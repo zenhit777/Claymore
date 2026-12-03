@@ -1089,8 +1089,8 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    heads64 as c_uint,
-                    query64 as c_uint,
+                    grid_x,
+                    grid_y,
                     1,
                     ATTENTION_THREADS,
                     1,
@@ -2743,6 +2743,7 @@ impl CudaComputeEngine {
                 "attention_fp32_scores grid.y exceeds CUDA axis maximum",
             ));
         }
+        let (grid_x, grid_y) = attention_grid(heads, query_tokens)?;
         let shared = (key_tokens as u32)
             .checked_mul(2)
             .and_then(|n| n.checked_mul(4))
@@ -2850,6 +2851,16 @@ fn invalid(message: &str) -> CudaError {
 
 fn p(value: &u64) -> *const c_void {
     value as *const u64 as *const c_void
+}
+
+fn attention_grid(heads: usize, query_tokens: usize) -> Result<(c_uint, c_uint), CudaError> {
+    let heads = u64::try_from(heads).map_err(|_| invalid("attention head count overflow"))?;
+    let query_tokens =
+        u64::try_from(query_tokens).map_err(|_| invalid("attention query count overflow"))?;
+    Ok((
+        grid_for(heads, 1, CUDA_GRID_X_MAX)?,
+        grid_for(query_tokens, 1, CUDA_GRID_Y_MAX)?,
+    ))
 }
 
 fn grid_for(total: u64, block: u32, maximum: u64) -> Result<c_uint, CudaError> {
