@@ -28,6 +28,23 @@ use crate::{CudaMemoryError, CudaMemoryManager, EvictionPolicy, MemoryBudgets, M
 /// Dtype-neutral backend identifier used in dispatch plans and error messages.
 pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 
+fn checked_tensor_window(
+    offset_bytes: usize,
+    span_bytes: usize,
+    allocation_len: usize,
+) -> Result<(usize, usize), CudaMemoryError> {
+    let end = offset_bytes
+        .checked_add(span_bytes)
+        .ok_or(CudaMemoryError::Cuda(claymore_cuda::CudaError::SizeOverflow))?;
+    if end > allocation_len {
+        return Err(CudaMemoryError::Cuda(claymore_cuda::CudaError::BufferTooSmall {
+            requested: end,
+            capacity: allocation_len,
+        }));
+    }
+    Ok((offset_bytes, end))
+}
+
 /// Release temporary pinned staging when an operation fails. The cleanup
 /// attempt is deliberately best-effort: if the manager cannot prove that a
 /// transfer is quiescent, its release path retains the allocation and guards.
@@ -691,6 +708,22 @@ impl TaskExecutor for CudaTensorComputeExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tensor_transfer_window_honors_offset_and_checks_capacity() {
+        assert_eq!(checked_tensor_window(4, 8, 16).unwrap(), (4, 12));
+        assert!(matches!(
+            checked_tensor_window(12, 8, 16),
+            Err(CudaMemoryError::Cuda(claymore_cuda::CudaError::BufferTooSmall {
+                requested: 20,
+                capacity: 16,
+            }))
+        ));
+        assert!(matches!(
+            checked_tensor_window(usize::MAX, 1, usize::MAX),
+            Err(CudaMemoryError::Cuda(claymore_cuda::CudaError::SizeOverflow))
+        ));
+    }
 
     #[test]
     fn staging_cleanup_runs_only_on_failure_and_surfaces_cleanup_errors() {
