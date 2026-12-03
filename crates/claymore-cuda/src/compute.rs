@@ -2202,9 +2202,7 @@ impl CudaComputeEngine {
                 "block_conv_silu kernel_width must be in [1, CLOVER_MAX_KERNEL_WIDTH]",
             ));
         }
-        let numel = (tokens as u64)
-            .checked_mul(channels as u64)
-            .ok_or_else(|| invalid("block_conv_silu element count overflow"))?;
+        let (numel, _, _) = checked_block_conv_windows(tokens, channels, kernel_width)?;
         let grid = grid_for(numel, CLOVER_BLOCK, CUDA_GRID_X_MAX)?;
         let tokens64 = tokens as u64;
         let channels64 = channels as u64;
@@ -2954,6 +2952,28 @@ fn checked_partial_rotary_windows(
     Ok((output_elements, table_elements))
 }
 
+fn checked_block_conv_windows(
+    tokens: usize,
+    channels: usize,
+    kernel_width: usize,
+) -> Result<(u64, u64, u64), CudaError> {
+    if kernel_width == 0 || kernel_width > CLOVER_MAX_KERNEL_WIDTH {
+        return Err(invalid("block convolution kernel width is outside the supported range"));
+    }
+    let history_width = kernel_width - 1;
+    let tokens64 = u64::try_from(tokens).map_err(|_| invalid("block convolution token count overflow"))?;
+    let history_width64 = u64::try_from(history_width)
+        .map_err(|_| invalid("block convolution history width overflow"))?;
+    // The CUDA kernel uses a signed token coordinate for its left-hand
+    // history window. Keep every intermediate addition representable.
+    if tokens64 > (i64::MAX as u64).saturating_sub(history_width64) {
+        return Err(invalid("block convolution token coordinate exceeds i64"));
+    }
+    let activations = checked_output_product("block convolution activations", &[tokens, channels])?;
+    let history = checked_output_product("block convolution history", &[channels, history_width])?;
+    let weights = checked_output_product("block convolution weights", &[channels, kernel_width])?;
+    Ok((activations, history, weights))
+}
 fn checked_causal_conv_output_elements(
     tokens: usize,
     channels: usize,
