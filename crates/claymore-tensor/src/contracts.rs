@@ -2512,19 +2512,13 @@ mod tests {
 
     #[test]
     fn clover_output_element_counts_reject_overflow_before_launch() {
-        assert_eq!(
-            checked_causal_conv_output_elements(2, 3, 2),
-            Ok(9)
-        );
+        assert_eq!(checked_causal_conv_output_elements(2, 3, 2), Ok(9));
         assert_eq!(
             checked_causal_conv_output_elements(usize::MAX / 2 + 1, 1, 2),
             Err(OpError::Tensor(crate::TensorError::SizeOverflow))
         );
 
-        assert_eq!(
-            checked_recurrent_commit_output_elements(2, 1, 2, 3),
-            Ok(18)
-        );
+        assert_eq!(checked_recurrent_commit_output_elements(2, 1, 2, 3), Ok(18));
         assert_eq!(
             checked_recurrent_commit_output_elements(usize::MAX, 1, 1, 1),
             Err(OpError::Tensor(crate::TensorError::SizeOverflow))
