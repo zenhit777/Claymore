@@ -3164,13 +3164,16 @@ mod tests {
             checked_recurrent_commit_output_elements(u64::MAX as usize / 2, 1, 1, 1, 1024).is_err()
         );
 
+        #[cfg(target_pointer_width = "64")]
+        assert!(checked_router_output_elements(u64::MAX as usize / 2, 1, 1024, 1).is_err());
+
         assert_eq!(checked_causal_conv_output_elements(2, 3, 2).unwrap(), 9);
         assert_eq!(checked_gdn_gates_output_elements(2, 3).unwrap(), 12);
         assert_eq!(
             checked_recurrent_commit_output_elements(2, 1, 1, 2, 3).unwrap(),
             10
         );
-        assert_eq!(checked_router_output_elements(2, 3, 2).unwrap(), 24);
+        assert_eq!(checked_router_output_elements(2, 3, 4, 2).unwrap(), 24);
     }
 
     #[test]
