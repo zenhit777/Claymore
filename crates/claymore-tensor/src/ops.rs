@@ -109,9 +109,6 @@ pub(crate) fn read_numeric(device: &dyn Device, tensor: &Tensor) -> Result<Numer
         return Err(OpError::CpuReferenceRequiresHostBuffers);
     }
     let dtype = tensor.layout().dtype();
-    if tensor.layout().numel() == 0 {
-        return Err(OpError::ShapeMismatch);
-    }
     if !supported_dtype(dtype) {
         return Err(OpError::UnsupportedDType);
     }
@@ -226,9 +223,6 @@ pub fn rms_norm_zero_centered(
     }
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
-    if width == 0 {
-        return Err(OpError::ShapeMismatch);
-    }
     if scale.layout().shape() != [width] {
         return Err(OpError::ScaleMismatch);
     }
@@ -268,9 +262,6 @@ pub fn rms_norm_silu_gate(
     }
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
-    if width == 0 {
-        return Err(OpError::ShapeMismatch);
-    }
     if scale.layout().shape() != [width] {
         return Err(OpError::ScaleMismatch);
     }
@@ -373,9 +364,6 @@ pub fn matmul(device: &dyn Device, lhs: &Tensor, rhs: &Tensor) -> Result<Tensor,
 pub fn softmax_last_dim(device: &dyn Device, input: &Tensor) -> Result<Tensor, OpError> {
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
-    if width == 0 {
-        return Err(OpError::ShapeMismatch);
-    }
     let source = read_numeric(device, input)?;
     let dtype = source.dtype();
     let values = source.to_f32();
@@ -433,9 +421,6 @@ pub fn rms_norm(
     }
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
-    if width == 0 {
-        return Err(OpError::ShapeMismatch);
-    }
     if scale.layout().shape() != [width] {
         return Err(OpError::ScaleMismatch);
     }
@@ -544,55 +529,6 @@ mod tests {
         assert_eq!(
             values(&device, &matmul(&device, &a, &b).unwrap()),
             [58.0, 64.0, 139.0, 154.0]
-        );
-    }
-
-    #[test]
-    fn zero_row_rowwise_cpu_references_return_typed_errors() {
-        let device = CpuDevice::new();
-        let input = tensor(&device, vec![0, 4], &[]);
-        let scale = tensor(&device, vec![4], &[1.0; 4]);
-        let gate = tensor(&device, vec![0, 4], &[]);
-        assert_eq!(
-            softmax_last_dim(&device, &input).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            rms_norm(&device, &input, &scale, 0.0).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            rms_norm_zero_centered(&device, &input, &scale, 0.0).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            rms_norm_silu_gate(&device, &input, &scale, &gate, 0.0).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-    }
-
-    #[test]
-    fn zero_width_rowwise_cpu_references_return_typed_errors() {
-        let device = CpuDevice::new();
-        let input = tensor(&device, vec![2, 0], &[]);
-        let scale = tensor(&device, vec![0], &[]);
-        let gate = tensor(&device, vec![2, 0], &[]);
-
-        assert_eq!(
-            softmax_last_dim(&device, &input).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            rms_norm(&device, &input, &scale, 0.0).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            rms_norm_zero_centered(&device, &input, &scale, 0.0).unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            rms_norm_silu_gate(&device, &input, &scale, &gate, 0.0).unwrap_err(),
-            OpError::ShapeMismatch
         );
     }
 

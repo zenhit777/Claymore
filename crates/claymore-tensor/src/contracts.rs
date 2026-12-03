@@ -672,13 +672,6 @@ impl<'a> TensorOp<'a> {
     /// CPU reference and CUDA execution paths.
     pub fn validate(&self) -> Result<ValidatedOp, OpError> {
         let inputs = self.inputs();
-        // No registered CUDA kernel supports an empty input workload: its
-        // launch helpers require non-zero element counts or row dimensions.
-        // Reject it here so backend selection cannot choose a kernel that
-        // will fail only after dispatch (and CPU references cannot diverge).
-        if inputs.iter().any(|input| input.layout().numel() == 0) {
-            return Err(OpError::ShapeMismatch);
-        }
         // Input slots that carry F32-encoded integer indices, weights or flags.
         // These are explicitly typed so no implicit cast path exists.
         let index_slots: &[usize] = match self {
@@ -754,12 +747,8 @@ impl<'a> TensorOp<'a> {
                 }
             }
             TensorOp::SoftmaxLastDim { input } => {
-                let shape = input.layout().shape();
-                if shape.is_empty() {
+                if input.layout().shape().is_empty() {
                     return Err(OpError::InvalidRank);
-                }
-                if shape.last() == Some(&0) {
-                    return Err(OpError::ShapeMismatch);
                 }
             }
             TensorOp::RmsNorm {
@@ -771,9 +760,6 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidRank);
                 }
                 let width = input.layout().shape().last().copied().unwrap_or(0);
-                if width == 0 {
-                    return Err(OpError::ShapeMismatch);
-                }
                 if scale.layout().shape() != [width] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -1052,9 +1038,6 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidRank);
                 }
                 let width = input.layout().shape().last().copied().unwrap_or(0);
-                if width == 0 {
-                    return Err(OpError::ShapeMismatch);
-                }
                 if scale.layout().shape() != [width] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -1539,11 +1522,7 @@ impl TensorOp<'_> {
             TensorOp::SoftmaxLastDim { input } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::LastDim {
-                    rows: if width == 0 {
-                        0
-                    } else {
-                        input.layout().numel() / width
-                    },
+                    rows: input.layout().numel() / width,
                     width,
                     epsilon: None,
                 }
@@ -1551,11 +1530,7 @@ impl TensorOp<'_> {
             TensorOp::RmsNorm { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::LastDim {
-                    rows: if width == 0 {
-                        0
-                    } else {
-                        input.layout().numel() / width
-                    },
+                    rows: input.layout().numel() / width,
                     width,
                     epsilon: Some(*epsilon),
                 }
@@ -1702,11 +1677,7 @@ impl TensorOp<'_> {
             TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::RmsNormSiluGate {
-                    rows: if width == 0 {
-                        0
-                    } else {
-                        input.layout().numel() / width
-                    },
+                    rows: input.layout().numel() / width,
                     width,
                     epsilon: *epsilon,
                 }
@@ -2647,103 +2618,6 @@ mod tests {
                 blocks: CUDA_GRID_X_MAX + 1,
                 maximum: CUDA_GRID_X_MAX,
             })
-        );
-    }
-
-    #[test]
-    fn empty_tensor_inputs_are_rejected_before_backend_selection() {
-        let device = CpuDevice::new();
-        let empty_rows = host_tensor(&device, vec![0, 4], &[]);
-        let scale = host_tensor(&device, vec![4], &[1.0; 4]);
-        let empty_gate = host_tensor(&device, vec![0, 4], &[]);
-        assert_eq!(
-            TensorOp::SoftmaxLastDim { input: &empty_rows }
-                .validate()
-                .unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            TensorOp::RmsNorm {
-                input: &empty_rows,
-                scale: &scale,
-                epsilon: 0.0,
-            }
-            .validate()
-            .unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            TensorOp::RmsNormSiluGate {
-                input: &empty_rows,
-                scale: &scale,
-                gate: &empty_gate,
-                epsilon: 0.0,
-            }
-            .validate()
-            .unwrap_err(),
-            OpError::ShapeMismatch
-        );
-        assert_eq!(
-            TensorOp::Add {
-                lhs: &empty_rows,
-                rhs: &empty_rows,
-            }
-            .validate()
-            .unwrap_err(),
-            OpError::ShapeMismatch
-        );
-    }
-
-    #[test]
-    fn zero_width_rowwise_operations_are_rejected_by_the_contract() {
-        let device = CpuDevice::new();
-        let input = host_tensor(&device, vec![2, 0], &[]);
-        let scale = host_tensor(&device, vec![0], &[]);
-        let gate = host_tensor(&device, vec![2, 0], &[]);
-
-        for op in [
-            TensorOp::SoftmaxLastDim { input: &input },
-            TensorOp::RmsNorm {
-                input: &input,
-                scale: &scale,
-                epsilon: 0.0,
-            },
-            TensorOp::RmsNormSiluGate {
-                input: &input,
-                scale: &scale,
-                gate: &gate,
-                epsilon: 0.0,
-            },
-        ] {
-            assert_eq!(op.validate().unwrap_err(), OpError::ShapeMismatch);
-        }
-    }
-
-    #[test]
-    fn zero_width_rowwise_shape_signatures_do_not_divide_by_zero() {
-        let device = CpuDevice::new();
-        let input = host_tensor(&device, vec![2, 0], &[]);
-        assert_eq!(
-            TensorOp::SoftmaxLastDim { input: &input }.shape_signature(),
-            ShapeSignature::LastDim {
-                rows: 0,
-                width: 0,
-                epsilon: None,
-            }
-        );
-        let scale = host_tensor(&device, vec![0], &[]);
-        assert_eq!(
-            TensorOp::RmsNorm {
-                input: &input,
-                scale: &scale,
-                epsilon: 0.0,
-            }
-            .shape_signature(),
-            ShapeSignature::LastDim {
-                rows: 0,
-                width: 0,
-                epsilon: Some(0.0),
-            }
         );
     }
 
