@@ -35,7 +35,9 @@ fn checked_tensor_window(
 ) -> Result<(usize, usize), CudaMemoryError> {
     let end = offset_bytes
         .checked_add(span_bytes)
-        .ok_or(CudaMemoryError::Cuda(claymore_cuda::CudaError::SizeOverflow))?;
+        .ok_or(CudaMemoryError::Cuda(
+            claymore_cuda::CudaError::SizeOverflow,
+        ))?;
     if end > allocation_len {
         return Err(CudaMemoryError::Cuda(
             claymore_cuda::CudaError::BufferTooSmall {
