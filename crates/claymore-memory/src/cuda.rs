@@ -890,9 +890,12 @@ impl CudaMemoryManager {
             .len();
         let staging_len = router_logits_window_len(allocation_len, offset_bytes, rows, experts)
             .map_err(CudaMemoryError::Tensor)?;
-        let staging_bytes =
-            u64::try_from(staging_len).map_err(|_| CudaError::SizeOverflow)?;
-        let staging_id = format!("__router_preflight_{}_{}", self.manager_id, allocate_transfer_id()?);
+        let staging_bytes = u64::try_from(staging_len).map_err(|_| CudaError::SizeOverflow)?;
+        let staging_id = format!(
+            "__router_preflight_{}_{}",
+            self.manager_id,
+            allocate_transfer_id()?
+        );
         // Temporary readback participates in the same pinned-host admission
         // budget as every other managed pinned allocation.
         self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
@@ -970,12 +973,7 @@ impl CudaMemoryManager {
         // SAFETY: the event above completed the bounded D2H transfer.
         let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), staging_len) };
         let validation = validate_router_logits_bytes(bytes, 0, rows, experts);
-        release_and_confirm(
-            &mut staging,
-            &mut self.transfers.policy,
-            &staging_id,
-            tick,
-        )?;
+        release_and_confirm(&mut staging, &mut self.transfers.policy, &staging_id, tick)?;
         validation.map_err(CudaMemoryError::Tensor)
     }
 
