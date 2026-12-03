@@ -2289,7 +2289,7 @@ impl CudaComputeEngine {
                 "recurrent_commit block exceeds CUDA block thread limit",
             ));
         }
-        checked_recurrent_commit_output_elements(tokens, value_heads, value_dim, key_dim)?;
+        checked_recurrent_commit_output_elements(tokens, key_heads, value_heads, value_dim, key_dim)?;
         let grid = grid_for(value_heads as u64, 1, CUDA_GRID_X_MAX)?;
         let shared = (key_dim as u32)
             .checked_mul(2)
@@ -3000,10 +3000,12 @@ fn checked_gdn_gates_output_elements(tokens: usize, value_heads: usize) -> Resul
 
 fn checked_recurrent_commit_output_elements(
     tokens: usize,
+    key_heads: usize,
     value_heads: usize,
     value_dim: usize,
     key_dim: usize,
 ) -> Result<u64, CudaError> {
+    checked_output_product("recurrent query/key windows", &[tokens, key_heads, key_dim])?;
     let state_width = checked_output_product("recurrent state width", &[value_heads, value_dim])?;
     let activations =
         checked_output_product("recurrent activations", &[tokens, value_heads, value_dim])?;
