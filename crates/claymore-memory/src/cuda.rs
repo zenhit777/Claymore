@@ -1080,9 +1080,9 @@ impl CudaMemoryManager {
         // SAFETY: both allocations are owned by this manager. Every failure
         // after submission passes through recovery, which synchronizes the
         // transfer stream before staging can be dropped.
-        if let Err(error) = unsafe {
-            indices.copy_to_pinned_async(&mut staging, bytes, &self.transfer_stream)
-        } {
+        if let Err(error) =
+            unsafe { indices.copy_to_pinned_async(&mut staging, bytes, &self.transfer_stream) }
+        {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
@@ -2404,7 +2404,10 @@ mod tests {
         ));
         assert!(dropped.load(Ordering::Acquire));
         assert!(!poisoned);
-        assert_eq!(policy.allocation("indices").unwrap().safe_after_tick, IN_FLIGHT);
+        assert_eq!(
+            policy.allocation("indices").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
     }
 
     #[test]
