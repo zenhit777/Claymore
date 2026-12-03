@@ -774,23 +774,23 @@ mod tests {
         let same_owner = Rc::clone(&owner);
         let other_owner = Rc::new(());
 
-        assert_eq!(validate_tensor_owner(&owner, &same_owner), Ok(()));
-        assert_eq!(
+        assert!(matches!(validate_tensor_owner(&owner, &same_owner), Ok(())));
+        assert!(matches!(
             validate_tensor_owner(&owner, &other_owner),
             Err(CudaTensorError::ForeignOwner)
-        );
+        ));
     }
 
     #[test]
     fn tensor_transfer_rejects_non_contiguous_layouts() {
         let contiguous = TensorLayout::contiguous(vec![2, 2], DType::F32).unwrap();
-        assert_eq!(validate_contiguous_transfer_layout(&contiguous), Ok(()));
+        assert!(matches!(validate_contiguous_transfer_layout(&contiguous), Ok(())));
 
         let strided = TensorLayout::strided(vec![2, 2], vec![3, 1], DType::F32).unwrap();
-        assert_eq!(
+        assert!(matches!(
             validate_contiguous_transfer_layout(&strided),
             Err(CudaTensorError::NonContiguousLayout)
-        );
+        ));
     }
 
     #[test]
