@@ -316,6 +316,18 @@ fn synchronize_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
     stream.synchronize()
 }
 
+/// Attempt both stream synchronizations during shutdown. Do not short-circuit:
+/// a failure on the transfer stream says nothing about whether compute work
+/// can be drained, and vice versa.
+fn synchronize_shutdown_streams<T: CudaStreamOps, C: CudaStreamOps>(
+    transfer_stream: &T,
+    compute_stream: &C,
+) -> bool {
+    let transfer_result = synchronize_stream(transfer_stream);
+    let compute_result = synchronize_stream(compute_stream);
+    transfer_result.is_ok() && compute_result.is_ok()
+}
+
 /// Recover a failed synchronous router preflight without freeing pinned memory
 /// while a possibly-enqueued D2H copy can still reference it.
 ///
@@ -497,8 +509,7 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
             original
         }
         Err(sync_error) => {
-            *poisoned = true;
-            for id in allocation_ids {
+            *poisoned = true;            for id in allocation_ids {
                 let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
             }
             sync_error.into()
@@ -997,8 +1008,7 @@ impl CudaMemoryManager {
         // Wait for both the device source and pinned destination before reuse.
         self.transfers
             .wait_for_allocations(&[device_id, pinned_id], tick)?;
-        let transfer_id = allocate_transfer_id()?;
-        let event = self.driver.create_event()?;
+        let transfer_id = allocate_transfer_id()?;        let event = self.driver.create_event()?;
         let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
         let source = self
             .device
@@ -1497,8 +1507,7 @@ impl CudaMemoryManager {
                     &allocation_ids,
                     &allocation_ids,
                     &self.transfers.pending,
-                    &self.compute_stream,
-                    &mut self.transfers.policy,
+                    &self.compute_stream,                    &mut self.transfers.policy,
                     launch_tick,
                     &mut self.poisoned,
                 ));
@@ -1997,8 +2006,7 @@ impl CudaMemoryManager {
                     }
                 } else {
                     unsafe {
-                        self.compute_engine.scatter_add(
-                            pointers[0],
+                        self.compute_engine.scatter_add(                            pointers[0],
                             pointers[1],
                             pointers[2],
                             pointers[3],
@@ -2497,7 +2505,6 @@ mod tests {
     use super::*;
     use crate::CudaTensorMemory;
     use claymore_tensor::Tensor;
-
     #[test]
     fn fresh_output_rejects_alias_with_first_input() {
         assert!(matches!(
@@ -2953,6 +2960,59 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct CountingStream {
+        calls: Arc<AtomicU64>,
+        error: Option<i32>,
+    }
+
+    impl CudaStreamOps for CountingStream {
+        fn synchronize(&self) -> Result<(), CudaError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            match self.error {
+                Some(code) => Err(CudaError::Driver {
+                    operation: "cuStreamSynchronize",
+                    code,
+                }),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn shutdown_attempts_compute_sync_even_when_transfer_sync_fails() {
+        let transfer_calls = Arc::new(AtomicU64::new(0));
+        let compute_calls = Arc::new(AtomicU64::new(0));
+        let transfer = CountingStream {
+            calls: Arc::clone(&transfer_calls),
+            error: Some(901),
+        };
+        let compute = CountingStream {
+            calls: Arc::clone(&compute_calls),
+            error: None,
+        };
+
+        assert!(!synchronize_shutdown_streams(&transfer, &compute));
+        assert_eq!(transfer_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(compute_calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn shutdown_succeeds_only_when_both_streams_synchronize() {
+        let calls = Arc::new(AtomicU64::new(0));
+        let transfer = CountingStream {
+            calls: Arc::clone(&calls),
+            error: None,
+        };
+        let compute = CountingStream {
+            calls: Arc::clone(&calls),
+            error: None,
+        };
+
+        assert!(synchronize_shutdown_streams(&transfer, &compute));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
     struct FakeBufferRelease(Option<i32>);
     impl CudaBufferRelease for FakeBufferRelease {
         fn release(&mut self) -> Result<(), CudaError> {
@@ -2997,8 +3057,7 @@ mod tests {
         ));
         assert!(!poisoned);
         for id in &ids {
-            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 0);
-        }
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 0);        }
     }
 
     #[test]
@@ -3497,8 +3556,7 @@ mod tests {
                     id: 42,
                     allocation_ids: vec!["shared".to_owned()],
                     event: FakeEvent {
-                        complete: true,
-                        query_error: None,
+                        complete: true,                        query_error: None,
                         sync_error: None,
                     },
                     completed: Arc::clone(&first),
@@ -3997,8 +4055,7 @@ mod tests {
             assert!(matches!(
                 manager.release(id, release_tick),
                 Err(CudaMemoryError::ManagerPoisoned)
-            ));
-        }
+            ));        }
     }
 
     // ---- B3: manager-level fault injection for the M10 launch path -----------
