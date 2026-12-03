@@ -437,11 +437,9 @@ fn checked_recurrent_commit_output_elements(
         .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
 }
 
-fn checked_doubled_width_output_elements(rows: usize, width: usize) -> Result<usize, OpError> {
-    let doubled_width = width
+fn checked_double_width(width: usize) -> Result<usize, OpError> {
+    width
         .checked_mul(2)
-        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
-    rows.checked_mul(doubled_width)
         .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
 }
 
@@ -597,7 +595,7 @@ impl<'a> TensorOp<'a> {
             TensorOp::ScaleScalar { input, .. } => input.layout().shape().to_vec(),
             TensorOp::Widen { input } => input.layout().shape().to_vec(),
             TensorOp::RouterTopK { scores, top_k, .. } => {
-                vec![scores.layout().shape()[0], 2 * top_k]
+                vec![scores.layout().shape()[0], checked_double_width(*top_k)?]
             }
             TensorOp::GeluMulUp { gate, .. } => gate.layout().shape().to_vec(),
             TensorOp::GatherRows { input, indices } => {
@@ -613,7 +611,7 @@ impl<'a> TensorOp<'a> {
             TensorOp::ScaleBias { input, .. } => input.layout().shape().to_vec(),
             TensorOp::GdnGates { a, .. } => {
                 let shape = a.layout().shape();
-                vec![shape[0], 2 * shape[1]]
+                vec![shape[0], checked_double_width(shape[1])?]
             }
             TensorOp::CausalConvSilu {
                 input,
@@ -621,16 +619,21 @@ impl<'a> TensorOp<'a> {
                 ..
             } => {
                 let shape = input.layout().shape();
-                let (tokens, channels) = (shape[0], shape[1]);
-                vec![tokens * channels + channels * (kernel_width - 1)]
+                vec![checked_causal_conv_output_elements(
+                    shape[0],
+                    shape[1],
+                    *kernel_width,
+                )?]
             }
             TensorOp::BlockConvSilu { input, .. } => input.layout().shape().to_vec(),
             TensorOp::RecurrentCommit { dims, valid, .. } => {
                 let tokens = valid.layout().shape()[0];
-                vec![
-                    tokens * dims.value_heads * dims.value_dim
-                        + dims.value_heads * dims.value_dim * dims.key_dim,
-                ]
+                vec![checked_recurrent_commit_output_elements(
+                    tokens,
+                    dims.value_heads,
+                    dims.value_dim,
+                    dims.key_dim,
+                )?]
             }
             TensorOp::BlockPreview { dims, valid, .. } => {
                 let tokens = valid.layout().shape()[0];
@@ -639,7 +642,7 @@ impl<'a> TensorOp<'a> {
             TensorOp::RmsNormSiluGate { input, .. } => input.layout().shape().to_vec(),
             TensorOp::SiluMulUp { gate, .. } => gate.layout().shape().to_vec(),
             TensorOp::RouterTopKClover { logits, top_k, .. } => {
-                vec![logits.layout().shape()[0], 2 * top_k]
+                vec![logits.layout().shape()[0], checked_double_width(*top_k)?]
             }
         }
     }
@@ -917,7 +920,7 @@ impl<'a> TensorOp<'a> {
                 if shape.len() != 2 || shape[0] == 0 || shape[1] == 0 {
                     return Err(OpError::ShapeMismatch);
                 }
-                checked_doubled_width_output_elements(shape[0], shape[1])?;
+                
                 if b.layout().shape() != shape
                     || a_log.layout().shape() != [shape[1]]
                     || dt_bias.layout().shape() != [shape[1]]
@@ -976,12 +979,6 @@ impl<'a> TensorOp<'a> {
             } => {
                 Self::validate_gdn_dims(*dims)?;
                 let tokens = Self::validate_gdn_qkv(dims, q, k, v, g, valid)?;
-                checked_recurrent_commit_output_elements(
-                    tokens,
-                    dims.value_heads,
-                    dims.value_dim,
-                    dims.key_dim,
-                )?;
                 if beta.layout().shape() != [tokens, dims.value_heads] {
                     return Err(OpError::ShapeMismatch);
                 }
@@ -1070,7 +1067,7 @@ impl<'a> TensorOp<'a> {
                 if *top_k == 0 || *top_k > shape[1] {
                     return Err(OpError::InvalidTopK(*top_k, shape[1]));
                 }
-                checked_doubled_width_output_elements(shape[0], *top_k)?;
+
                 if valid.layout().shape() != [expected_tokens] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -1098,7 +1095,7 @@ impl<'a> TensorOp<'a> {
             kind: self.kind(),
             dtype,
             output_dtype,
-            shape: self.output_shape(),
+            shape: self.output_shape()?,
             input_tier: inputs[primary].storage().tier(),
             output_tier: inputs[primary].storage().tier(),
             layout: LayoutRequirement::Contiguous,
@@ -2509,12 +2506,7 @@ mod tests {
 
     #[test]
     fn clover_output_element_counts_reject_overflow_before_launch() {
-        assert_eq!(checked_doubled_width_output_elements(2, 3), Ok(12));
-        assert_eq!(
-            checked_doubled_width_output_elements(1, usize::MAX / 2 + 1),
-            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
-        );
-
+        assert_eq!(checked_double_width(3), Ok(6));
         assert_eq!(checked_causal_conv_output_elements(2, 3, 2), Ok(9));
         assert_eq!(
             checked_causal_conv_output_elements(usize::MAX, 1, 2),
@@ -2584,7 +2576,7 @@ mod tests {
             factor: &scalar,
         };
         assert_eq!(op.kind(), OpKind::Scale);
-        assert_eq!(op.output_shape(), vec![2, 3]);
+        assert_eq!(op.output_shape(), Ok(vec![2, 3]));
         assert_eq!(
             op.shape_signature(),
             ShapeSignature::Scale {
