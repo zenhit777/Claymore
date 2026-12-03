@@ -265,6 +265,9 @@ pub fn rms_norm_silu_gate(
     }
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
+    if width == 0 {
+        return Err(OpError::ShapeMismatch);
+    }
     if scale.layout().shape() != [width] {
         return Err(OpError::ScaleMismatch);
     }
@@ -427,6 +430,9 @@ pub fn rms_norm(
     }
     let shape = input.layout().shape();
     let width = *shape.last().ok_or(OpError::InvalidRank)?;
+    if width == 0 {
+        return Err(OpError::ShapeMismatch);
+    }
     if scale.layout().shape() != [width] {
         return Err(OpError::ScaleMismatch);
     }
