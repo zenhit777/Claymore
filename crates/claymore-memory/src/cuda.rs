@@ -1299,12 +1299,7 @@ impl CudaMemoryManager {
                 Ok(())
             }
         });
-        release_and_confirm(
-            &mut staging,
-            &mut self.transfers.policy,
-            &staging_id,
-            tick,
-        )?;
+        release_and_confirm(&mut staging, &mut self.transfers.policy, &staging_id, tick)?;
         validation
     }
 
