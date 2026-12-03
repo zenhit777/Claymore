@@ -3130,6 +3130,7 @@ mod tests {
         assert_eq!(checked_block_conv_windows(3, 5, 3).unwrap(), (15, 10, 15));
         assert!(checked_block_conv_windows(1, usize::MAX, 2).is_err());
         assert!(checked_block_conv_windows(1, 1, usize::MAX).is_err());
+        #[cfg(target_pointer_width = "64")]
         assert!(checked_block_conv_windows(i64::MAX as usize, 1, 2).is_err());
     }
     #[test]
