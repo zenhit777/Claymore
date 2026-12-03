@@ -48,6 +48,20 @@ pub enum CudaTensorError {
     ValueCountMismatch,
 }
 
+fn map_backend_error(error: CudaTensorError) -> OpError {
+    match error {
+        // Preserve operation/data-contract errors produced before the kernel
+        // launch. Wrapping these as generic backend failures would make the
+        // CUDA path observably diverge from the CPU reference.
+        CudaTensorError::Op(error)
+        | CudaTensorError::Memory(CudaMemoryError::Tensor(error)) => error,
+        other => OpError::Backend {
+            backend: CUDA_BACKEND_NAME,
+            reason: other.to_string(),
+        },
+    }
+}
+
 struct CudaTensorInner {
     manager: RefCell<CudaMemoryManager>,
     next_tick: Cell<u64>,
@@ -445,10 +459,7 @@ impl TensorComputeBackend for CudaTensorBackend {
 
     fn execute(&self, op: &TensorOp<'_>) -> Result<Tensor, OpError> {
         let validated = op.validate()?;
-        let backend_error = |error: CudaTensorError| OpError::Backend {
-            backend: CUDA_BACKEND_NAME,
-            reason: error.to_string(),
-        };
+        let backend_error = map_backend_error;
         let mut input_ids = Vec::with_capacity(op.inputs().len());
         for input in op.inputs() {
             let buffer = managed(input).map_err(backend_error)?;
