@@ -437,10 +437,7 @@ fn checked_recurrent_commit_output_elements(
         .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
 }
 
-fn checked_doubled_width_output_elements(
-    rows: usize,
-    width: usize,
-) -> Result<usize, OpError> {
+fn checked_doubled_width_output_elements(rows: usize, width: usize) -> Result<usize, OpError> {
     let doubled_width = width
         .checked_mul(2)
         .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
