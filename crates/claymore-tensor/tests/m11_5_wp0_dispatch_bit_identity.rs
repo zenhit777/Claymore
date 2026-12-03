@@ -889,17 +889,16 @@ fn router_top_k_clover_dispatch_is_bit_identical_to_direct_call() {
 }
 
 // ---------------------------------------------------------------------------
-// Refusal: unregistered (kind, dtype), non-contiguous layout, kind missing
-// from a second backend's table. No fallback, no implicit conversion.
+// Refusal: invalid storage dtype, unregistered capability, non-contiguous
+// layout, and kind missing from a second backend's table. No fallback.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn bf16_gdn_gates_is_refused_by_the_capability_table_not_reinterpreted() {
+fn bf16_gdn_gates_is_refused_by_the_operation_contract_not_reinterpreted() {
     let fixture = fixture();
     let device = &fixture.device;
-    // The BF16-vs-F32 swap on a registered kind: `GdnGates` is declared for
-    // FP32 only, and dispatch must refuse with the typed dtype reason
-    // instead of widening the BF16 inputs behind the caller's back.
+    // GdnGates consumes FP32 storage. BF16 is only an explicit activation
+    // rounding mode, never the dtype of its input buffers.
     let a = bf16(device, vec![1, 2], &[0.25, -0.5]);
     let b = bf16(device, vec![1, 2], &[0.0, 1.0]);
     let a_log = bf16(device, vec![2], &[0.1, 0.2]);
@@ -911,23 +910,15 @@ fn bf16_gdn_gates_is_refused_by_the_capability_table_not_reinterpreted() {
         dt_bias: &dt_bias,
         output_dtype: GdnOutputDType::BF16,
     });
-    let error = fixture.dispatcher.plan(&request).unwrap_err();
-    assert!(
-        matches!(
-            &error,
-            DispatchError::NoCapableBackend {
-                op: OpKind::GdnGates,
-                refusals,
-            } if refusals.iter().any(|(backend, reason)| backend == "cpu-reference"
-                && matches!(reason, UnsupportedReason::DType { dtype: DType::BF16 }))
-        ),
-        "{error}"
+    assert_eq!(
+        fixture.dispatcher.plan(&request).unwrap_err(),
+        DispatchError::Contract(OpError::UnsupportedDType)
     );
     assert!(matches!(
         fixture.dispatcher.execute(&request),
-        Err(ExecutionError::Dispatch(
-            DispatchError::NoCapableBackend { .. }
-        ))
+        Err(ExecutionError::Dispatch(DispatchError::Contract(
+            OpError::UnsupportedDType
+        )))
     ));
 }
 
