@@ -490,7 +490,7 @@ fn validate_router_logits_bytes(
     rows: usize,
     experts: usize,
 ) -> Result<(), OpError> {
-    let byte_len = router_logits_window_len(bytes.len(), offset_bytes, rows, experts)?;
+    router_logits_window_len(bytes.len(), offset_bytes, rows, experts)?;
 
     for token in 0..rows {
         for expert in 0..experts {
