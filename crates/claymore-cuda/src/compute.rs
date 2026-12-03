@@ -2963,6 +2963,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clover_output_windows_reject_u64_overflow() {
+        for result in [
+            checked_causal_conv_output_elements(usize::MAX, 1, 2),
+            checked_gdn_gates_output_elements(1, usize::MAX / 2 + 1),
+            checked_recurrent_commit_output_elements(usize::MAX, 1, 1, 1),
+            checked_router_output_elements(usize::MAX, 2, 1),
+        ] {
+            assert!(matches!(
+                result,
+                Err(CudaError::InvalidLaunchConfiguration(_))
+            ));
+        }
+
+        assert_eq!(checked_causal_conv_output_elements(2, 3, 2).unwrap(), 9);
+        assert_eq!(checked_gdn_gates_output_elements(2, 3).unwrap(), 12);
+        assert_eq!(checked_recurrent_commit_output_elements(2, 1, 2, 3).unwrap(), 10);
+        assert_eq!(checked_router_output_elements(2, 3, 2).unwrap(), 24);
+    }
+
+    #[test]
     fn embedded_ptx_targets_blackwell_sm_120() {
         for ptx in [
             EMBEDDED_PTX,
