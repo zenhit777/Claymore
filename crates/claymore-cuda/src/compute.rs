@@ -3030,6 +3030,24 @@ mod tests {
     }
 
     #[test]
+    fn rotary_grid_checks_x_limit_and_preserves_y_stride() {
+        assert_eq!(rotary_grid(1, 1).unwrap(), (1, 1));
+        assert_eq!(
+            rotary_grid(1, usize::try_from(CUDA_GRID_Y_MAX).unwrap()).unwrap(),
+            (1, 65_535)
+        );
+        assert_eq!(
+            rotary_grid(1, usize::try_from(CUDA_GRID_Y_MAX + 1).unwrap()).unwrap(),
+            (1, 65_535)
+        );
+        let too_many_heads = usize::try_from(CUDA_GRID_X_MAX + 1).unwrap();
+        assert!(matches!(
+            rotary_grid(too_many_heads, 1),
+            Err(CudaError::InvalidLaunchConfiguration(_))
+        ));
+    }
+
+    #[test]
     fn attention_grid_rejects_head_count_beyond_cuda_x_axis() {
         assert_eq!(attention_grid(1, 1).unwrap(), (1, 1));
         let too_many_heads = usize::try_from(CUDA_GRID_X_MAX + 1).unwrap();
