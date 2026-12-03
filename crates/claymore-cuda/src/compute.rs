@@ -2652,12 +2652,7 @@ impl CudaComputeEngine {
                 "rotary_embed_partial requires even rotary_dim <= head_dim",
             ));
         }
-        let grid_x = u32::try_from(heads).map_err(|_| invalid("heads overflow grid.x"))?;
-        let grid_y = if tokens > 65_535 {
-            65_535
-        } else {
-            tokens as u32
-        };
+        let (grid_x, grid_y) = rotary_grid(heads, tokens)?;
         let tokens64 = tokens as u64;
         let heads64 = heads as u64;
         let head_dim64 = head_dim as u64;
@@ -2870,6 +2865,16 @@ fn invalid(message: &str) -> CudaError {
 
 fn p(value: &u64) -> *const c_void {
     value as *const u64 as *const c_void
+}
+
+fn rotary_grid(heads: usize, tokens: usize) -> Result<(c_uint, c_uint), CudaError> {
+    let heads = u64::try_from(heads).map_err(|_| invalid("rotary head count overflow"))?;
+    let tokens = u64::try_from(tokens).map_err(|_| invalid("rotary token count overflow"))?;
+    let grid_x = grid_for(heads, 1, CUDA_GRID_X_MAX)?;
+    // The kernel strides over tokens by gridDim.y, so saturating this axis is
+    // intentional; unlike attention, it does not omit tokens above the limit.
+    let grid_y = grid_for(tokens.min(CUDA_GRID_Y_MAX), 1, CUDA_GRID_Y_MAX)?;
+    Ok((grid_x, grid_y))
 }
 
 fn attention_grid(heads: usize, query_tokens: usize) -> Result<(c_uint, c_uint), CudaError> {
