@@ -2250,7 +2250,7 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         check_activation_dtype(output_dtype)?;
-        validate_positive_scale(query_scale, "recurrent_commit query_scale")?;
+        validate_positive_scale(query_scale)?;
         if tokens == 0 || key_heads == 0 || value_heads == 0 || key_dim == 0 || value_dim == 0 {
             return Err(invalid("recurrent_commit dimensions must be non-zero"));
         }
@@ -2347,7 +2347,7 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         check_activation_dtype(output_dtype)?;
-        validate_positive_scale(scale, "block_preview scale")?;
+        validate_positive_scale(scale)?;
         if tokens == 0 || key_heads == 0 || value_heads == 0 || key_dim == 0 || value_dim == 0 {
             return Err(invalid("block_preview dimensions must be non-zero"));
         }
@@ -2800,11 +2800,9 @@ fn validate_attention_scale(scale: f32) -> Result<(), CudaError> {
     Ok(())
 }
 
-fn validate_positive_scale(scale: f32, name: &str) -> Result<(), CudaError> {
+fn validate_positive_scale(scale: f32) -> Result<(), CudaError> {
     if !scale.is_finite() || scale <= 0.0 {
-        return Err(invalid(format!(
-            "{name} must be finite and strictly positive"
-        )));
+        return Err(invalid("scale must be finite and strictly positive"));
     }
     Ok(())
 }
@@ -3025,10 +3023,10 @@ mod tests {
 
     #[test]
     fn block_preview_scale_matches_cpu_contract() {
-        assert!(validate_positive_scale(1.0, "block_preview").is_ok());
+        assert!(validate_positive_scale(1.0).is_ok());
         for scale in [0.0, -0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             assert!(matches!(
-                validate_positive_scale(scale, "block_preview"),
+                validate_positive_scale(scale),
                 Err(CudaError::InvalidLaunchConfiguration(_))
             ));
         }
