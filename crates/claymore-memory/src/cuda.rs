@@ -132,8 +132,23 @@ pub enum CudaMemoryError {
     Tensor(#[from] claymore_tensor::OpError),
     #[error("tensor launch inputs do not match the operation descriptor")]
     TensorInputMismatch,
+    #[error("compute output allocation {0} aliases a read-only input")]
+    OutputAliasesInput(String),
     #[error("compute output allocation is missing from the VRAM map")]
     ComputeOutputMissing,
+}
+
+/// Enforces the tensor contract that inputs are read-only and the output
+/// belongs to a fresh allocation. Input/input aliasing remains valid because
+/// every input is read-only; only output/input aliasing is forbidden.
+fn validate_fresh_output_allocation(
+    input_ids: &[&str],
+    output_id: &str,
+) -> Result<(), CudaMemoryError> {
+    if input_ids.iter().any(|input_id| *input_id == output_id) {
+        return Err(CudaMemoryError::OutputAliasesInput(output_id.to_owned()));
+    }
+    Ok(())
 }
 
 /// Private operation boundary for event lifecycle. Production delegates to
@@ -1078,12 +1093,15 @@ impl CudaMemoryManager {
         output_id: &str,
         tick: u64,
     ) -> Result<TransferToken, CudaMemoryError> {
-        self.advance_tick(tick)?;
-        let validated = op.validate()?;
         let inputs = op.inputs();
         if input_ids.len() != inputs.len() {
             return Err(CudaMemoryError::TensorInputMismatch);
         }
+        // Enforce ReadOnlyInputsFreshOutput before advancing manager state,
+        // preflighting inputs, creating events, or submitting any device work.
+        validate_fresh_output_allocation(input_ids, output_id)?;
+        self.advance_tick(tick)?;
+        let validated = op.validate()?;
         // `GatherRows` indices are data, not descriptors: refuse an
         // out-of-range index on the host, exactly like the CPU primitive,
         // before any kernel can read outside the input allocation.
