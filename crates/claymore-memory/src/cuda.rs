@@ -2871,6 +2871,8 @@ mod tests {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "pinned");
         guarded_allocation(&mut policy, "device");
+        policy.mark_in_flight_until("pinned", 0).unwrap();
+        policy.mark_in_flight_until("device", 0).unwrap();
         let ids = vec!["pinned".to_owned(), "device".to_owned()];
         let mut poisoned = false;
         let original = CudaError::Driver {
