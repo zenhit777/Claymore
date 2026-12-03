@@ -1059,9 +1059,13 @@ impl CudaComputeEngine {
                 "attention key length exceeds the 48 KiB static shared memory budget",
             ));
         }
-        let query64 = query_tokens as u64;
-        let key64 = key_tokens as u64;
-        let heads64 = heads as u64;
+        let (grid_x, grid_y) = attention_grid(heads, query_tokens)?;
+        let query64 = u64::try_from(query_tokens)
+            .map_err(|_| invalid("attention query count overflow"))?;
+        let key64 = u64::try_from(key_tokens)
+            .map_err(|_| invalid("attention key count overflow"))?;
+        let heads64 = u64::try_from(heads)
+            .map_err(|_| invalid("attention head count overflow"))?;
         let kv64 = kv_heads as u64;
         let dim64 = head_dim as u64;
         let masked_flag: u64 = if masked { 1 } else { 0 };
@@ -1089,8 +1093,8 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    heads64 as c_uint,
-                    query64 as c_uint,
+                    grid_x,
+                    grid_y,
                     1,
                     ATTENTION_THREADS,
                     1,
@@ -1461,14 +1465,16 @@ impl CudaComputeEngine {
         if tokens == 0 || experts == 0 || top_k == 0 || top_k > experts {
             return Err(invalid("router dimensions are invalid"));
         }
-        if experts as u32 > ELEMENTWISE_BLOCK {
+        if experts > ELEMENTWISE_BLOCK as usize {
             return Err(invalid(
                 "router expert count exceeds the launch block width",
             ));
         }
         // The row probabilities and their expert indices live in dynamic
         // shared memory; the block-wide maximum uses a static buffer.
-        let shared = (experts as u32)
+        let experts32 =
+            u32::try_from(experts).map_err(|_| invalid("router expert count overflow"))?;
+        let shared = experts32
             .checked_mul(8)
             .ok_or_else(|| invalid("router shared memory overflow"))?;
         if shared > 48 * 1024 {
@@ -1485,12 +1491,13 @@ impl CudaComputeEngine {
             p(&experts64),
             p(&top_k64),
         ];
+        let grid_x = grid_for(tokens64, 1, CUDA_GRID_X_MAX)?;
         // SAFETY: identical lifetime contract to `add`.
         unsafe {
             check(
                 crate::driver::cuLaunchKernel(
                     self.kernels.router_top_k_f32,
-                    tokens64 as c_uint,
+                    grid_x,
                     1,
                     1,
                     ELEMENTWISE_BLOCK,
@@ -1631,7 +1638,9 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         let (rows64, width64) = checked_last_dim(out_rows, width)?;
-        let input_rows64 = input_rows as u64;
+        let input_rows64 =
+            u64::try_from(input_rows).map_err(|_| invalid("input row count overflow"))?;
+        let grid_x = grid_for(rows64, 1, CUDA_GRID_X_MAX)?;
         let grid_y = grid_for(width64, ELEMENTWISE_BLOCK, CUDA_GRID_Y_MAX)?;
         let params = [
             p(&input),
@@ -1651,7 +1660,7 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    rows64 as c_uint,
+                    grid_x,
                     grid_y,
                     1,
                     ELEMENTWISE_BLOCK,
@@ -1728,7 +1737,9 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         let (pairs64, width64) = checked_last_dim(pairs, width)?;
-        let out_rows64 = out_rows as u64;
+        let out_rows64 =
+            u64::try_from(out_rows).map_err(|_| invalid("output row count overflow"))?;
+        let grid_x = grid_for(out_rows64, 1, CUDA_GRID_X_MAX)?;
         let grid_y = grid_for(width64, ELEMENTWISE_BLOCK, CUDA_GRID_Y_MAX)?;
         let params = [
             p(&source),
@@ -1750,7 +1761,7 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    out_rows64 as c_uint,
+                    grid_x,
                     grid_y,
                     1,
                     ELEMENTWISE_BLOCK,
@@ -1817,6 +1828,7 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         let (tokens64, width64) = checked_last_dim(tokens, width)?;
+        let grid_x = grid_for(tokens64, 1, CUDA_GRID_X_MAX)?;
         let grid_y = grid_for(width64, ELEMENTWISE_BLOCK, CUDA_GRID_Y_MAX)?;
         let params = [
             p(&ids),
@@ -1836,7 +1848,7 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    tokens64 as c_uint,
+                    grid_x,
                     grid_y,
                     1,
                     ELEMENTWISE_BLOCK,
@@ -1898,6 +1910,7 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         let (rows64, width64) = checked_last_dim(rows, width)?;
+        let grid_x = grid_for(rows64, 1, CUDA_GRID_X_MAX)?;
         let grid_y = grid_for(width64, ELEMENTWISE_BLOCK, CUDA_GRID_Y_MAX)?;
         let params = [p(&input), p(&flags), p(&output), p(&rows64), p(&width64)];
         let function = if bf16 {
@@ -1910,7 +1923,7 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    rows64 as c_uint,
+                    grid_x,
                     grid_y,
                     1,
                     ELEMENTWISE_BLOCK,
