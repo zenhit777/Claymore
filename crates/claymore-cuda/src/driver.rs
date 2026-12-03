@@ -606,6 +606,26 @@ mod tests {
     }
 
     #[test]
+    fn device_range_checks_offset_length_and_pointer_overflow() {
+        assert_eq!(checked_device_range(0x1000, 16, 8, 64).unwrap(), 0x1010);
+        assert!(matches!(
+            checked_device_range(0x1000, 60, 8, 64),
+            Err(CudaError::BufferTooSmall {
+                requested: 68,
+                capacity: 64
+            })
+        ));
+        assert!(matches!(
+            checked_device_range(u64::MAX - 3, 8, 4, 64),
+            Err(CudaError::SizeOverflow)
+        ));
+        assert!(matches!(
+            checked_device_range(0x1000, usize::MAX, 1, usize::MAX),
+            Err(CudaError::SizeOverflow)
+        ));
+    }
+
+    #[test]
     fn zero_sized_allocations_are_rejected_before_driver_calls() {
         assert!(matches!(as_size(0), Err(CudaError::ZeroSizedAllocation)));
         assert_eq!(as_size(1).unwrap(), 1);
