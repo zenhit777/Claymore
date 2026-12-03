@@ -843,8 +843,7 @@ impl CudaMemoryManager {
             .get(logits_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?
             .len();
-        let staging_len =
-            u64::try_from(allocation_len).map_err(|_| CudaError::SizeOverflow)?;
+        let staging_len = u64::try_from(allocation_len).map_err(|_| CudaError::SizeOverflow)?;
         let mut staging = self.driver.allocate_pinned(staging_len)?;
         {
             let buffer = self
@@ -861,9 +860,7 @@ impl CudaMemoryManager {
         event.record(&self.transfer_stream)?;
         event.synchronize()?;
         // SAFETY: the event above completed the D2H transfer into this buffer.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(staging.as_mut_ptr(), allocation_len)
-        };
+        let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), allocation_len) };
         validate_router_logits_bytes(bytes, offset_bytes, rows, experts)
             .map_err(CudaMemoryError::Tensor)
     }
@@ -2111,7 +2108,10 @@ mod tests {
             (f32::NEG_INFINITY.to_bits(), 1usize, 1usize),
         ] {
             let values = [1.0f32, f32::from_bits(bits), 2.0, 3.0];
-            let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+            let bytes: Vec<u8> = values
+                .iter()
+                .flat_map(|value| value.to_ne_bytes())
+                .collect();
             assert!(matches!(
                 validate_router_logits_bytes(&bytes, 0, 2, 2),
                 Err(OpError::InvalidRouterLogit { token, expert })
@@ -2123,15 +2123,24 @@ mod tests {
     #[test]
     fn router_logits_validation_respects_tensor_offset_and_accepts_finite_values() {
         let values = [99.0f32, 1.0, -2.0, 3.5, 4.0, 88.0];
-        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
         assert!(validate_router_logits_bytes(&bytes, 4, 2, 2).is_ok());
 
         let mut invalid = values;
         invalid[4] = f32::NAN;
-        let invalid: Vec<u8> = invalid.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        let invalid: Vec<u8> = invalid
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
         assert!(matches!(
             validate_router_logits_bytes(&invalid, 4, 2, 2),
-            Err(OpError::InvalidRouterLogit { token: 1, expert: 0 })
+            Err(OpError::InvalidRouterLogit {
+                token: 1,
+                expert: 0
+            })
         ));
     }
 
