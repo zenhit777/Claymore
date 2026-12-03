@@ -784,7 +784,10 @@ mod tests {
     #[test]
     fn tensor_transfer_rejects_non_contiguous_layouts() {
         let contiguous = TensorLayout::contiguous(vec![2, 2], DType::F32).unwrap();
-        assert!(matches!(validate_contiguous_transfer_layout(&contiguous), Ok(())));
+        assert!(matches!(
+            validate_contiguous_transfer_layout(&contiguous),
+            Ok(())
+        ));
 
         let strided = TensorLayout::strided(vec![2, 2], vec![3, 1], DType::F32).unwrap();
         assert!(matches!(
