@@ -1,0 +1,11 @@
+[package]
+name = "claymore-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+claymore-runtime = { path = "../claymore-runtime" }
+thiserror = { workspace = true }

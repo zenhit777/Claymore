@@ -1,0 +1,20 @@
+[package]
+name = "claymore-host-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+gemma-cuda = ["dep:claymore-model-gemma", "claymore-model-gemma/cuda-streaming"]
+
+[dependencies]
+claymore-api = { path = "../claymore-api" }
+claymore-device = { path = "../claymore-device" }
+claymore-host-clover = { path = "../claymore-host-clover" }
+claymore-memory = { path = "../claymore-memory" }
+claymore-model-clover = { path = "../claymore-model-clover" }
+claymore-model-gemma = { path = "../claymore-model-gemma", optional = true }
+claymore-runtime = { path = "../claymore-runtime" }
+claymore-scheduler = { path = "../claymore-scheduler" }

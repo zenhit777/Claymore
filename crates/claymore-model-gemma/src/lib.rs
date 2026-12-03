@@ -29,6 +29,8 @@ pub use checkpoint::{
 pub use config::{
     GemmaConfigError, GemmaModelConfig, LayerAttention, TextConfig, VisionConfig, MODEL_ID,
 };
+#[cfg(feature = "cuda-streaming")]
+pub use cuda_graph::CudaGemmaBackend;
 pub use executor::{
     BlockId, BlockState, CommittedBlock, DiffusionGemmaBackend, GemmaDiffusionExecutor,
     GemmaExecutorError, IterationMetrics,

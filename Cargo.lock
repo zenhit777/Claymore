@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "claymore-api"
+version = "0.5.0"
+dependencies = [
+ "claymore-runtime",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "claymore-checkpoint"
 version = "0.5.0"
 dependencies = [
@@ -45,6 +54,20 @@ version = "0.5.0"
 dependencies = [
  "claymore-core",
  "thiserror",
+]
+
+[[package]]
+name = "claymore-host-api"
+version = "0.5.0"
+dependencies = [
+ "claymore-api",
+ "claymore-device",
+ "claymore-host-clover",
+ "claymore-memory",
+ "claymore-model-clover",
+ "claymore-model-gemma",
+ "claymore-runtime",
+ "claymore-scheduler",
 ]
 
 [[package]]
