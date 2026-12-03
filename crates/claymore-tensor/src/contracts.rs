@@ -579,7 +579,6 @@ impl<'a> TensorOp<'a> {
 
     pub fn output_shape(&self) -> Result<Vec<usize>, OpError> {
         Ok(match self {
-        match self {
             TensorOp::Add { lhs, .. } => lhs.layout().shape().to_vec(),
             TensorOp::MatMul { lhs, rhs } => {
                 vec![lhs.layout().shape()[0], rhs.layout().shape()[1]]
