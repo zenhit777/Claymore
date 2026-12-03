@@ -2764,6 +2764,30 @@ mod tests {
     }
 
     #[test]
+    fn cuda_router_contract_enforces_the_kernel_expert_limit() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopK {
+                rows: 1,
+                width: 256,
+                top_k: 1,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopK {
+                rows: 1,
+                width: 257,
+                top_k: 1,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "router_experts",
+                value: 257,
+                maximum: 256,
+            })
+        );
+    }
+
+    #[test]
     fn cuda_attention_contract_enforces_shared_memory_key_limit() {
         assert_eq!(
             cuda_grid_limit(ShapeSignature::Attention {
