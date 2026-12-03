@@ -1,3 +1,11 @@
+# ARCHIVE — prompt remplacé le 2026-12-03
+
+Ce document reflète les préconditions matérielles initiales de M11 et est conservé pour la traçabilité historique. Il est **obsolète** : il ne tient pas compte des livraisons #59, #63, #62, des décisions C1–C6 de #57, ni du HEAD `main` `58ce98fff8cd41a50cda18d533af8f5b5495037e`.
+
+Utiliser désormais [`m11-5-cuda-development-agent-prompt-2026-12-03.md`](m11-5-cuda-development-agent-prompt-2026-12-03.md), qui distingue le développement CPU/CUDA sans GPU de la campagne matérielle strictement interdite sans autorisation ponctuelle.
+
+---
+
 # Agent IA — Validation matérielle M11 Clover sur NVIDIA RTX 5090
 
 ## Statut : prompt préparatoire, ne pas exécuter avant le gate CPU/CI
