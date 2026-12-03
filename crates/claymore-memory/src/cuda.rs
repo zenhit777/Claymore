@@ -2240,6 +2240,26 @@ mod tests {
     }
 
     #[test]
+    fn router_logits_preflight_stages_only_the_tensor_window() {
+        assert_eq!(
+            router_logits_window_len(64 * 1024 * 1024, 4096, 2, 2).unwrap(),
+            16
+        );
+        assert!(matches!(
+            router_logits_window_len(64, 60, 2, 2),
+            Err(OpError::ShapeMismatch)
+        ));
+        assert!(matches!(
+            router_logits_window_len(64, 2, 2, 2),
+            Err(OpError::ShapeMismatch)
+        ));
+        assert!(matches!(
+            router_logits_window_len(usize::MAX, usize::MAX - 3, 1, 1),
+            Err(OpError::ShapeMismatch)
+        ));
+    }
+
+    #[test]
     fn router_logits_validation_rejects_non_finite_values_and_reports_coordinates() {
         for (bits, expected_token, expected_expert) in [
             (f32::NAN.to_bits(), 0usize, 1usize),
