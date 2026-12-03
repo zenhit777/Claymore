@@ -422,6 +422,41 @@ impl CudaDeviceBuffer {
         )
     }
 
+    /// Enqueue a bounded pinned-host-to-device transfer into a destination window.
+    ///
+    /// # Safety
+    /// Keep both buffers alive and prevent conflicting access until stream completion.
+    pub unsafe fn copy_from_pinned_range_async(
+        &mut self,
+        source: &PinnedHostBuffer,
+        destination_offset: usize,
+        bytes: usize,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        ensure_same_context(self.context.raw, source.context.raw)?;
+        ensure_same_context(self.context.raw, stream.context.raw)?;
+        let destination = checked_device_range(
+            self.pointer,
+            destination_offset,
+            bytes,
+            self.len,
+        )?;
+        if bytes > source.len {
+            return Err(CudaError::BufferTooSmall {
+                requested: bytes,
+                capacity: source.len,
+            });
+        }
+        self.context.activate()?;
+        // SAFETY: caller upholds asynchronous buffer lifetime and access requirements.
+        check(
+            unsafe {
+                cuMemcpyHtoDAsync_v2(destination, source.pointer, bytes, stream.raw)
+            },
+            "cuMemcpyHtoDAsync_v2",
+        )
+    }
+
     /// Enqueue a bounded device-to-pinned-host transfer from a source window.
     ///
     /// # Safety
