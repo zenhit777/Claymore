@@ -3174,6 +3174,39 @@ mod tests {
     }
 
     #[test]
+    fn gather_indices_readback_waits_for_prior_compute_write_event() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut tracker = CudaTransferTracker {
+            policy,
+            pending: vec![PendingTransfer {
+                id: 45,
+                allocation_ids: vec!["indices".to_owned(), "other".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            }],
+        };
+
+        tracker.wait_for_allocation("indices", 10).unwrap();
+
+        assert!(tracker.pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        assert_eq!(
+            tracker.policy.allocation("indices").unwrap().safe_after_tick,
+            10
+        );
+        assert_eq!(
+            tracker.policy.allocation("other").unwrap().safe_after_tick,
+            10
+        );
+    }
+
+    #[test]
     fn manager_tracker_wait_failure_keeps_event_and_every_guard() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "buffer");
