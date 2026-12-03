@@ -1039,6 +1039,7 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
+        validate_attention_scale(scale)?;
         if query_tokens == 0 || key_tokens == 0 || heads == 0 || kv_heads == 0 || head_dim == 0 {
             return Err(invalid("attention dimensions must be non-zero"));
         }
@@ -2249,6 +2250,7 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         check_activation_dtype(output_dtype)?;
+        validate_positive_scale(query_scale, "recurrent_commit query_scale")?;
         if tokens == 0 || key_heads == 0 || value_heads == 0 || key_dim == 0 || value_dim == 0 {
             return Err(invalid("recurrent_commit dimensions must be non-zero"));
         }
@@ -2345,6 +2347,7 @@ impl CudaComputeEngine {
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
         check_activation_dtype(output_dtype)?;
+        validate_positive_scale(scale, "block_preview scale")?;
         if tokens == 0 || key_heads == 0 || value_heads == 0 || key_dim == 0 || value_dim == 0 {
             return Err(invalid("block_preview dimensions must be non-zero"));
         }
@@ -2793,6 +2796,20 @@ impl CudaComputeEngine {
             )
         }
     }
+}
+
+fn validate_attention_scale(scale: f32) -> Result<(), CudaError> {
+    if !scale.is_finite() || scale == 0.0 {
+        return Err(invalid("attention scale must be finite and non-zero"));
+    }
+    Ok(())
+}
+
+fn validate_positive_scale(scale: f32, name: &str) -> Result<(), CudaError> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(invalid(format!("{name} must be finite and strictly positive")));
+    }
+    Ok(())
 }
 
 fn check_activation_dtype(output_dtype: i32) -> Result<(), CudaError> {
