@@ -355,7 +355,7 @@ fn managed(tensor: &Tensor) -> Result<&ManagedCudaBuffer, CudaTensorError> {
         .ok_or(CudaTensorError::ForeignBuffer)
 }
 
-const CUDA_OPS: [OpSupport; 34] = {
+const CUDA_OPS: [OpSupport; 44] = {
     const fn entry(kind: OpKind, dtype: DType) -> OpSupport {
         OpSupport {
             kind,
@@ -401,6 +401,20 @@ const CUDA_OPS: [OpSupport; 34] = {
         entry(OpKind::RowMask, DType::BF16),
         entry(OpKind::ScaleBias, DType::F32),
         entry(OpKind::ScaleBias, DType::BF16),
+        // M11.5 Clover primitives. The GDN slots and the Clover router are
+        // FP32 in storage by contract (the activation rounding precision is a
+        // separate `GdnOutputDType` argument, never the tensor dtype), so no
+        // BF16 entry exists for them.
+        entry(OpKind::GdnGates, DType::F32),
+        entry(OpKind::CausalConvSilu, DType::F32),
+        entry(OpKind::BlockConvSilu, DType::F32),
+        entry(OpKind::RecurrentCommit, DType::F32),
+        entry(OpKind::BlockPreview, DType::F32),
+        entry(OpKind::RmsNormSiluGate, DType::F32),
+        entry(OpKind::RmsNormSiluGate, DType::BF16),
+        entry(OpKind::SiluMulUp, DType::F32),
+        entry(OpKind::SiluMulUp, DType::BF16),
+        entry(OpKind::RouterTopKClover, DType::F32),
     ]
 };
 
@@ -630,17 +644,24 @@ mod tests {
     #[test]
     fn cuda_capabilities_declare_only_implemented_f32_and_bf16_vram_ops() {
         // Typed single-dtype exceptions fixed by the contract: `widen` is
-        // BF16 -> F32 only, and the router operates on FP32 scores only.
+        // BF16 -> F32 only, the routers operate on FP32 scores only, and the
+        // GDN slots are FP32 in storage (their activation rounding precision
+        // is a separate `GdnOutputDType`, never the tensor dtype).
         let single_dtype_ops = [
             (OpKind::Widen, DType::BF16),
             (OpKind::RouterTopK, DType::F32),
+            (OpKind::GdnGates, DType::F32),
+            (OpKind::CausalConvSilu, DType::F32),
+            (OpKind::BlockConvSilu, DType::F32),
+            (OpKind::RecurrentCommit, DType::F32),
+            (OpKind::BlockPreview, DType::F32),
+            (OpKind::RouterTopKClover, DType::F32),
         ];
-        // The kinds with implemented CUDA kernels. The Clover primitives
-        // registered for M11.5 WP0 (GDN stages, SiLU activations, the Clover
-        // router) have CPU references only: they must never appear in this
-        // table, and dispatch refuses them for this backend by exact
-        // capability lookup.
-        const CUDA_KINDS: [OpKind; 18] = [
+        // The kinds with implemented CUDA kernels. Since M11.5 the Clover
+        // primitives (GDN stages, SiLU activations, the Clover router) have
+        // dedicated kernels; every OpKind in the registry is now dispatchable
+        // on this backend.
+        const CUDA_KINDS: [OpKind; 26] = [
             OpKind::Add,
             OpKind::MatMul,
             OpKind::SoftmaxLastDim,
@@ -659,8 +680,6 @@ mod tests {
             OpKind::EmbedGather,
             OpKind::RowMask,
             OpKind::ScaleBias,
-        ];
-        const CPU_ONLY_KINDS: [OpKind; 8] = [
             OpKind::GdnGates,
             OpKind::CausalConvSilu,
             OpKind::BlockConvSilu,
@@ -671,9 +690,9 @@ mod tests {
             OpKind::RouterTopKClover,
         ];
         assert_eq!(
-            CUDA_KINDS.len() + CPU_ONLY_KINDS.len(),
+            CUDA_KINDS.len(),
             claymore_tensor::OpKind::ALL.len(),
-            "every OpKind must be classified as CUDA-implemented or CPU-reference-only"
+            "every OpKind must be classified as CUDA-implemented"
         );
         assert_eq!(
             CUDA_OPS.len(),
@@ -707,13 +726,15 @@ mod tests {
                     );
                 }
             }
-            for kind in CPU_ONLY_KINDS {
-                assert!(
-                    !CUDA_OPS
-                        .iter()
-                        .any(|support| support.kind == kind && support.dtype == dtype),
-                    "CUDA backend must not declare the CPU-reference-only kind {kind}"
-                );
+            for (kind, supported) in single_dtype_ops {
+                if dtype != supported {
+                    assert!(
+                        !CUDA_OPS
+                            .iter()
+                            .any(|support| support.kind == kind && support.dtype == dtype),
+                        "the CUDA backend must not declare {kind} / {dtype:?}"
+                    );
+                }
             }
         }
         assert!(!CUDA_OPS.iter().any(|support| support.dtype == DType::F16));
@@ -723,5 +744,37 @@ mod tests {
     fn cuda_backend_uses_the_dtype_neutral_name() {
         assert_eq!(CUDA_BACKEND_NAME, "cuda-native");
         assert!(!CUDA_BACKEND_NAME.contains("f32"));
+    }
+
+    #[test]
+    fn dispatch_and_launch_kernel_constraints_are_the_same_constants() {
+        // The dispatch capability check (claymore-tensor) and the CUDA engine
+        // launchers (claymore-cuda) enforce identical Clover kernel
+        // constraints. If either moves without the other, dispatch could plan
+        // a launch the kernels refuse (or the reverse).
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_KERNEL_WIDTH,
+            claymore_cuda::CLOVER_MAX_KERNEL_WIDTH
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_HEAD_DIM,
+            claymore_cuda::CLOVER_MAX_HEAD_DIM
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_PREVIEW_TOKENS,
+            claymore_cuda::CLOVER_MAX_PREVIEW_TOKENS
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_EXPERTS,
+            claymore_cuda::CLOVER_MAX_EXPERTS
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_TOP_K,
+            claymore_cuda::CLOVER_MAX_TOP_K
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_ATTENTION_KEYS,
+            claymore_cuda::CLOVER_MAX_ATTENTION_KEYS
+        );
     }
 }

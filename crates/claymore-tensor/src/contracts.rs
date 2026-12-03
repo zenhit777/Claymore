@@ -1181,10 +1181,10 @@ pub enum ShapeSignature {
         numel: usize,
         width: usize,
     },
-    /// CPU-reference-only signatures: these contracts have no CUDA launch
-    /// configuration (the capability table never declares them for a CUDA
-    /// backend), so the launch-grid rule declines and the exact capability
-    /// match stays the single gate.
+    /// M11.5 Clover launch configurations. These signatures carry a real CUDA
+    /// grid plus kernel-shape constraints (`CLOVER_MAX_*`): dispatch refuses a
+    /// shape the kernels cannot execute with a typed `KernelConstraint`, and
+    /// the launchers re-check the same bounds before `cuLaunchKernel`.
     GdnGates {
         tokens: usize,
         value_heads: usize,
@@ -1238,6 +1238,34 @@ pub enum ShapeSignature {
 const CUDA_GRID_X_MAX: usize = 2_147_483_647;
 const CUDA_GRID_Y_MAX: usize = 65_535;
 
+/// M11.5 Clover kernel shape constraints (register windows, per-thread
+/// scratch, and the 48 KiB dynamic shared-memory budget of the launch
+/// configurations in `claymore-cuda/kernels/clover.cu`). `claymore-cuda`'s
+/// `CLOVER_MAX_*` constants are the launch-side mirror; a unit test in
+/// `claymore-memory` pins the two sets equal.
+pub const CLOVER_MAX_KERNEL_WIDTH: usize = 8;
+pub const CLOVER_MAX_HEAD_DIM: usize = 1024;
+pub const CLOVER_MAX_PREVIEW_TOKENS: usize = 1024;
+pub const CLOVER_MAX_EXPERTS: usize = 1024;
+pub const CLOVER_MAX_TOP_K: usize = 64;
+pub const CLOVER_MAX_ATTENTION_KEYS: usize = 6144;
+
+fn kernel_constraint(
+    constraint: &'static str,
+    value: usize,
+    maximum: usize,
+) -> Option<UnsupportedReason> {
+    if value > maximum {
+        Some(UnsupportedReason::KernelConstraint {
+            constraint,
+            value,
+            maximum,
+        })
+    } else {
+        None
+    }
+}
+
 fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
     let (grid_x, grid_y) = match signature {
         ShapeSignature::Elementwise { numel } => (numel.div_ceil(256), 1),
@@ -1267,16 +1295,93 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
         ShapeSignature::EmbedGather { tokens, width, .. } => (tokens, width.div_ceil(256)),
         ShapeSignature::RowMask { rows, width } => (rows, width.div_ceil(256)),
         ShapeSignature::ScaleBias { numel, .. } => (numel.div_ceil(256), 1),
-        // CPU reference contracts: no CUDA kernel exists, so the capability
-        // table (never declaring these for a CUDA backend) is the gate, and
-        // there is no launch grid to bound.
-        ShapeSignature::GdnGates { .. }
-        | ShapeSignature::ConvSilu { .. }
-        | ShapeSignature::RecurrentCommit { .. }
-        | ShapeSignature::BlockPreview { .. }
-        | ShapeSignature::RmsNormSiluGate { .. }
-        | ShapeSignature::SiluMulUp { .. }
-        | ShapeSignature::RouterTopKClover { .. } => return None,
+        // M11.5 Clover launch configurations, matching `clover.cu` and the
+        // launchers in `claymore-cuda/src/compute.rs` one-for-one. A shape the
+        // kernels cannot execute is refused here at dispatch time, before any
+        // device work; the launchers re-check the same bounds as defence in
+        // depth. No truncation, no splitting, no host fallback.
+        ShapeSignature::GdnGates {
+            tokens,
+            value_heads,
+            ..
+        } => (tokens.saturating_mul(value_heads).div_ceil(256), 1),
+        ShapeSignature::ConvSilu {
+            tokens,
+            channels,
+            kernel_width,
+            bidirectional,
+            ..
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("clover_kernel_width", kernel_width, CLOVER_MAX_KERNEL_WIDTH)
+            {
+                return Some(refusal);
+            }
+            if bidirectional {
+                (tokens.saturating_mul(channels).div_ceil(256), 1)
+            } else {
+                (channels.div_ceil(256), 1)
+            }
+        }
+        ShapeSignature::RecurrentCommit {
+            value_heads,
+            key_dim,
+            value_dim,
+            ..
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", key_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", value_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            (value_heads, 1)
+        }
+        ShapeSignature::BlockPreview {
+            tokens,
+            value_heads,
+            key_dim,
+            value_dim,
+            ..
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", key_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", value_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) =
+                kernel_constraint("clover_preview_tokens", tokens, CLOVER_MAX_PREVIEW_TOKENS)
+            {
+                return Some(refusal);
+            }
+            (value_heads, tokens)
+        }
+        ShapeSignature::RmsNormSiluGate { rows, .. } => (rows, 1),
+        ShapeSignature::SiluMulUp { numel } => (numel.div_ceil(256), 1),
+        ShapeSignature::RouterTopKClover {
+            experts,
+            top_k,
+            batch_size,
+            ..
+        } => {
+            if let Some(refusal) = kernel_constraint("clover_experts", experts, CLOVER_MAX_EXPERTS)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) = kernel_constraint("clover_top_k", top_k, CLOVER_MAX_TOP_K) {
+                return Some(refusal);
+            }
+            (batch_size, 1)
+        }
     };
     if grid_x > CUDA_GRID_X_MAX {
         return Some(UnsupportedReason::LaunchLimit {
@@ -1521,6 +1626,15 @@ pub enum UnsupportedReason {
         blocks: usize,
         maximum: usize,
     },
+    /// The operation fits the hardware axis limits but violates a shape
+    /// constraint the CUDA kernels are written against (register/shared-memory
+    /// budgets). The refusal is typed; the backend never truncates, splits or
+    /// falls back.
+    KernelConstraint {
+        constraint: &'static str,
+        value: usize,
+        maximum: usize,
+    },
     DType {
         dtype: DType,
     },
@@ -1553,6 +1667,16 @@ impl fmt::Display for UnsupportedReason {
                 write!(
                     formatter,
                     "CUDA grid axis {axis} requires {blocks} blocks; maximum is {maximum}"
+                )
+            }
+            UnsupportedReason::KernelConstraint {
+                constraint,
+                value,
+                maximum,
+            } => {
+                write!(
+                    formatter,
+                    "kernel constraint {constraint} violated: {value} exceeds maximum {maximum}"
                 )
             }
             UnsupportedReason::DType { dtype } => {
@@ -2635,7 +2759,7 @@ mod tests {
     }
 
     #[test]
-    fn clover_signatures_carry_parameters_and_decline_the_cuda_grid_rule() {
+    fn clover_signatures_carry_parameters_and_bound_the_cuda_grid_rule() {
         let device = CpuDevice::new();
         let f32_tensor = |shape: Vec<usize>, values: &[f32]| {
             let mut bytes = Vec::new();
@@ -2705,18 +2829,157 @@ mod tests {
                 preview: true,
             }
         );
-        // CPU reference signatures carry no CUDA launch grid: the capability
-        // table is the single gate, and the grid rule declines them all.
+        // M11.5: the Clover signatures now carry real CUDA launch grids and
+        // kernel constraints. Within-bound shapes carry no grid refusal; a
+        // constraint violation is typed `KernelConstraint`, never a silent
+        // truncation or fallback.
+        let f32 = GdnOutputDType::F32;
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::GdnGates {
+                tokens: 1_000_000,
+                value_heads: 32,
+                output_dtype: f32,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::ConvSilu {
+                tokens: 8,
+                channels: 5,
+                kernel_width: CLOVER_MAX_KERNEL_WIDTH,
+                bidirectional: false,
+                output_dtype: f32,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::ConvSilu {
+                tokens: 8,
+                channels: 5,
+                kernel_width: CLOVER_MAX_KERNEL_WIDTH + 1,
+                bidirectional: true,
+                output_dtype: f32,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_kernel_width",
+                value: CLOVER_MAX_KERNEL_WIDTH + 1,
+                maximum: CLOVER_MAX_KERNEL_WIDTH,
+            })
+        );
         assert_eq!(
             cuda_grid_limit(ShapeSignature::RecurrentCommit {
                 tokens: usize::MAX,
                 key_heads: 1,
                 value_heads: 1,
-                key_dim: 1,
-                value_dim: 1,
-                output_dtype: GdnOutputDType::F32,
+                key_dim: CLOVER_MAX_HEAD_DIM,
+                value_dim: CLOVER_MAX_HEAD_DIM,
+                output_dtype: f32,
             }),
             None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RecurrentCommit {
+                tokens: 1,
+                key_heads: 1,
+                value_heads: 1,
+                key_dim: CLOVER_MAX_HEAD_DIM + 1,
+                value_dim: 1,
+                output_dtype: f32,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_head_dim",
+                value: CLOVER_MAX_HEAD_DIM + 1,
+                maximum: CLOVER_MAX_HEAD_DIM,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::BlockPreview {
+                tokens: CLOVER_MAX_PREVIEW_TOKENS,
+                key_heads: 1,
+                value_heads: 2,
+                key_dim: 128,
+                value_dim: 128,
+                scale: 1.0,
+                output_dtype: f32,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::BlockPreview {
+                tokens: CLOVER_MAX_PREVIEW_TOKENS + 1,
+                key_heads: 1,
+                value_heads: 2,
+                key_dim: 128,
+                value_dim: 128,
+                scale: 1.0,
+                output_dtype: f32,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_preview_tokens",
+                value: CLOVER_MAX_PREVIEW_TOKENS + 1,
+                maximum: CLOVER_MAX_PREVIEW_TOKENS,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopKClover {
+                rows: 16,
+                experts: CLOVER_MAX_EXPERTS,
+                top_k: CLOVER_MAX_TOP_K,
+                batch_size: 8,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopKClover {
+                rows: 16,
+                experts: CLOVER_MAX_EXPERTS + 1,
+                top_k: 8,
+                batch_size: 8,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_experts",
+                value: CLOVER_MAX_EXPERTS + 1,
+                maximum: CLOVER_MAX_EXPERTS,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopKClover {
+                rows: 16,
+                experts: 256,
+                top_k: CLOVER_MAX_TOP_K + 1,
+                batch_size: 8,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_top_k",
+                value: CLOVER_MAX_TOP_K + 1,
+                maximum: CLOVER_MAX_TOP_K,
+            })
+        );
+        // Hardware axis rules stay active alongside the constraints: `Linear`
+        // puts tokens on grid.y, which is capped at 65_535.
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Linear {
+                tokens: 65_536,
+                in_features: 8,
+                out_features: 8,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: 65_536,
+                maximum: CUDA_GRID_Y_MAX,
+            })
         );
         // Validation rules: bad dimensions and a degenerate conv history are
         // typed contract errors before any backend is consulted.

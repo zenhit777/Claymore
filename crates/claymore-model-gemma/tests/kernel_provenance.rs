@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use claymore_model_gemma::{sha256, sha256_hex};
 
 /// `(path relative to crates/claymore-cuda, SHA-256)`.
-const MANIFEST: [(&str, &str); 7] = [
+const MANIFEST: [(&str, &str); 10] = [
     (
         "kernels/claymore_math.cuh",
         "15efcd8a159db1a240355712bee4ee7ade61a1c435360dbde5af9ad40c2471f7",
@@ -48,6 +48,22 @@ const MANIFEST: [(&str, &str); 7] = [
     (
         "src/kernels/m8_f32.ptx",
         "55e491b6e7217180c43deb4abcb17ae6ee946a0fe60a6e5f4940dfc8429b9e15",
+    ),
+    // M11.5 Clover primitives (see crates/claymore-cuda/kernels/clover.manifest.sha256
+    // for the exact nvcc command and toolchain). Frozen together with the M8/M10
+    // modules: any edit requires recompilation, a fresh SHA-256 pair here and in
+    // that manifest, and a hardware differential re-run before merge.
+    (
+        "kernels/clover.cu",
+        "819cdfa9a9cb956d0aa979937efce3b434e85ece9a67a67556cb5cfe321a28fa",
+    ),
+    (
+        "kernels/clover_math.cuh",
+        "762ced7c4c7c714ff9a938a3ce32bc1303ebed15af4c3eb1cad455b3c1d84c70",
+    ),
+    (
+        "src/kernels/clover.ptx",
+        "dd9849f3a10d0065b50349dcbc9ee65c4b9a4a715c42e41650ad3c5f55b1d3e9",
     ),
 ];
 

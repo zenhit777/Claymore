@@ -304,6 +304,17 @@ fn synchronize_compute_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaEr
     synchronize_stream(stream)
 }
 
+/// Encodes the explicit activation rounding precision for the Clover GDN
+/// kernels: 0 = FP32, 1 = BF16. The tensor storage dtype of every GDN slot is
+/// FP32; this code is the only carrier of the rounding contract, so it can
+/// never be inferred (or defaulted) from the tensors themselves.
+fn gdn_output_dtype_code(dtype: &claymore_tensor::GdnOutputDType) -> i32 {
+    match dtype {
+        claymore_tensor::GdnOutputDType::F32 => 0,
+        claymore_tensor::GdnOutputDType::BF16 => 1,
+    }
+}
+
 /// Install one in-flight guard. `index` allows fault injection to fail partway
 /// through a multi-allocation launch.
 fn mark_launch_guard(
@@ -1583,6 +1594,211 @@ impl CudaMemoryManager {
                             &self.compute_stream,
                         )
                     }
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            // ---------------------------------------------------------------
+            // M11.5 Clover primitives. The pointer slots follow each
+            // `TensorOp::inputs()` order with the output last; dimensions come
+            // from the op itself, never re-derived from the memory manager.
+            // Every GDN slot is FP32 in storage; the explicit activation
+            // rounding precision travels as `GdnOutputDType`, so no implicit
+            // BF16 cast can appear on the device path.
+            // ---------------------------------------------------------------
+            TensorOp::GdnGates {
+                a, output_dtype, ..
+            } => {
+                let shape = a.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.gdn_gates(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        shape[0],
+                        shape[1],
+                        gdn_output_dtype_code(output_dtype),
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::CausalConvSilu {
+                input,
+                kernel_width,
+                output_dtype,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.causal_conv_silu(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        shape[0],
+                        shape[1],
+                        *kernel_width,
+                        gdn_output_dtype_code(output_dtype),
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::BlockConvSilu {
+                input,
+                kernel_width,
+                output_dtype,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.block_conv_silu(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        pointers[5],
+                        shape[0],
+                        shape[1],
+                        *kernel_width,
+                        gdn_output_dtype_code(output_dtype),
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RecurrentCommit {
+                dims,
+                q,
+                output_dtype,
+                ..
+            } => {
+                // The reference computes the query scale on the host as
+                // `(key_dim as f32).sqrt().recip()`; the kernel receives the
+                // exact same FP32 value instead of re-deriving it.
+                let query_scale = (dims.key_dim as f32).sqrt().recip();
+                let tokens = q.layout().shape()[0];
+                let launch = unsafe {
+                    self.compute_engine.recurrent_commit(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        pointers[5],
+                        pointers[6],
+                        pointers[7],
+                        tokens,
+                        dims.key_heads,
+                        dims.value_heads,
+                        dims.key_dim,
+                        dims.value_dim,
+                        gdn_output_dtype_code(output_dtype),
+                        query_scale,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::BlockPreview {
+                dims,
+                q,
+                scale,
+                output_dtype,
+                ..
+            } => {
+                let tokens = q.layout().shape()[0];
+                let launch = unsafe {
+                    self.compute_engine.block_preview(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        pointers[5],
+                        pointers[6],
+                        pointers[7],
+                        pointers[8],
+                        pointers[9],
+                        tokens,
+                        dims.key_heads,
+                        dims.value_heads,
+                        dims.key_dim,
+                        dims.value_dim,
+                        gdn_output_dtype_code(output_dtype),
+                        *scale,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
+                let shape = input.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.rms_norm_silu_gate(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        shape[0],
+                        shape[1],
+                        *epsilon,
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::SiluMulUp { gate, .. } => {
+                let launch = unsafe {
+                    self.compute_engine.silu_mul_up(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        gate.layout().numel(),
+                        gate.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RouterTopKClover {
+                logits,
+                valid: _,
+                batch_size,
+                tokens_per_batch,
+                top_k,
+                coreset_enabled,
+                coreset_top_p,
+                preview,
+            } => {
+                let experts = logits.layout().shape()[1];
+                let launch = unsafe {
+                    self.compute_engine.router_top_k_clover(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        *batch_size,
+                        *tokens_per_batch,
+                        experts,
+                        *top_k,
+                        *coreset_enabled,
+                        *coreset_top_p,
+                        *preview,
+                        &self.compute_stream,
+                    )
                 };
                 self.honor_launch_fault(launch)?;
                 true

@@ -36,3 +36,8 @@ required-features = ["cuda-driver"]
 name = "hardware_m10_primitives"
 path = "tests/hardware_m10_primitives.rs"
 required-features = ["cuda-driver"]
+
+[[test]]
+name = "hardware_m11_5_clover_primitives"
+path = "tests/hardware_m11_5_clover_primitives.rs"
+required-features = ["cuda-driver"]
