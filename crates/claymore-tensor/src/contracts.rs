@@ -3030,6 +3030,59 @@ mod tests {
         );
     }
 
+    fn bf16_host_tensor(device: &CpuDevice, shape: Vec<usize>, values: &[u16]) -> Tensor {
+        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        let mut storage = device
+            .allocate(MemoryTier::Host, bytes.len() as u64)
+            .unwrap();
+        device.write(storage.as_mut(), 0, &bytes).unwrap();
+        Tensor::new(storage, shape, DType::BF16).unwrap()
+    }
+
+    #[test]
+    fn clover_router_requires_fp32_logits_and_valid_flags() {
+        let device = CpuDevice::new();
+        let logits = host_tensor(&device, vec![1, 2], &[0.25, 0.75]);
+        let valid = host_tensor(&device, vec![1], &[1.0]);
+        let f32_op = TensorOp::RouterTopKClover {
+            logits: &logits,
+            valid: &valid,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k: 1,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        };
+        assert!(f32_op.validate().is_ok());
+
+        let bf16_logits = bf16_host_tensor(&device, vec![1, 2], &[0x3e80, 0x3f40]);
+        let bf16_logits_op = TensorOp::RouterTopKClover {
+            logits: &bf16_logits,
+            valid: &valid,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k: 1,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        };
+        assert_eq!(bf16_logits_op.validate(), Err(OpError::UnsupportedDType));
+
+        let bf16_valid = bf16_host_tensor(&device, vec![1], &[0x3f80]);
+        let bf16_valid_op = TensorOp::RouterTopKClover {
+            logits: &logits,
+            valid: &bf16_valid,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k: 1,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        };
+        assert_eq!(bf16_valid_op.validate(), Err(OpError::IndexDTypeMismatch));
+    }
+
     #[test]
     fn contract_rejects_non_contiguous_and_mixed_devices() {
         let first = CpuDevice::new();
