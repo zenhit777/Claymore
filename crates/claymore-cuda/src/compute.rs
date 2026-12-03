@@ -2606,7 +2606,7 @@ impl CudaComputeEngine {
                 "router_top_k_clover coreset_top_p must be in (0, 1]",
             ));
         }
-        checked_router_output_elements(batch_size, tokens_per_batch, top_k)?;
+        checked_router_output_elements(batch_size, tokens_per_batch, experts, top_k)?;
         let grid = grid_for(batch_size as u64, 1, CUDA_GRID_X_MAX)?;
         let shared = (4 * experts + 1)
             .checked_mul(4)
@@ -3028,9 +3028,11 @@ fn checked_recurrent_commit_output_elements(
 fn checked_router_output_elements(
     batch_size: usize,
     tokens_per_batch: usize,
+    experts: usize,
     top_k: usize,
 ) -> Result<u64, CudaError> {
     let rows = checked_output_product("router rows", &[batch_size, tokens_per_batch])?;
+    checked_output_product("router logits", &[batch_size, tokens_per_batch, experts])?;
     let width = checked_output_product("router output width", &[2, top_k])?;
     rows.checked_mul(width)
         .ok_or_else(|| invalid("router output element count overflow"))
