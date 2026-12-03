@@ -2958,10 +2958,13 @@ fn checked_block_conv_windows(
     kernel_width: usize,
 ) -> Result<(u64, u64, u64), CudaError> {
     if kernel_width == 0 || kernel_width > CLOVER_MAX_KERNEL_WIDTH {
-        return Err(invalid("block convolution kernel width is outside the supported range"));
+        return Err(invalid(
+            "block convolution kernel width is outside the supported range",
+        ));
     }
     let history_width = kernel_width - 1;
-    let tokens64 = u64::try_from(tokens).map_err(|_| invalid("block convolution token count overflow"))?;
+    let tokens64 =
+        u64::try_from(tokens).map_err(|_| invalid("block convolution token count overflow"))?;
     let history_width64 = u64::try_from(history_width)
         .map_err(|_| invalid("block convolution history width overflow"))?;
     // The CUDA kernel uses a signed token coordinate for its left-hand
