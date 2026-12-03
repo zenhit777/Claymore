@@ -1515,7 +1515,11 @@ impl TensorOp<'_> {
             TensorOp::SoftmaxLastDim { input } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::LastDim {
-                    rows: if width == 0 { 0 } else { input.layout().numel() / width },
+                    rows: if width == 0 {
+                        0
+                    } else {
+                        input.layout().numel() / width
+                    },
                     width,
                     epsilon: None,
                 }
@@ -1523,7 +1527,11 @@ impl TensorOp<'_> {
             TensorOp::RmsNorm { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::LastDim {
-                    rows: if width == 0 { 0 } else { input.layout().numel() / width },
+                    rows: if width == 0 {
+                        0
+                    } else {
+                        input.layout().numel() / width
+                    },
                     width,
                     epsilon: Some(*epsilon),
                 }
@@ -1670,7 +1678,11 @@ impl TensorOp<'_> {
             TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::RmsNormSiluGate {
-                    rows: if width == 0 { 0 } else { input.layout().numel() / width },
+                    rows: if width == 0 {
+                        0
+                    } else {
+                        input.layout().numel() / width
+                    },
                     width,
                     epsilon: *epsilon,
                 }
