@@ -2259,8 +2259,9 @@ mod tests {
 
     #[test]
     fn fresh_output_accepts_duplicate_read_only_inputs() {
-        assert!(validate_fresh_output_allocation(&["shared-input", "shared-input"], "output")
-            .is_ok());
+        assert!(
+            validate_fresh_output_allocation(&["shared-input", "shared-input"], "output").is_ok()
+        );
     }
 
     /// Resets injected faults even when a test panics, so worker-thread state
