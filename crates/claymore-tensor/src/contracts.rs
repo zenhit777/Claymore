@@ -2530,6 +2530,19 @@ mod tests {
     }
 
     #[test]
+    fn output_shape_byte_count_rejects_dtype_scaled_overflow() {
+        assert_eq!(checked_shape_bytes(&[2, 3], DType::F32), Ok(24));
+        assert_eq!(
+            checked_shape_bytes(&[usize::MAX / 4 + 1], DType::F32),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+        assert_eq!(
+            checked_shape_bytes(&[usize::MAX / 2 + 1], DType::BF16),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
     fn output_shape_element_count_rejects_product_overflow() {
         assert_eq!(checked_shape_numel(&[2, 3]), Ok(6));
         assert_eq!(
