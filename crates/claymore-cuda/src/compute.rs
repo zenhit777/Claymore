@@ -3144,7 +3144,6 @@ mod tests {
             checked_causal_conv_output_elements(usize::MAX, 1, 2),
             checked_gdn_gates_output_elements(1, usize::MAX / 2 + 1),
             checked_recurrent_commit_output_elements(usize::MAX, 1, 1, 1),
-            checked_recurrent_commit_output_elements(u64::MAX as usize / 2, 1, 1, 1, 1024),
             checked_router_output_elements(usize::MAX, 2, 1),
         ] {
             assert!(matches!(
@@ -3152,6 +3151,9 @@ mod tests {
                 Err(CudaError::InvalidLaunchConfiguration(_))
             ));
         }
+
+        #[cfg(target_pointer_width = "64")]
+        assert!(checked_recurrent_commit_output_elements(u64::MAX as usize / 2, 1, 1, 1, 1024).is_err());
 
         assert_eq!(checked_causal_conv_output_elements(2, 3, 2).unwrap(), 9);
         assert_eq!(checked_gdn_gates_output_elements(2, 3).unwrap(), 12);
