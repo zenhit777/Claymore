@@ -2013,6 +2013,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn router_logits_validation_rejects_non_finite_values_and_reports_coordinates() {
+        for (bits, expected_token, expected_expert) in [
+            (f32::NAN.to_bits(), 0usize, 1usize),
+            (f32::INFINITY.to_bits(), 1usize, 0usize),
+            (f32::NEG_INFINITY.to_bits(), 1usize, 1usize),
+        ] {
+            let values = [1.0f32, f32::from_bits(bits), 2.0, 3.0];
+            let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+            assert!(matches!(
+                validate_router_logits_bytes(&bytes, 0, 2, 2),
+                Err(OpError::InvalidRouterLogit { token, expert })
+                    if token == expected_token && expert == expected_expert
+            ));
+        }
+    }
+
+    #[test]
+    fn router_logits_validation_respects_tensor_offset_and_accepts_finite_values() {
+        let values = [99.0f32, 1.0, -2.0, 3.5, 4.0, 88.0];
+        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        assert!(validate_router_logits_bytes(&bytes, 4, 2, 2).is_ok());
+
+        let mut invalid = values;
+        invalid[4] = f32::NAN;
+        let invalid: Vec<u8> = invalid.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        assert!(matches!(
+            validate_router_logits_bytes(&invalid, 4, 2, 2),
+            Err(OpError::InvalidRouterLogit { token: 1, expert: 0 })
+        ));
+    }
+
     fn tensor_memory() -> CudaTensorMemory {
         CudaTensorMemory::new(
             0,
