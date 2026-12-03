@@ -983,6 +983,41 @@ impl<'a> TensorOp<'a> {
                 top_k,
                 coreset_top_p,
                 ..
+            } => {
+                // The only Clover router kernel is an FP32 kernel. Reject
+                // BF16 here rather than letting dispatch reinterpret its
+                // two-byte elements as four-byte floats.
+                if logits.layout().dtype() != DType::F32 {
+                    return Err(OpError::UnsupportedDType);
+                }
+                let Some(expected_tokens) = batch_size.checked_mul(*tokens_per_batch) else {
+                    return Err(OpError::ShapeMismatch);
+                };
+                if *batch_size == 0 || *tokens_per_batch == 0 || expected_tokens == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                let shape = logits.layout().shape();
+                if shape.len() != 2 || shape[0] != expected_tokens || shape[1] == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if *top_k == 0 || *top_k > shape[1] {
+                    return Err(OpError::InvalidTopK(*top_k, shape[1]));
+                }
+                if valid.layout().shape() != [expected_tokens] {
+                    return Err(OpError::ScaleMismatch);
+                }
+                if !coreset_top_p.is_finite() || *coreset_top_p <= 0.0 || *coreset_top_p > 1.0 {
+                    return Err(OpError::InvalidCoresetTopP);
+                }
+            }
+        }
+        let output_dtype = match self {
+            TensorOp::Widen { .. } => DType::F32,
+            // The GDN references consume exact-widened FP32 and emit FP32
+            // regions (BF16 activations are rounded to their BF16 value but
+            // represented in FP32, exactly as the pinned PyTorch path
+            // materializes and immediately widens them; the recurrent state
+            // is always FP32). The Clover router consumes FP32 logits.
 //! Explicit operation contracts and deterministic backend dispatch.
 //!
 //! Every M8 operation is described before it is executed: dtype, layout,
