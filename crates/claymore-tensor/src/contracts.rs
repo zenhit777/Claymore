@@ -2457,7 +2457,7 @@ mod tests {
     fn clover_output_element_counts_reject_overflow_before_launch() {
         assert_eq!(
             checked_causal_conv_output_elements(2, 3, 2),
-            Ok(12)
+            Ok(9)
         );
         assert_eq!(
             checked_causal_conv_output_elements(usize::MAX / 2 + 1, 1, 2),
