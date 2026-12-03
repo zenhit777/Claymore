@@ -749,7 +749,9 @@ mod tests {
         ));
         assert!(matches!(
             checked_tensor_window(usize::MAX, 1, usize::MAX),
-            Err(CudaMemoryError::Cuda(claymore_cuda::CudaError::SizeOverflow))
+            Err(CudaMemoryError::Cuda(
+                claymore_cuda::CudaError::SizeOverflow
+            ))
         ));
     }
 
