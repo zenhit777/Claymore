@@ -2642,6 +2642,50 @@ mod tests {
     }
 
     #[test]
+    fn empty_tensor_inputs_are_rejected_before_backend_selection() {
+        let device = CpuDevice::new();
+        let empty_rows = host_tensor(&device, vec![0, 4], &[]);
+        let scale = host_tensor(&device, vec![4], &[1.0; 4]);
+        let empty_gate = host_tensor(&device, vec![0, 4], &[]);
+        assert_eq!(
+            TensorOp::SoftmaxLastDim { input: &empty_rows }
+                .validate()
+                .unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            TensorOp::RmsNorm {
+                input: &empty_rows,
+                scale: &scale,
+                epsilon: 0.0,
+            }
+            .validate()
+            .unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            TensorOp::RmsNormSiluGate {
+                input: &empty_rows,
+                scale: &scale,
+                gate: &empty_gate,
+                epsilon: 0.0,
+            }
+            .validate()
+            .unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            TensorOp::Add {
+                lhs: &empty_rows,
+                rhs: &empty_rows,
+            }
+            .validate()
+            .unwrap_err(),
+            OpError::ShapeMismatch
+        );
+    }
+
+    #[test]
     fn zero_width_rowwise_operations_are_rejected_by_the_contract() {
         let device = CpuDevice::new();
         let input = host_tensor(&device, vec![2, 0], &[]);

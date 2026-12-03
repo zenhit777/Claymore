@@ -545,6 +545,30 @@ mod tests {
     }
 
     #[test]
+    fn zero_row_rowwise_cpu_references_return_typed_errors() {
+        let device = CpuDevice::new();
+        let input = tensor(&device, vec![0, 4], &[]);
+        let scale = tensor(&device, vec![4], &[1.0; 4]);
+        let gate = tensor(&device, vec![0, 4], &[]);
+        assert_eq!(
+            softmax_last_dim(&device, &input).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            rms_norm(&device, &input, &scale, 0.0).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            rms_norm_zero_centered(&device, &input, &scale, 0.0).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            rms_norm_silu_gate(&device, &input, &scale, &gate, 0.0).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+    }
+
+    #[test]
     fn zero_width_rowwise_cpu_references_return_typed_errors() {
         let device = CpuDevice::new();
         let input = tensor(&device, vec![2, 0], &[]);
