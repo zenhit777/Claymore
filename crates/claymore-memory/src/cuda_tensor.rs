@@ -372,6 +372,7 @@ impl CudaTensorMemory {
     fn download_bytes(&self, tensor: &Tensor) -> Result<Vec<u8>, CudaTensorError> {
         validate_contiguous_transfer_layout(tensor.layout())?;
         let buffer = managed(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
         let (offset, end) = checked_tensor_window(
             tensor.offset_bytes(),
             tensor.layout().span_bytes(),
