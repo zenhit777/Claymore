@@ -3202,7 +3202,11 @@ mod tests {
         assert!(tracker.pending.is_empty());
         assert!(completed.load(Ordering::Acquire));
         assert_eq!(
-            tracker.policy.allocation("indices").unwrap().safe_after_tick,
+            tracker
+                .policy
+                .allocation("indices")
+                .unwrap()
+                .safe_after_tick,
             10
         );
         assert_eq!(
