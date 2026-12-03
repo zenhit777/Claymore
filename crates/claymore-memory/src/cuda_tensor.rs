@@ -53,8 +53,9 @@ fn map_backend_error(error: CudaTensorError) -> OpError {
         // Preserve operation/data-contract errors produced before the kernel
         // launch. Wrapping these as generic backend failures would make the
         // CUDA path observably diverge from the CPU reference.
-        CudaTensorError::Op(error)
-        | CudaTensorError::Memory(CudaMemoryError::Tensor(error)) => error,
+        CudaTensorError::Op(error) | CudaTensorError::Memory(CudaMemoryError::Tensor(error)) => {
+            error
+        }
         other => OpError::Backend {
             backend: CUDA_BACKEND_NAME,
             reason: other.to_string(),
