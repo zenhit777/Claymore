@@ -2605,6 +2605,59 @@ mod tests {
     }
 
     #[test]
+    fn zero_width_rowwise_operations_are_rejected_by_the_contract() {
+        let device = CpuDevice::new();
+        let input = host_tensor(&device, vec![2, 0], &[]);
+        let scale = host_tensor(&device, vec![0], &[]);
+        let gate = host_tensor(&device, vec![2, 0], &[]);
+
+        for op in [
+            TensorOp::SoftmaxLastDim { input: &input },
+            TensorOp::RmsNorm {
+                input: &input,
+                scale: &scale,
+                epsilon: 0.0,
+            },
+            TensorOp::RmsNormSiluGate {
+                input: &input,
+                scale: &scale,
+                gate: &gate,
+                epsilon: 0.0,
+            },
+        ] {
+            assert_eq!(op.validate().unwrap_err(), OpError::ShapeMismatch);
+        }
+    }
+
+    #[test]
+    fn zero_width_rowwise_shape_signatures_do_not_divide_by_zero() {
+        let device = CpuDevice::new();
+        let input = host_tensor(&device, vec![2, 0], &[]);
+        assert_eq!(
+            TensorOp::SoftmaxLastDim { input: &input }.shape_signature(),
+            ShapeSignature::LastDim {
+                rows: 0,
+                width: 0,
+                epsilon: None,
+            }
+        );
+        let scale = host_tensor(&device, vec![0], &[]);
+        assert_eq!(
+            TensorOp::RmsNorm {
+                input: &input,
+                scale: &scale,
+                epsilon: 0.0,
+            }
+            .shape_signature(),
+            ShapeSignature::LastDim {
+                rows: 0,
+                width: 0,
+                epsilon: Some(0.0),
+            }
+        );
+    }
+
+    #[test]
     fn scale_factor_shape_is_validated_and_explained() {
         let (dispatcher, device) = dispatcher();
         let input = host_tensor(&device, vec![2, 3], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);

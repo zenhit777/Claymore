@@ -533,6 +533,31 @@ mod tests {
     }
 
     #[test]
+    fn zero_width_rowwise_cpu_references_return_typed_errors() {
+        let device = CpuDevice::new();
+        let input = tensor(&device, vec![2, 0], &[]);
+        let scale = tensor(&device, vec![0], &[]);
+        let gate = tensor(&device, vec![2, 0], &[]);
+
+        assert_eq!(
+            softmax_last_dim(&device, &input).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            rms_norm(&device, &input, &scale, 0.0).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            rms_norm_zero_centered(&device, &input, &scale, 0.0).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+        assert_eq!(
+            rms_norm_silu_gate(&device, &input, &scale, &gate, 0.0).unwrap_err(),
+            OpError::ShapeMismatch
+        );
+    }
+
+    #[test]
     fn softmax_is_stable_for_large_logits() {
         let device = CpuDevice::new();
         let a = tensor(&device, vec![1, 3], &[1000.0, 1001.0, 1002.0]);
