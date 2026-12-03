@@ -369,28 +369,41 @@ fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
 /// The copy may have been enqueued even when submission, event creation,
 /// recording, or synchronization reports an error. Never drop the pinned
 /// buffer until the transfer stream is known to be quiescent.
+struct GatherPreflightRecovery<'a> {
+    staging_id: &'a str,
+    indices_id: &'a str,
+    policy: &'a mut MemoryOrchestrator,
+    poisoned: &'a mut bool,
+    tick: u64,
+}
+
 fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
     stream: &S,
     mut staging: B,
-    staging_id: &str,
-    indices_id: &str,
-    policy: &mut MemoryOrchestrator,
-    poisoned: &mut bool,
-    tick: u64,
+    recovery: GatherPreflightRecovery<'_>,
     original_error: CudaError,
 ) -> CudaMemoryError {
     match synchronize_stream(stream) {
-        Ok(()) => match release_and_confirm(&mut staging, policy, staging_id, tick) {
+        Ok(()) => match release_and_confirm(
+            &mut staging,
+            recovery.policy,
+            recovery.staging_id,
+            recovery.tick,
+        ) {
             Ok(_) => original_error.into(),
             Err(error) => error,
         },
         Err(sync_error) => {
-            *poisoned = true;
-            if policy.allocation(indices_id).is_some() {
-                let _ = policy.mark_in_flight_until(indices_id, IN_FLIGHT);
+            *recovery.poisoned = true;
+            if recovery.policy.allocation(recovery.indices_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.indices_id, IN_FLIGHT);
             }
-            if policy.allocation(staging_id).is_some() {
-                let _ = policy.mark_in_flight_until(staging_id, IN_FLIGHT);
+            if recovery.policy.allocation(recovery.staging_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.staging_id, IN_FLIGHT);
             }
             // The DMA may still reference this host allocation. Leaking it is
             // intentional: freeing it would permit a DMA use-after-free.
@@ -1238,11 +1251,13 @@ impl CudaMemoryManager {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
-                &staging_id,
-                indices_id,
-                &mut self.transfers.policy,
-                &mut self.poisoned,
-                tick,
+                GatherPreflightRecovery {
+                    staging_id: &staging_id,
+                    indices_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
                 error,
             ));
         }
@@ -1252,11 +1267,13 @@ impl CudaMemoryManager {
                 return Err(recover_gather_indices_preflight_failure(
                     &self.transfer_stream,
                     staging,
-                    &staging_id,
-                    indices_id,
-                    &mut self.transfers.policy,
-                    &mut self.poisoned,
-                    tick,
+                    GatherPreflightRecovery {
+                        staging_id: &staging_id,
+                        indices_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
                     error,
                 ));
             }
@@ -1265,11 +1282,13 @@ impl CudaMemoryManager {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
-                &staging_id,
-                indices_id,
-                &mut self.transfers.policy,
-                &mut self.poisoned,
-                tick,
+                GatherPreflightRecovery {
+                    staging_id: &staging_id,
+                    indices_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
                 error,
             ));
         }
@@ -1277,11 +1296,13 @@ impl CudaMemoryManager {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
                 staging,
-                &staging_id,
-                indices_id,
-                &mut self.transfers.policy,
-                &mut self.poisoned,
-                tick,
+                GatherPreflightRecovery {
+                    staging_id: &staging_id,
+                    indices_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
                 error,
             ));
         }
@@ -2557,11 +2578,13 @@ mod tests {
         let error = recover_gather_indices_preflight_failure(
             &FakeStream(None),
             DropObserved(Arc::clone(&dropped)),
-            "staging",
-            "indices",
-            &mut policy,
-            &mut poisoned,
-            10,
+            GatherPreflightRecovery {
+                staging_id: "staging",
+                indices_id: "indices",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 10,
+            },
             CudaError::Driver {
                 operation: "cuEventCreate",
                 code: 719,
@@ -2595,11 +2618,13 @@ mod tests {
         let error = recover_gather_indices_preflight_failure(
             &FakeStream(Some(901)),
             DropObserved(Arc::clone(&dropped)),
-            "staging",
-            "indices",
-            &mut policy,
-            &mut poisoned,
-            10,
+            GatherPreflightRecovery {
+                staging_id: "staging",
+                indices_id: "indices",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 10,
+            },
             CudaError::Driver {
                 operation: "cuEventSynchronize",
                 code: 722,
