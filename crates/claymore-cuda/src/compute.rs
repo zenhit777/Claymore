@@ -899,7 +899,9 @@ impl CudaComputeEngine {
                 "rotary dimensions must be non-zero with an even head_dim",
             ));
         }
-        let (tokens64, heads64, dim64) = (tokens as u64, heads as u64, head_dim as u64);
+        let tokens64 = u64::try_from(tokens).map_err(|_| invalid("rotary token count overflow"))?;
+        let heads64 = u64::try_from(heads).map_err(|_| invalid("rotary head count overflow"))?;
+        let dim64 = u64::try_from(head_dim).map_err(|_| invalid("rotary dimension overflow"))?;
         let grid_x = grid_for(heads64, 1, CUDA_GRID_X_MAX)?;
         let grid_y = grid_for(tokens64, 1, CUDA_GRID_Y_MAX)?;
         let params = [
@@ -1045,12 +1047,15 @@ impl CudaComputeEngine {
         if heads % kv_heads != 0 {
             return Err(invalid("attention heads must be a multiple of kv_heads"));
         }
+        validate_attention_scale(scale)?;
         if masked && mask == 0 {
             return Err(invalid("masked attention requires a mask pointer"));
         }
         // The kernel keeps the score and probability vectors in dynamic shared
         // memory: two FP32 vectors of `key_tokens` entries.
-        let shared = (key_tokens as u32)
+        let key_tokens32 =
+            u32::try_from(key_tokens).map_err(|_| invalid("attention key count overflow"))?;
+        let shared = key_tokens32
             .checked_mul(2)
             .and_then(|n| n.checked_mul(4))
             .ok_or_else(|| invalid("attention shared memory overflow"))?;
@@ -1066,8 +1071,10 @@ impl CudaComputeEngine {
             .map_err(|_| invalid("attention key count overflow"))?;
         let heads64 = u64::try_from(heads)
             .map_err(|_| invalid("attention head count overflow"))?;
-        let kv64 = kv_heads as u64;
-        let dim64 = head_dim as u64;
+        let kv64 =
+            u64::try_from(kv_heads).map_err(|_| invalid("attention KV head count overflow"))?;
+        let dim64 =
+            u64::try_from(head_dim).map_err(|_| invalid("attention head dimension overflow"))?;
         let masked_flag: u64 = if masked { 1 } else { 0 };
         let params = [
             p(&query),
