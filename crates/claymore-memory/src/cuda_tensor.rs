@@ -28,6 +28,16 @@ use crate::{CudaMemoryError, CudaMemoryManager, EvictionPolicy, MemoryBudgets, M
 /// Dtype-neutral backend identifier used in dispatch plans and error messages.
 pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 
+fn validate_contiguous_transfer_layout(
+    layout: &TensorLayout,
+) -> Result<(), CudaTensorError> {
+    if layout.is_contiguous() {
+        Ok(())
+    } else {
+        Err(CudaTensorError::NonContiguousLayout)
+    }
+}
+
 fn checked_tensor_window(
     offset_bytes: usize,
     span_bytes: usize,
@@ -83,6 +93,8 @@ pub enum CudaTensorError {
     ForeignBuffer,
     #[error("tensor inputs belong to a different CUDA memory owner")]
     ForeignOwner,
+    #[error("CUDA tensor transfers require a contiguous layout")]
+    NonContiguousLayout,
     #[error("float byte count does not match the tensor layout")]
     ValueCountMismatch,
 }
@@ -740,6 +752,18 @@ impl TaskExecutor for CudaTensorComputeExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tensor_transfer_rejects_non_contiguous_layouts() {
+        let contiguous = TensorLayout::contiguous(vec![2, 2], DType::F32).unwrap();
+        assert_eq!(validate_contiguous_transfer_layout(&contiguous), Ok(()));
+
+        let strided = TensorLayout::strided(vec![2, 2], vec![3, 1], DType::F32).unwrap();
+        assert_eq!(
+            validate_contiguous_transfer_layout(&strided),
+            Err(CudaTensorError::NonContiguousLayout)
+        );
+    }
 
     #[test]
     fn tensor_transfer_window_honors_offset_and_checks_capacity() {
