@@ -3153,7 +3153,7 @@ mod tests {
             checked_causal_conv_output_elements(usize::MAX, 1, 2),
             checked_gdn_gates_output_elements(1, usize::MAX / 2 + 1),
             checked_recurrent_commit_output_elements(usize::MAX, 1, 1, 1, 1),
-            checked_router_output_elements(usize::MAX, 2, 1),
+            checked_router_output_elements(usize::MAX, 2, 1, 1),
         ] {
             assert!(matches!(
                 result,
