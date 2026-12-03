@@ -3493,6 +3493,37 @@ mod tests {
     }
 
     #[test]
+    fn manager_tracker_waits_for_compute_inputs_and_output_from_transfer_stream() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "input");
+        guarded_allocation(&mut policy, "output");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut tracker = CudaTransferTracker {
+            policy,
+            pending: vec![PendingTransfer {
+                id: 47,
+                allocation_ids: vec!["input".to_owned(), "output".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            }],
+        };
+
+        tracker
+            .wait_for_allocations(&["input", "output"], 13)
+            .unwrap();
+
+        assert!(tracker.pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        for id in ["input", "output"] {
+            assert_eq!(tracker.policy.allocation(id).unwrap().safe_after_tick, 13);
+        }
+    }
+
+    #[test]
     fn manager_tracker_waits_for_every_allocation_before_cross_stream_copy() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "pinned");
