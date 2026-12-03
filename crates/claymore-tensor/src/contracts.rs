@@ -577,7 +577,8 @@ impl<'a> TensorOp<'a> {
         }
     }
 
-    pub fn output_shape(&self) -> Vec<usize> {
+    pub fn output_shape(&self) -> Result<Vec<usize>, OpError> {
+        Ok(match self {
         match self {
             TensorOp::Add { lhs, .. } => lhs.layout().shape().to_vec(),
             TensorOp::MatMul { lhs, rhs } => {
@@ -644,7 +645,7 @@ impl<'a> TensorOp<'a> {
             TensorOp::RouterTopKClover { logits, top_k, .. } => {
                 vec![logits.layout().shape()[0], checked_double_width(*top_k)?]
             }
-        }
+        })
     }
 
     pub fn alias_rule(&self) -> AliasRule {
