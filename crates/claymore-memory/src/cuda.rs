@@ -1429,8 +1429,8 @@ impl CudaMemoryManager {
             .device
             .get(output_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(output_id.to_owned()))?;
-        let output_elements = op.output_shape().into_iter().try_fold(1usize, |n, d| {
-            n.checked_mul(d).ok_or(CudaError::SizeOverflow)
+        let output_elements = validated.shape.iter().try_fold(1usize, |n, d| {
+            n.checked_mul(*d).ok_or(CudaError::SizeOverflow)
         })?;
         let output_bytes = output_elements
             .checked_mul(validated.output_dtype.element_size_bytes())
