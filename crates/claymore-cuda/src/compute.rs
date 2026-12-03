@@ -2071,9 +2071,8 @@ impl CudaComputeEngine {
         if tokens == 0 || value_heads == 0 {
             return Err(invalid("gdn_gates dimensions must be non-zero"));
         }
-        let numel = (tokens as u64)
-            .checked_mul(value_heads as u64)
-            .ok_or_else(|| invalid("gdn_gates element count overflow"))?;
+        let numel = checked_output_product("gdn_gates input", &[tokens, value_heads])?;
+        checked_gdn_gates_output_elements(tokens, value_heads)?;
         let grid = grid_for(numel, CLOVER_BLOCK, CUDA_GRID_X_MAX)?;
         let tokens64 = tokens as u64;
         let heads64 = value_heads as u64;
@@ -2137,6 +2136,7 @@ impl CudaComputeEngine {
                 "causal_conv_silu kernel_width must be in [1, CLOVER_MAX_KERNEL_WIDTH]",
             ));
         }
+        checked_causal_conv_output_elements(tokens, channels, kernel_width)?;
         let grid = grid_for(channels as u64, CLOVER_BLOCK, CUDA_GRID_X_MAX)?;
         let tokens64 = tokens as u64;
         let channels64 = channels as u64;
@@ -2291,6 +2291,7 @@ impl CudaComputeEngine {
                 "recurrent_commit block exceeds CUDA block thread limit",
             ));
         }
+        checked_recurrent_commit_output_elements(tokens, value_heads, value_dim, key_dim)?;
         let grid = grid_for(value_heads as u64, 1, CUDA_GRID_X_MAX)?;
         let shared = (key_dim as u32)
             .checked_mul(2)
@@ -2393,6 +2394,7 @@ impl CudaComputeEngine {
                 "block_preview block exceeds CUDA block thread limit",
             ));
         }
+        checked_output_product("block_preview output", &[tokens, value_heads, value_dim])?;
         let grid_y = u32::try_from(tokens).map_err(|_| invalid("tokens overflow grid.y"))?;
         if grid_y > 65_535 {
             return Err(invalid("block_preview grid.y exceeds CUDA axis maximum"));
@@ -2599,6 +2601,7 @@ impl CudaComputeEngine {
                 "router_top_k_clover coreset_top_p must be in (0, 1]",
             ));
         }
+        checked_router_output_elements(batch_size, tokens_per_batch, top_k)?;
         let grid = grid_for(batch_size as u64, 1, CUDA_GRID_X_MAX)?;
         let shared = (4 * experts + 1)
             .checked_mul(4)
@@ -2901,6 +2904,65 @@ fn checked_last_dim(rows: usize, width: usize) -> Result<(u64, u64), CudaError> 
         u64::try_from(rows).map_err(|_| invalid("row count overflow"))?,
         u64::try_from(width).map_err(|_| invalid("width overflow"))?,
     ))
+}
+
+fn checked_output_product(label: &str, dimensions: &[usize]) -> Result<u64, CudaError> {
+    dimensions.iter().try_fold(1_u64, |product, dimension| {
+        let dimension =
+            u64::try_from(*dimension).map_err(|_| invalid(&format!("{label} dimension overflow")))?;
+        product
+            .checked_mul(dimension)
+            .ok_or_else(|| invalid(&format!("{label} element count overflow")))
+    })
+}
+
+fn checked_causal_conv_output_elements(
+    tokens: usize,
+    channels: usize,
+    kernel_width: usize,
+) -> Result<u64, CudaError> {
+    if kernel_width == 0 {
+        return Err(invalid("causal convolution kernel width must be non-zero"));
+    }
+    let activations = checked_output_product("causal convolution activations", &[tokens, channels])?;
+    let history = checked_output_product(
+        "causal convolution history",
+        &[channels, kernel_width - 1],
+    )?;
+    activations
+        .checked_add(history)
+        .ok_or_else(|| invalid("causal convolution output element count overflow"))
+}
+
+fn checked_gdn_gates_output_elements(tokens: usize, value_heads: usize) -> Result<u64, CudaError> {
+    checked_output_product("GDN gates output", &[tokens, 2, value_heads])
+}
+
+fn checked_recurrent_commit_output_elements(
+    tokens: usize,
+    value_heads: usize,
+    value_dim: usize,
+    key_dim: usize,
+) -> Result<u64, CudaError> {
+    let state_width = checked_output_product("recurrent state width", &[value_heads, value_dim])?;
+    let activations = checked_output_product("recurrent activations", &[tokens, value_heads, value_dim])?;
+    let state = state_width
+        .checked_mul(u64::try_from(key_dim).map_err(|_| invalid("recurrent key dimension overflow"))?)
+        .ok_or_else(|| invalid("recurrent state element count overflow"))?;
+    activations
+        .checked_add(state)
+        .ok_or_else(|| invalid("recurrent output element count overflow"))
+}
+
+fn checked_router_output_elements(
+    batch_size: usize,
+    tokens_per_batch: usize,
+    top_k: usize,
+) -> Result<u64, CudaError> {
+    let rows = checked_output_product("router rows", &[batch_size, tokens_per_batch])?;
+    let width = checked_output_product("router output width", &[2, top_k])?;
+    rows.checked_mul(width)
+        .ok_or_else(|| invalid("router output element count overflow"))
 }
 
 fn invalid(message: &str) -> CudaError {
