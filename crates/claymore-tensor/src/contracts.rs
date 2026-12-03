@@ -2522,9 +2522,9 @@ mod tests {
 
     #[test]
     fn doubled_output_width_rejects_usize_overflow() {
-        assert_eq!(checked_doubled_width(3), Ok(6));
+        assert_eq!(checked_double_width(3), Ok(6));
         assert_eq!(
-            checked_doubled_width(usize::MAX / 2 + 1),
+            checked_double_width(usize::MAX / 2 + 1),
             Err(OpError::Tensor(crate::TensorError::SizeOverflow))
         );
     }
