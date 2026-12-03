@@ -685,21 +685,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn staging_cleanup_runs_only_when_operation_fails() {
+    fn staging_cleanup_runs_only_on_failure_and_surfaces_cleanup_errors() {
         let mut cleanup_count = 0;
-        let success: Result<u8, &str> = Ok(7);
-        assert_eq!(
-            cleanup_staging_on_error(success, || cleanup_count += 1),
+        let success: Result<u8, CudaTensorError> = Ok(7);
+        assert!(matches!(
+            cleanup_staging_on_error(success, || {
+                cleanup_count += 1;
+                Ok(())
+            }),
             Ok(7)
-        );
+        ));
         assert_eq!(cleanup_count, 0);
 
-        let failure: Result<u8, &str> = Err("operation failed");
-        assert_eq!(
-            cleanup_staging_on_error(failure, || cleanup_count += 1),
-            Err("operation failed")
-        );
+        let failure = Err(CudaTensorError::ValueCountMismatch);
+        assert!(matches!(
+            cleanup_staging_on_error(failure, || {
+                cleanup_count += 1;
+                Ok(())
+            }),
+            Err(CudaTensorError::ValueCountMismatch)
+        ));
         assert_eq!(cleanup_count, 1);
+
+        let failure = Err(CudaTensorError::ValueCountMismatch);
+        assert!(matches!(
+            cleanup_staging_on_error(failure, || {
+                cleanup_count += 1;
+                Err(CudaMemoryError::UnknownAllocation("staging".to_owned()))
+            }),
+            Err(CudaTensorError::Memory(CudaMemoryError::UnknownAllocation(id)))
+                if id == "staging"
+        ));
+        assert_eq!(cleanup_count, 2);
     }
 
     #[test]
