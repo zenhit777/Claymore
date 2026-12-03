@@ -217,6 +217,17 @@ impl<E: CudaEventOps> CudaTransferTracker<E> {
         wait_for_pending_allocation(&mut self.policy, &mut self.pending, id, tick)
     }
 
+    fn wait_for_allocations(
+        &mut self,
+        ids: &[&str],
+        tick: u64,
+    ) -> Result<(), CudaMemoryError> {
+        for id in ids {
+            self.wait_for_allocation(id, tick)?;
+        }
+        Ok(())
+    }
+
     fn plan_admission(
         &mut self,
         tier: MemoryTier,
@@ -892,6 +903,10 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<TransferToken, CudaMemoryError> {
         self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the pinned source and device destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[pinned_id, device_id], tick)?;
         let transfer_id = allocate_transfer_id()?;
         let event = self.driver.create_event()?;
         let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
@@ -964,6 +979,10 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<TransferToken, CudaMemoryError> {
         self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the device source and pinned destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[device_id, pinned_id], tick)?;
         let transfer_id = allocate_transfer_id()?;
         let event = self.driver.create_event()?;
         let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
