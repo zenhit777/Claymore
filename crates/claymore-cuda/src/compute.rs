@@ -3161,8 +3161,7 @@ mod tests {
 
         #[cfg(target_pointer_width = "64")]
         assert!(
-            checked_recurrent_commit_output_elements(u64::MAX as usize / 2, 1, 1, 1, 1024)
-                .is_err()
+            checked_recurrent_commit_output_elements(u64::MAX as usize / 2, 1, 1, 1, 1024).is_err()
         );
 
         assert_eq!(checked_causal_conv_output_elements(2, 3, 2).unwrap(), 9);
