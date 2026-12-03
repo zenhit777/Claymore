@@ -508,7 +508,8 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
             original
         }
         Err(sync_error) => {
-            *poisoned = true;            for id in allocation_ids {
+            *poisoned = true;
+            for id in allocation_ids {
                 let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
             }
             sync_error.into()
@@ -996,7 +997,8 @@ impl CudaMemoryManager {
     }
 
     pub fn copy_d2h(
-        &mut self,        device_id: &str,
+        &mut self,
+        device_id: &str,
         pinned_id: &str,
         bytes: usize,
         tick: u64,
@@ -1006,7 +1008,8 @@ impl CudaMemoryManager {
         // Wait for both the device source and pinned destination before reuse.
         self.transfers
             .wait_for_allocations(&[device_id, pinned_id], tick)?;
-        let transfer_id = allocate_transfer_id()?;        let event = self.driver.create_event()?;
+        let transfer_id = allocate_transfer_id()?;
+        let event = self.driver.create_event()?;
         let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
         let source = self
             .device
@@ -1495,7 +1498,8 @@ impl CudaMemoryManager {
             }
             let record = event.record(&self.compute_stream);
             #[cfg(test)]
-            let record = match launch_faults::current().record_code {                Some(code) => Err(injected_driver_error("cuEventRecord", code)),
+            let record = match launch_faults::current().record_code {
+                Some(code) => Err(injected_driver_error("cuEventRecord", code)),
                 None => record,
             };
             if let Err(error) = record {
@@ -1504,7 +1508,8 @@ impl CudaMemoryManager {
                     &allocation_ids,
                     &allocation_ids,
                     &self.transfers.pending,
-                    &self.compute_stream,                    &mut self.transfers.policy,
+                    &self.compute_stream,
+                    &mut self.transfers.policy,
                     launch_tick,
                     &mut self.poisoned,
                 ));
@@ -1994,7 +1999,8 @@ impl CudaMemoryManager {
                             pointers[0],
                             pointers[1],
                             pointers[2],
-                            pointers[3],                            source.layout().shape()[0],
+                            pointers[3],
+                            source.layout().shape()[0],
                             width,
                             *out_rows,
                             &self.compute_stream,
@@ -2002,7 +2008,8 @@ impl CudaMemoryManager {
                     }
                 } else {
                     unsafe {
-                        self.compute_engine.scatter_add(                            pointers[0],
+                        self.compute_engine.scatter_add(
+                            pointers[0],
                             pointers[1],
                             pointers[2],
                             pointers[3],
@@ -2501,7 +2508,8 @@ impl Drop for CudaMemoryManager {
                 std::mem::forget(transfer.event);
             }
         }
-    }}
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -3000,7 +3008,8 @@ mod tests {
         assert_eq!(compute_calls.load(Ordering::Relaxed), 1);
     }
 
-    #[test]    fn shutdown_succeeds_only_when_both_streams_synchronize() {
+    #[test]
+    fn shutdown_succeeds_only_when_both_streams_synchronize() {
         let calls = Arc::new(AtomicU64::new(0));
         let transfer = CountingStream {
             calls: Arc::clone(&calls),
@@ -3059,7 +3068,8 @@ mod tests {
         ));
         assert!(!poisoned);
         for id in &ids {
-            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 0);        }
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 0);
+        }
     }
 
     #[test]
@@ -3499,7 +3509,8 @@ mod tests {
             policy,
             pending: vec![PendingTransfer {
                 id: 41,
-                allocation_ids: vec!["guarded".to_owned()],                event: FakeEvent {
+                allocation_ids: vec!["guarded".to_owned()],
+                event: FakeEvent {
                     complete: false,
                     query_error: None,
                     sync_error: None,
@@ -3557,7 +3568,8 @@ mod tests {
                     id: 42,
                     allocation_ids: vec!["shared".to_owned()],
                     event: FakeEvent {
-                        complete: true,                        query_error: None,
+                        complete: true,
+                        query_error: None,
                         sync_error: None,
                     },
                     completed: Arc::clone(&first),
@@ -3998,7 +4010,8 @@ mod tests {
             error,
             Some(CudaMemoryError::Policy(MemoryError::AllocationNotFound(_)))
         ));
-        {            let manager = memory.manager();
+        {
+            let manager = memory.manager();
             assert!(!manager.poisoned);
             assert!(manager.transfers.pending.is_empty());
             // The first guard was installed, then lifted on recovery.
@@ -4055,7 +4068,8 @@ mod tests {
             assert!(matches!(
                 manager.release(id, release_tick),
                 Err(CudaMemoryError::ManagerPoisoned)
-            ));        }
+            ));
+        }
     }
 
     // ---- B3: manager-level fault injection for the M10 launch path -----------
