@@ -430,6 +430,40 @@ pub struct CudaMemoryManager {
     poisoned: bool,
 }
 
+fn validate_router_logits_bytes(
+    bytes: &[u8],
+    offset_bytes: usize,
+    rows: usize,
+    experts: usize,
+) -> Result<(), OpError> {
+    let elements = rows.checked_mul(experts).ok_or(OpError::ShapeMismatch)?;
+    let byte_len = elements
+        .checked_mul(std::mem::size_of::<f32>())
+        .ok_or(OpError::ShapeMismatch)?;
+    let end = offset_bytes
+        .checked_add(byte_len)
+        .ok_or(OpError::ShapeMismatch)?;
+    if offset_bytes % std::mem::align_of::<f32>() != 0 || end > bytes.len() {
+        return Err(OpError::ShapeMismatch);
+    }
+
+    for token in 0..rows {
+        for expert in 0..experts {
+            let index = token * experts + expert;
+            let start = offset_bytes + index * std::mem::size_of::<f32>();
+            let value = f32::from_ne_bytes(
+                bytes[start..start + 4]
+                    .try_into()
+                    .expect("validated four-byte router logit"),
+            );
+            if !value.is_finite() {
+                return Err(OpError::InvalidRouterLogit { token, expert });
+            }
+        }
+    }
+    Ok(())
+}
+
 impl CudaMemoryManager {
     pub fn new(
         ordinal: u32,
@@ -788,6 +822,52 @@ impl CudaMemoryManager {
         })
     }
 
+    /// Validate Clover router logits against the CPU contract before launch.
+    ///
+    /// The reference rejects every NaN and infinity with the exact token/expert
+    /// coordinates. A device kernel cannot return that typed error, so the
+    /// manager waits for prior writes and performs a bounded D2H preflight.
+    /// This is deliberately correctness-first; a future device-side status
+    /// protocol may remove the synchronization without changing the contract.
+    fn validate_router_logits(
+        &mut self,
+        logits_id: &str,
+        offset_bytes: usize,
+        rows: usize,
+        experts: usize,
+        tick: u64,
+    ) -> Result<(), CudaMemoryError> {
+        self.wait_for_allocation(logits_id, tick)?;
+        let allocation_len = self
+            .device
+            .get(logits_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?
+            .len();
+        let staging_len =
+            u64::try_from(allocation_len).map_err(|_| CudaError::SizeOverflow)?;
+        let mut staging = self.driver.allocate_pinned(staging_len)?;
+        {
+            let buffer = self
+                .device
+                .get(logits_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?;
+            // SAFETY: the input allocation remains manager-owned and the
+            // transfer event is synchronized before staging bytes are read.
+            unsafe {
+                buffer.copy_to_pinned_async(&mut staging, allocation_len, &self.transfer_stream)?;
+            }
+        }
+        let event = self.driver.create_event()?;
+        event.record(&self.transfer_stream)?;
+        event.synchronize()?;
+        // SAFETY: the event above completed the D2H transfer into this buffer.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(staging.as_mut_ptr(), allocation_len)
+        };
+        validate_router_logits_bytes(bytes, offset_bytes, rows, experts)
+            .map_err(CudaMemoryError::Tensor)
+    }
+
     /// Host-side validation of `GatherRows` indices, mirroring the CPU
     /// primitive: any index outside `[0, input_rows)` (non-finite, negative,
     /// non-integral or out of range) is refused with `OpError::InvalidIndex`
@@ -882,6 +962,16 @@ impl CudaMemoryManager {
             let offset = indices.offset_bytes();
             let count = indices.layout().numel();
             self.validate_gather_indices(input_ids[1], offset, count, input_rows, tick)?;
+        }
+        if let TensorOp::RouterTopKClover { logits, .. } = op {
+            let shape = logits.layout().shape();
+            self.validate_router_logits(
+                input_ids[0],
+                logits.offset_bytes(),
+                shape[0],
+                shape[1],
+                tick,
+            )?;
         }
         if !self.device.contains_key(output_id) {
             return Err(CudaMemoryError::ComputeOutputMissing);
