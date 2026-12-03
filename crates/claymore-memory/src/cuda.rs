@@ -996,6 +996,83 @@ impl CudaMemoryManager {
         })
     }
 
+    pub fn copy_h2d_range(
+        &mut self,
+        pinned_id: &str,
+        device_id: &str,
+        device_offset: usize,
+        bytes: usize,
+        tick: u64,
+    ) -> Result<TransferToken, CudaMemoryError> {
+        self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the pinned source and device destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[pinned_id, device_id], tick)?;
+        let transfer_id = allocate_transfer_id()?;
+        let event = self.driver.create_event()?;
+        let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
+        let source = self
+            .pinned
+            .get(pinned_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
+        let destination = self
+            .device
+            .get_mut(device_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
+        // SAFETY: both allocations stay owned by this manager until the event completes.
+        let copy_result =
+            unsafe { destination.copy_from_pinned_range_async(source, device_offset, bytes, &self.transfer_stream) };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
+        }
+        if let Err(error) = event.record(&self.transfer_stream) {
+            if let Err(sync_error) = self.transfer_stream.synchronize() {
+                // The copy may still be using either allocation. Fail closed:
+                // prevent every subsequent operation and keep both allocations
+                // non-evictable until manager destruction can synchronize again.
+                self.poisoned = true;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(device_id, IN_FLIGHT)?;
+                return Err(sync_error.into());
+            }
+            return Err(error.into());
+        }
+        let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
+        let completed = Arc::new(AtomicBool::new(false));
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
+        self.transfers.policy.touch(pinned_id, tick)?;
+        self.transfers.policy.touch(device_id, tick)?;
+        Ok(TransferToken {
+            manager_id: self.manager_id,
+            id: transfer_id,
+            allocation_ids,
+            completed,
+        })
+    }
+
     pub fn copy_d2h(
         &mut self,
         device_id: &str,
@@ -1022,6 +1099,83 @@ impl CudaMemoryManager {
         // SAFETY: both allocations stay owned by this manager until the event completes.
         let copy_result =
             unsafe { source.copy_to_pinned_async(destination, bytes, &self.transfer_stream) };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
+        }
+        if let Err(error) = event.record(&self.transfer_stream) {
+            if let Err(sync_error) = self.transfer_stream.synchronize() {
+                // The copy may still be using either allocation. Fail closed:
+                // prevent every subsequent operation and keep both allocations
+                // non-evictable until manager destruction can synchronize again.
+                self.poisoned = true;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(device_id, IN_FLIGHT)?;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
+                return Err(sync_error.into());
+            }
+            return Err(error.into());
+        }
+        let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
+        let completed = Arc::new(AtomicBool::new(false));
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
+        self.transfers.policy.touch(device_id, tick)?;
+        self.transfers.policy.touch(pinned_id, tick)?;
+        Ok(TransferToken {
+            manager_id: self.manager_id,
+            id: transfer_id,
+            allocation_ids,
+            completed,
+        })
+    }
+
+    pub fn copy_d2h_range(
+        &mut self,
+        device_id: &str,
+        pinned_id: &str,
+        device_offset: usize,
+        bytes: usize,
+        tick: u64,
+    ) -> Result<TransferToken, CudaMemoryError> {
+        self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the device source and pinned destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[device_id, pinned_id], tick)?;
+        let transfer_id = allocate_transfer_id()?;
+        let event = self.driver.create_event()?;
+        let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
+        let source = self
+            .device
+            .get(device_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
+        let destination = self
+            .pinned
+            .get_mut(pinned_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
+        // SAFETY: both allocations stay owned by this manager until the event completes.
+        let copy_result =
+            unsafe { source.copy_to_pinned_range_async(destination, device_offset, bytes, &self.transfer_stream) };
         if let Err(error) = copy_result {
             return Err(recover_transfer_submission_failure(
                 &self.transfer_stream,
