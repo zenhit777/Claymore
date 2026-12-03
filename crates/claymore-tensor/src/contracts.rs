@@ -4016,7 +4016,10 @@ mod tests {
     }
 
     fn bf16_host_tensor(device: &CpuDevice, shape: Vec<usize>, values: &[u16]) -> Tensor {
-        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
         let mut storage = device
             .allocate(MemoryTier::Host, bytes.len() as u64)
             .unwrap();
