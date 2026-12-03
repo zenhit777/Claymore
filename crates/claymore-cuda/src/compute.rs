@@ -1089,8 +1089,8 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    grid_x,
-                    grid_y,
+                    heads64 as c_uint,
+                    query64 as c_uint,
                     1,
                     ATTENTION_THREADS,
                     1,
@@ -2778,8 +2778,8 @@ impl CudaComputeEngine {
             check(
                 crate::driver::cuLaunchKernel(
                     function,
-                    heads64 as c_uint,
-                    query64 as c_uint,
+                    grid_x,
+                    grid_y,
                     1,
                     ATTENTION_THREADS,
                     1,
