@@ -2988,6 +2988,29 @@ mod tests {
     }
 
     #[test]
+    fn attention_scale_matches_cpu_contract() {
+        assert!(validate_attention_scale(1.0).is_ok());
+        assert!(validate_attention_scale(-0.5).is_ok());
+        for scale in [0.0, -0.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(matches!(
+                validate_attention_scale(scale),
+                Err(CudaError::InvalidLaunchConfiguration(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn block_preview_scale_matches_cpu_contract() {
+        assert!(validate_positive_scale(1.0, "block_preview").is_ok());
+        for scale in [0.0, -0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(matches!(
+                validate_positive_scale(scale, "block_preview"),
+                Err(CudaError::InvalidLaunchConfiguration(_))
+            ));
+        }
+    }
+
+    #[test]
     fn attention_grid_rejects_head_count_beyond_cuda_x_axis() {
         assert_eq!(attention_grid(1, 1).unwrap(), (1, 1));
         let too_many_heads = usize::try_from(CUDA_GRID_X_MAX + 1).unwrap();
