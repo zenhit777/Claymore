@@ -2677,6 +2677,7 @@ impl CudaComputeEngine {
                 "rotary_embed_partial requires even rotary_dim <= head_dim",
             ));
         }
+        checked_partial_rotary_windows(tokens, heads, head_dim, rotary_dim)?;
         let (grid_x, grid_y) = rotary_grid(heads, tokens)?;
         let tokens64 = tokens as u64;
         let heads64 = heads as u64;
@@ -2914,6 +2915,21 @@ fn checked_output_product(label: &str, dimensions: &[usize]) -> Result<u64, Cuda
             .checked_mul(dimension)
             .ok_or_else(|| invalid(&format!("{label} element count overflow")))
     })
+}
+
+fn checked_partial_rotary_windows(
+    tokens: usize,
+    heads: usize,
+    head_dim: usize,
+    rotary_dim: usize,
+) -> Result<(u64, u64), CudaError> {
+    let output_elements = checked_output_product(
+        "partial rotary input/output",
+        &[tokens, heads, head_dim],
+    )?;
+    let table_elements =
+        checked_output_product("partial rotary tables", &[tokens, rotary_dim])?;
+    Ok((output_elements, table_elements))
 }
 
 fn checked_causal_conv_output_elements(
