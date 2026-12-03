@@ -3474,6 +3474,47 @@ mod tests {
     }
 
     #[test]
+    fn manager_tracker_waits_for_every_allocation_before_cross_stream_copy() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut tracker = CudaTransferTracker {
+            policy,
+            pending: vec![PendingTransfer {
+                id: 46,
+                allocation_ids: vec!["device".to_owned(), "other".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            }],
+        };
+        guarded_allocation(&mut tracker.policy, "other");
+
+        tracker
+            .wait_for_allocations(&["pinned", "device"], 10)
+            .unwrap();
+
+        assert!(tracker.pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        assert_eq!(
+            tracker.policy.allocation("device").unwrap().safe_after_tick,
+            10
+        );
+        assert_eq!(
+            tracker.policy.allocation("other").unwrap().safe_after_tick,
+            10
+        );
+        assert_eq!(
+            tracker.policy.allocation("pinned").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+    }
+
+    #[test]
     fn manager_tracker_wait_failure_keeps_event_and_every_guard() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "buffer");
