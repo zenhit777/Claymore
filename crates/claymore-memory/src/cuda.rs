@@ -2107,7 +2107,8 @@ mod tests {
             (f32::INFINITY.to_bits(), 1usize, 0usize),
             (f32::NEG_INFINITY.to_bits(), 1usize, 1usize),
         ] {
-            let values = [1.0f32, f32::from_bits(bits), 2.0, 3.0];
+            let mut values = [1.0f32, 2.0, 3.0, 4.0];
+            values[expected_token * 2 + expected_expert] = f32::from_bits(bits);
             let bytes: Vec<u8> = values
                 .iter()
                 .flat_map(|value| value.to_ne_bytes())
