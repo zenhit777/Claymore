@@ -2908,8 +2908,8 @@ fn checked_last_dim(rows: usize, width: usize) -> Result<(u64, u64), CudaError> 
 
 fn checked_output_product(label: &str, dimensions: &[usize]) -> Result<u64, CudaError> {
     dimensions.iter().try_fold(1_u64, |product, dimension| {
-        let dimension =
-            u64::try_from(*dimension).map_err(|_| invalid(&format!("{label} dimension overflow")))?;
+        let dimension = u64::try_from(*dimension)
+            .map_err(|_| invalid(&format!("{label} dimension overflow")))?;
         product
             .checked_mul(dimension)
             .ok_or_else(|| invalid(&format!("{label} element count overflow")))
@@ -2924,11 +2924,10 @@ fn checked_causal_conv_output_elements(
     if kernel_width == 0 {
         return Err(invalid("causal convolution kernel width must be non-zero"));
     }
-    let activations = checked_output_product("causal convolution activations", &[tokens, channels])?;
-    let history = checked_output_product(
-        "causal convolution history",
-        &[channels, kernel_width - 1],
-    )?;
+    let activations =
+        checked_output_product("causal convolution activations", &[tokens, channels])?;
+    let history =
+        checked_output_product("causal convolution history", &[channels, kernel_width - 1])?;
     activations
         .checked_add(history)
         .ok_or_else(|| invalid("causal convolution output element count overflow"))
@@ -2945,9 +2944,12 @@ fn checked_recurrent_commit_output_elements(
     key_dim: usize,
 ) -> Result<u64, CudaError> {
     let state_width = checked_output_product("recurrent state width", &[value_heads, value_dim])?;
-    let activations = checked_output_product("recurrent activations", &[tokens, value_heads, value_dim])?;
+    let activations =
+        checked_output_product("recurrent activations", &[tokens, value_heads, value_dim])?;
     let state = state_width
-        .checked_mul(u64::try_from(key_dim).map_err(|_| invalid("recurrent key dimension overflow"))?)
+        .checked_mul(
+            u64::try_from(key_dim).map_err(|_| invalid("recurrent key dimension overflow"))?,
+        )
         .ok_or_else(|| invalid("recurrent state element count overflow"))?;
     activations
         .checked_add(state)
@@ -3040,7 +3042,10 @@ mod tests {
 
         assert_eq!(checked_causal_conv_output_elements(2, 3, 2).unwrap(), 9);
         assert_eq!(checked_gdn_gates_output_elements(2, 3).unwrap(), 12);
-        assert_eq!(checked_recurrent_commit_output_elements(2, 1, 2, 3).unwrap(), 10);
+        assert_eq!(
+            checked_recurrent_commit_output_elements(2, 1, 2, 3).unwrap(),
+            10
+        );
         assert_eq!(checked_router_output_elements(2, 3, 2).unwrap(), 24);
     }
 
