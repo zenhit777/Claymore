@@ -968,13 +968,13 @@ impl CudaMemoryManager {
                 &self.transfer_stream,
                 staging,
                 RouterPreflightRecovery {
-                        staging_id: &staging_id,
-                        logits_id,
-                        policy: &mut self.transfers.policy,
-                        poisoned: &mut self.poisoned,
-                        tick,
-                    },
-                    error,
+                    staging_id: &staging_id,
+                    logits_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
             ));
         }
         if let Err(error) = event.synchronize() {
@@ -982,13 +982,13 @@ impl CudaMemoryManager {
                 &self.transfer_stream,
                 staging,
                 RouterPreflightRecovery {
-                        staging_id: &staging_id,
-                        logits_id,
-                        policy: &mut self.transfers.policy,
-                        poisoned: &mut self.poisoned,
-                        tick,
-                    },
-                    error,
+                    staging_id: &staging_id,
+                    logits_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
             ));
         }
         // SAFETY: the event above completed the bounded D2H transfer.
