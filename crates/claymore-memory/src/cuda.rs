@@ -2765,6 +2765,95 @@ mod tests {
     }
 
     #[test]
+    fn transfer_guard_failure_synchronizes_and_retires_registered_event() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut pending = Vec::new();
+        let mut poisoned = false;
+        let _faults = FaultGuard::set(launch_faults::Faults {
+            fail_guard_at: Some(1),
+            ..Default::default()
+        });
+
+        let result = register_transfer_with_guards(
+            &mut pending,
+            PendingTransfer {
+                id: 700,
+                allocation_ids: vec!["pinned".to_owned(), "device".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            },
+            &FakeStream(None),
+            &mut policy,
+            12,
+            &mut poisoned,
+        );
+
+        assert!(matches!(
+            result,
+            Err(CudaMemoryError::Policy(MemoryError::AllocationNotFound(id))) if id == "device"
+        ));
+        assert!(pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        assert!(!poisoned);
+        for id in ["pinned", "device"] {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 12);
+        }
+    }
+
+    #[test]
+    fn transfer_guard_failure_keeps_event_and_pins_allocations_when_sync_fails() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut pending = Vec::new();
+        let mut poisoned = false;
+        let _faults = FaultGuard::set(launch_faults::Faults {
+            fail_guard_at: Some(1),
+            ..Default::default()
+        });
+
+        let result = register_transfer_with_guards(
+            &mut pending,
+            PendingTransfer {
+                id: 701,
+                allocation_ids: vec!["pinned".to_owned(), "device".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            },
+            &FakeStream(Some(901)),
+            &mut policy,
+            12,
+            &mut poisoned,
+        );
+
+        assert!(matches!(
+            result,
+            Err(CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 901
+            }))
+        ));
+        assert_eq!(pending.len(), 1);
+        assert!(!completed.load(Ordering::Acquire));
+        assert!(poisoned);
+        for id in ["pinned", "device"] {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, IN_FLIGHT);
+        }
+    }
+
+    #[test]
     fn injected_not_ready_event_keeps_event_and_allocation_guard() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "buffer");
