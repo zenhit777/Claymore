@@ -2479,6 +2479,7 @@ impl CudaComputeEngine {
                 "rms_norm_silu_gate epsilon must be finite and non-negative",
             ));
         }
+        checked_rowwise_output_elements(rows, width)?;
         let grid = grid_for(rows as u64, 1, CUDA_GRID_X_MAX)?;
         let rows64 = rows as u64;
         let width64 = width as u64;
@@ -2915,6 +2916,13 @@ fn checked_output_product(label: &str, dimensions: &[usize]) -> Result<u64, Cuda
             .checked_mul(dimension)
             .ok_or_else(|| invalid(&format!("{label} element count overflow")))
     })
+}
+
+fn checked_rowwise_output_elements(
+    rows: usize,
+    width: usize,
+) -> Result<u64, CudaError> {
+    checked_output_product("Clover rowwise output", &[rows, width])
 }
 
 fn checked_partial_rotary_windows(
