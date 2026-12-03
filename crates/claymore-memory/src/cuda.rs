@@ -300,23 +300,28 @@ fn synchronize_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
 /// If stream quiescence cannot be proven, fail closed: poison the manager,
 /// retain the source allocation's in-flight guard, and intentionally leak the
 /// temporary pinned buffer rather than risk a DMA use-after-free.
-fn recover_router_preflight_failure<S: CudaStreamOps, B>(
+fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
     stream: &S,
-    staging: B,
+    mut staging: B,
+    staging_id: &str,
     logits_id: &str,
     policy: &mut MemoryOrchestrator,
     poisoned: &mut bool,
+    tick: u64,
     original_error: CudaError,
 ) -> CudaMemoryError {
     match synchronize_stream(stream) {
-        Ok(()) => {
-            drop(staging);
-            original_error.into()
-        }
+        Ok(()) => match release_and_confirm(&mut staging, policy, staging_id, tick) {
+            Ok(_) => original_error.into(),
+            Err(error) => error,
+        },
         Err(sync_error) => {
             *poisoned = true;
             if policy.allocation(logits_id).is_some() {
                 let _ = policy.mark_in_flight_until(logits_id, IN_FLIGHT);
+            }
+            if policy.allocation(staging_id).is_some() {
+                let _ = policy.mark_in_flight_until(staging_id, IN_FLIGHT);
             }
             std::mem::forget(staging);
             sync_error.into()
@@ -460,12 +465,12 @@ pub struct CudaMemoryManager {
     poisoned: bool,
 }
 
-fn validate_router_logits_bytes(
-    bytes: &[u8],
+fn router_logits_window_len(
+    allocation_len: usize,
     offset_bytes: usize,
     rows: usize,
     experts: usize,
-) -> Result<(), OpError> {
+) -> Result<usize, OpError> {
     let elements = rows.checked_mul(experts).ok_or(OpError::ShapeMismatch)?;
     let byte_len = elements
         .checked_mul(std::mem::size_of::<f32>())
@@ -473,9 +478,19 @@ fn validate_router_logits_bytes(
     let end = offset_bytes
         .checked_add(byte_len)
         .ok_or(OpError::ShapeMismatch)?;
-    if offset_bytes % std::mem::align_of::<f32>() != 0 || end > bytes.len() {
+    if offset_bytes % std::mem::align_of::<f32>() != 0 || end > allocation_len {
         return Err(OpError::ShapeMismatch);
     }
+    Ok(byte_len)
+}
+
+fn validate_router_logits_bytes(
+    bytes: &[u8],
+    offset_bytes: usize,
+    rows: usize,
+    experts: usize,
+) -> Result<(), OpError> {
+    let byte_len = router_logits_window_len(bytes.len(), offset_bytes, rows, experts)?;
 
     for token in 0..rows {
         for expert in 0..experts {
@@ -873,25 +888,42 @@ impl CudaMemoryManager {
             .get(logits_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?
             .len();
-        let staging_len = u64::try_from(allocation_len).map_err(|_| CudaError::SizeOverflow)?;
-        let mut staging = self.driver.allocate_pinned(staging_len)?;
+        let staging_len = router_logits_window_len(allocation_len, offset_bytes, rows, experts)
+            .map_err(CudaMemoryError::Tensor)?;
+        let staging_bytes =
+            u64::try_from(staging_len).map_err(|_| CudaError::SizeOverflow)?;
+        let staging_id = format!("__router_preflight_{}_{}", self.manager_id, allocate_transfer_id()?);
+        // Temporary readback participates in the same pinned-host admission
+        // budget as every other managed pinned allocation.
+        self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
+        let mut staging = self
+            .pinned
+            .remove(&staging_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
         {
             let buffer = self
                 .device
                 .get(logits_id)
                 .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?;
-            // SAFETY: the input allocation remains manager-owned. On any
-            // subsequent failure, recovery synchronizes the stream before the
-            // staging buffer can be released.
+            // SAFETY: the input allocation and staging buffer remain owned for
+            // the entire asynchronous transfer. Recovery synchronizes before
+            // either allocation can be released.
             if let Err(error) = unsafe {
-                buffer.copy_to_pinned_async(&mut staging, allocation_len, &self.transfer_stream)
+                buffer.copy_to_pinned_range_async(
+                    &mut staging,
+                    offset_bytes,
+                    staging_len,
+                    &self.transfer_stream,
+                )
             } {
                 return Err(recover_router_preflight_failure(
                     &self.transfer_stream,
                     staging,
+                    &staging_id,
                     logits_id,
                     &mut self.transfers.policy,
                     &mut self.poisoned,
+                    tick,
                     error,
                 ));
             }
@@ -902,9 +934,11 @@ impl CudaMemoryManager {
                 return Err(recover_router_preflight_failure(
                     &self.transfer_stream,
                     staging,
+                    &staging_id,
                     logits_id,
                     &mut self.transfers.policy,
                     &mut self.poisoned,
+                    tick,
                     error,
                 ));
             }
@@ -913,9 +947,11 @@ impl CudaMemoryManager {
             return Err(recover_router_preflight_failure(
                 &self.transfer_stream,
                 staging,
+                &staging_id,
                 logits_id,
                 &mut self.transfers.policy,
                 &mut self.poisoned,
+                tick,
                 error,
             ));
         }
@@ -923,16 +959,24 @@ impl CudaMemoryManager {
             return Err(recover_router_preflight_failure(
                 &self.transfer_stream,
                 staging,
+                &staging_id,
                 logits_id,
                 &mut self.transfers.policy,
                 &mut self.poisoned,
+                tick,
                 error,
             ));
         }
-        // SAFETY: the event above completed the D2H transfer into this buffer.
-        let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), allocation_len) };
-        validate_router_logits_bytes(bytes, offset_bytes, rows, experts)
-            .map_err(CudaMemoryError::Tensor)
+        // SAFETY: the event above completed the bounded D2H transfer.
+        let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), staging_len) };
+        let validation = validate_router_logits_bytes(bytes, 0, rows, experts);
+        release_and_confirm(
+            &mut staging,
+            &mut self.transfers.policy,
+            &staging_id,
+            tick,
+        )?;
+        validation.map_err(CudaMemoryError::Tensor)
     }
 
     /// Host-side validation of `GatherRows` indices, mirroring the CPU
