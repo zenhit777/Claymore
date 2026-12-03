@@ -644,7 +644,6 @@ impl<'a> TensorOp<'a> {
                 | TensorOp::BlockConvSilu { .. }
                 | TensorOp::RecurrentCommit { .. }
                 | TensorOp::BlockPreview { .. }
-                | TensorOp::RouterTopKClover { .. }
         );
         if requires_fp32_storage && dtype != DType::F32 {
             return Err(OpError::UnsupportedDType);
