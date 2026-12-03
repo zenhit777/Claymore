@@ -358,8 +358,8 @@ fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
 }
 
 /// Recover the temporary D2H staging allocation used by GatherRows preflight.
-////
-//// The copy may have been enqueued even when submission, event creation,
+///
+/// The copy may have been enqueued even when submission, event creation,
 //// recording, or synchronization reports an error. Never drop the pinned
 //// buffer until the transfer stream is known to be quiescent.
 fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B>(
