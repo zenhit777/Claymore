@@ -2130,7 +2130,7 @@ mod tests {
         assert!(validate_router_logits_bytes(&bytes, 4, 2, 2).is_ok());
 
         let mut invalid = values;
-        invalid[4] = f32::NAN;
+        invalid[3] = f32::NAN;
         let invalid: Vec<u8> = invalid
             .iter()
             .flat_map(|value| value.to_ne_bytes())
