@@ -2807,7 +2807,9 @@ fn validate_attention_scale(scale: f32) -> Result<(), CudaError> {
 
 fn validate_positive_scale(scale: f32, name: &str) -> Result<(), CudaError> {
     if !scale.is_finite() || scale <= 0.0 {
-        return Err(invalid(format!("{name} must be finite and strictly positive")));
+        return Err(invalid(format!(
+            "{name} must be finite and strictly positive"
+        )));
     }
     Ok(())
 }
