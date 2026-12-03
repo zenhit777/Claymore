@@ -437,6 +437,14 @@ fn checked_recurrent_commit_output_elements(
         .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
 }
 
+fn checked_shape_numel(shape: &[usize]) -> Result<usize, OpError> {
+    shape.iter().try_fold(1usize, |numel, dimension| {
+        numel
+            .checked_mul(*dimension)
+            .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+    })
+}
+
 fn checked_double_width(width: usize) -> Result<usize, OpError> {
     width
         .checked_mul(2)
@@ -578,7 +586,7 @@ impl<'a> TensorOp<'a> {
     }
 
     pub fn output_shape(&self) -> Result<Vec<usize>, OpError> {
-        Ok(match self {
+        let shape = match self {
             TensorOp::Add { lhs, .. } => lhs.layout().shape().to_vec(),
             TensorOp::MatMul { lhs, rhs } => {
                 vec![lhs.layout().shape()[0], rhs.layout().shape()[1]]
@@ -644,7 +652,9 @@ impl<'a> TensorOp<'a> {
             TensorOp::RouterTopKClover { logits, top_k, .. } => {
                 vec![logits.layout().shape()[0], checked_double_width(*top_k)?]
             }
-        })
+        };
+        checked_shape_numel(&shape)?;
+        Ok(shape)
     }
 
     pub fn alias_rule(&self) -> AliasRule {
