@@ -51,6 +51,38 @@ The synchronous HTTP listener:
   Applications can pass a caller-owned token through
   `serve_one_with_cancellation()` and cancel it cooperatively.
 
+### Security requirement before exposing a launcher or CLI
+
+**The HTTP `Host` header is not currently validated.** This leaves a DNS
+rebinding risk when the server is bound to loopback without authentication:
+a malicious web page may resolve an attacker-controlled hostname to
+`127.0.0.1`, reach the local listener, inspect `/v1/models` and potentially
+trigger model generations. Loopback binding alone does not prevent this attack.
+
+Before adding or exposing any launcher/CLI that makes this listener readily
+available, implement and test strict `Host` validation. When no API key is
+configured, reject requests whose `Host` is not an explicitly allowed local
+host (`localhost`, `127.0.0.1`, `[::1]`) or an explicitly configured address.
+Parse hostnames and ports deliberately; do not use a loose substring or
+prefix comparison. The allowlist must reflect the actual configured bind
+addresses. This is a required security gate, not a feature already delivered
+by the current PR.
+
+### Operational limitation: synchronous request handling
+
+The listener handles one request at a time on the model runtime's owner thread.
+A slow client can therefore occupy that thread while the request head is being
+read, for up to the configured `read_timeout` (30 seconds by default), before
+authentication can be evaluated. This can cause head-of-line blocking and,
+when remote access is enabled, a low-cost denial of service.
+
+Do not describe the current listener as resistant to slow-client denial of
+service. Keep remote binding restricted to trusted networks. For deployments
+that need remote access or stronger isolation, put a properly configured
+reverse proxy in front of the listener, with connection/read timeouts and
+request limits. A proxy is a mitigation, not a substitute for implementing
+appropriate server-side protections.
+
 ### Supported protocol subset
 
 | Surface | Supported | Explicitly not supported |
