@@ -294,6 +294,36 @@ fn synchronize_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
     stream.synchronize()
 }
 
+/// Recover a failed synchronous router preflight without freeing pinned memory
+/// while a possibly-enqueued D2H copy can still reference it.
+///
+/// If stream quiescence cannot be proven, fail closed: poison the manager,
+/// retain the source allocation's in-flight guard, and intentionally leak the
+/// temporary pinned buffer rather than risk a DMA use-after-free.
+fn recover_router_preflight_failure<S: CudaStreamOps, B>(
+    stream: &S,
+    staging: B,
+    logits_id: &str,
+    policy: &mut MemoryOrchestrator,
+    poisoned: &mut bool,
+    original_error: CudaError,
+) -> CudaMemoryError {
+    match synchronize_stream(stream) {
+        Ok(()) => {
+            drop(staging);
+            original_error.into()
+        }
+        Err(sync_error) => {
+            *poisoned = true;
+            if policy.allocation(logits_id).is_some() {
+                let _ = policy.mark_in_flight_until(logits_id, IN_FLIGHT);
+            }
+            std::mem::forget(staging);
+            sync_error.into()
+        }
+    }
+}
+
 /// The compute-stream synchronization used by tensor-launch recovery. The
 /// injected failure simulates a driver that cannot confirm stream quiescence.
 fn synchronize_compute_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
@@ -850,15 +880,55 @@ impl CudaMemoryManager {
                 .device
                 .get(logits_id)
                 .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?;
-            // SAFETY: the input allocation remains manager-owned and the
-            // transfer event is synchronized before staging bytes are read.
-            unsafe {
-                buffer.copy_to_pinned_async(&mut staging, allocation_len, &self.transfer_stream)?;
+            // SAFETY: the input allocation remains manager-owned. On any
+            // subsequent failure, recovery synchronizes the stream before the
+            // staging buffer can be released.
+            if let Err(error) = unsafe {
+                buffer.copy_to_pinned_async(&mut staging, allocation_len, &self.transfer_stream)
+            } {
+                return Err(recover_router_preflight_failure(
+                    &self.transfer_stream,
+                    staging,
+                    logits_id,
+                    &mut self.transfers.policy,
+                    &mut self.poisoned,
+                    error,
+                ));
             }
         }
-        let event = self.driver.create_event()?;
-        event.record(&self.transfer_stream)?;
-        event.synchronize()?;
+        let event = match self.driver.create_event() {
+            Ok(event) => event,
+            Err(error) => {
+                return Err(recover_router_preflight_failure(
+                    &self.transfer_stream,
+                    staging,
+                    logits_id,
+                    &mut self.transfers.policy,
+                    &mut self.poisoned,
+                    error,
+                ));
+            }
+        };
+        if let Err(error) = event.record(&self.transfer_stream) {
+            return Err(recover_router_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                logits_id,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
+        }
+        if let Err(error) = event.synchronize() {
+            return Err(recover_router_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                logits_id,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
+        }
         // SAFETY: the event above completed the D2H transfer into this buffer.
         let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), allocation_len) };
         validate_router_logits_bytes(bytes, offset_bytes, rows, experts)
@@ -2098,6 +2168,74 @@ mod tests {
         fn drop(&mut self) {
             launch_faults::reset();
         }
+    }
+
+    struct DropObserved(Arc<AtomicBool>);
+    impl Drop for DropObserved {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    #[test]
+    fn router_preflight_recovery_drops_staging_only_after_stream_quiescence() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "logits");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+        let error = recover_router_preflight_failure(
+            &FakeStream(None),
+            DropObserved(Arc::clone(&dropped)),
+            "logits",
+            &mut policy,
+            &mut poisoned,
+            CudaError::Driver {
+                operation: "cuEventRecord",
+                code: 700,
+            },
+        );
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuEventRecord",
+                code: 700
+            })
+        ));
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(!poisoned);
+        assert_eq!(policy.allocation("logits").unwrap().safe_after_tick, 0);
+    }
+
+    #[test]
+    fn router_preflight_recovery_poison_retains_staging_when_stream_is_uncertain() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "logits");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+        let error = recover_router_preflight_failure(
+            &FakeStream(Some(719)),
+            DropObserved(Arc::clone(&dropped)),
+            "logits",
+            &mut policy,
+            &mut poisoned,
+            CudaError::Driver {
+                operation: "cuEventSynchronize",
+                code: 722,
+            },
+        );
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 719
+            })
+        ));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(poisoned);
+        assert_eq!(
+            policy.allocation("logits").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
     }
 
     #[test]
