@@ -32,7 +32,8 @@ pub use contracts::{
     AliasRule, BackendCapabilities, BackendDecision, BackendPreference, CpuReferenceBackend,
     DispatchError, DispatchPlan, DispatchReport, ExecutionError, ExecutionRequest,
     LayoutRequirement, OpKind, OpSupport, ShapeSignature, TensorComputeBackend, TensorDispatcher,
-    TensorOp, UnsupportedReason, ValidatedOp,
+    TensorOp, UnsupportedReason, ValidatedOp, CLOVER_MAX_ATTENTION_KEYS, CLOVER_MAX_EXPERTS,
+    CLOVER_MAX_HEAD_DIM, CLOVER_MAX_KERNEL_WIDTH, CLOVER_MAX_PREVIEW_TOKENS, CLOVER_MAX_TOP_K,
 };
 pub use diffusion::{
     attention, attention_fp32_scores, attention_output_gate, bidirectional_mask, causal_mask,

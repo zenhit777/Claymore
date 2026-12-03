@@ -58,7 +58,10 @@ impl CudaRuntime {
 mod driver;
 
 #[cfg(feature = "cuda-driver")]
-pub use compute::CudaComputeEngine;
+pub use compute::{
+    CudaComputeEngine, CLOVER_MAX_ATTENTION_KEYS, CLOVER_MAX_EXPERTS, CLOVER_MAX_HEAD_DIM,
+    CLOVER_MAX_KERNEL_WIDTH, CLOVER_MAX_PREVIEW_TOKENS, CLOVER_MAX_TOP_K,
+};
 #[cfg(feature = "cuda-driver")]
 pub use driver::CudaRuntime;
 #[cfg(feature = "cuda-driver")]
