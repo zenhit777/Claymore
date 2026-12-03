@@ -401,6 +401,53 @@ pub enum TensorOp<'a> {
     },
 }
 
+fn checked_causal_conv_output_elements(
+    tokens: usize,
+    channels: usize,
+    kernel_width: usize,
+) -> Result<usize, OpError> {
+    let output_tokens = tokens
+        .checked_mul(channels)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    let history = channels
+        .checked_mul(kernel_width.saturating_sub(1))
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    output_tokens
+        .checked_add(history)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
+fn checked_recurrent_commit_output_elements(
+    tokens: usize,
+    value_heads: usize,
+    value_dim: usize,
+    key_dim: usize,
+) -> Result<usize, OpError> {
+    let state_width = value_heads
+        .checked_mul(value_dim)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    let token_output = tokens
+        .checked_mul(state_width)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    let committed_state = state_width
+        .checked_mul(key_dim)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    token_output
+        .checked_add(committed_state)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
+fn checked_doubled_width_output_elements(
+    rows: usize,
+    width: usize,
+) -> Result<usize, OpError> {
+    let doubled_width = width
+        .checked_mul(2)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    rows.checked_mul(doubled_width)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
 impl<'a> TensorOp<'a> {
     pub fn kind(&self) -> OpKind {
         match self {
@@ -873,6 +920,7 @@ impl<'a> TensorOp<'a> {
                 if shape.len() != 2 || shape[0] == 0 || shape[1] == 0 {
                     return Err(OpError::ShapeMismatch);
                 }
+                checked_doubled_width_output_elements(shape[0], shape[1])?;
                 if b.layout().shape() != shape
                     || a_log.layout().shape() != [shape[1]]
                     || dt_bias.layout().shape() != [shape[1]]
@@ -889,6 +937,8 @@ impl<'a> TensorOp<'a> {
                 ..
             } => {
                 Self::validate_conv_shapes(input, *kernel_width, history, valid)?;
+                let shape = input.layout().shape();
+                checked_causal_conv_output_elements(shape[0], shape[1], *kernel_width)?;
                 if weights.layout().shape() != [input.layout().shape()[1], *kernel_width] {
                     return Err(OpError::ShapeMismatch);
                 }
@@ -929,6 +979,12 @@ impl<'a> TensorOp<'a> {
             } => {
                 Self::validate_gdn_dims(*dims)?;
                 let tokens = Self::validate_gdn_qkv(dims, q, k, v, g, valid)?;
+                checked_recurrent_commit_output_elements(
+                    tokens,
+                    dims.value_heads,
+                    dims.value_dim,
+                    dims.key_dim,
+                )?;
                 if beta.layout().shape() != [tokens, dims.value_heads] {
                     return Err(OpError::ShapeMismatch);
                 }
@@ -1017,6 +1073,7 @@ impl<'a> TensorOp<'a> {
                 if *top_k == 0 || *top_k > shape[1] {
                     return Err(OpError::InvalidTopK(*top_k, shape[1]));
                 }
+                checked_doubled_width_output_elements(shape[0], *top_k)?;
                 if valid.layout().shape() != [expected_tokens] {
                     return Err(OpError::ScaleMismatch);
                 }
