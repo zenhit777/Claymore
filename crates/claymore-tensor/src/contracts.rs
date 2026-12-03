@@ -1393,13 +1393,15 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
             heads,
             ..
         } => {
-            if let Some(refusal) =
-                kernel_constraint("attention_key_tokens", key_tokens, CLOVER_MAX_ATTENTION_KEYS)
-            {
+            if let Some(refusal) = kernel_constraint(
+                "attention_key_tokens",
+                key_tokens,
+                CLOVER_MAX_ATTENTION_KEYS,
+            ) {
                 return Some(refusal);
             }
             (heads, query_tokens)
-        },
+        }
         ShapeSignature::SoftCap { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::Scale { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::ScaleScalar { numel, .. } => (numel.div_ceil(256), 1),
