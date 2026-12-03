@@ -2306,6 +2306,71 @@ mod tests {
     }
 
     #[test]
+    fn gather_preflight_recovery_drops_staging_after_stream_quiescence() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+
+        let error = recover_gather_indices_preflight_failure(
+            &FakeStream(None),
+            DropObserved(Arc::clone(&dropped)),
+            "indices",
+            &mut policy,
+            &mut poisoned,
+            CudaError::Driver {
+                operation: "cuEventCreate",
+                code: 719,
+            },
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuEventCreate",
+                code: 719
+            })
+        ));
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(!poisoned);
+        assert_eq!(policy.allocation("indices").unwrap().safe_after_tick, IN_FLIGHT);
+    }
+
+    #[test]
+    fn gather_preflight_recovery_leaks_staging_and_pins_indices_when_stream_is_uncertain() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+
+        let error = recover_gather_indices_preflight_failure(
+            &FakeStream(Some(901)),
+            DropObserved(Arc::clone(&dropped)),
+            "indices",
+            &mut policy,
+            &mut poisoned,
+            CudaError::Driver {
+                operation: "cuEventSynchronize",
+                code: 722,
+            },
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 901
+            })
+        ));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(poisoned);
+        assert_eq!(
+            policy.allocation("indices").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+    }
+
+    #[test]
     fn router_preflight_recovery_drops_staging_only_after_stream_quiescence() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "logits");
