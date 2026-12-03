@@ -2925,7 +2925,7 @@ mod tests {
         assert_eq!(rowwise_launch_dimensions(&[2, 3, 4], 24).unwrap(), (6, 4));
         assert_eq!(
             rowwise_launch_dimensions(&[2, 3, 4, 5], 120).unwrap(),
-            (6, 20)
+            (24, 5)
         );
         assert!(rowwise_launch_dimensions(&[2, 0], 0).is_err());
     }
