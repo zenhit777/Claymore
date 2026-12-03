@@ -109,6 +109,9 @@ pub(crate) fn read_numeric(device: &dyn Device, tensor: &Tensor) -> Result<Numer
         return Err(OpError::CpuReferenceRequiresHostBuffers);
     }
     let dtype = tensor.layout().dtype();
+    if tensor.layout().numel() == 0 {
+        return Err(OpError::ShapeMismatch);
+    }
     if !supported_dtype(dtype) {
         return Err(OpError::UnsupportedDType);
     }

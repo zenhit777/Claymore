@@ -672,6 +672,13 @@ impl<'a> TensorOp<'a> {
     /// CPU reference and CUDA execution paths.
     pub fn validate(&self) -> Result<ValidatedOp, OpError> {
         let inputs = self.inputs();
+        // No registered CUDA kernel supports an empty input workload: its
+        // launch helpers require non-zero element counts or row dimensions.
+        // Reject it here so backend selection cannot choose a kernel that
+        // will fail only after dispatch (and CPU references cannot diverge).
+        if inputs.iter().any(|input| input.layout().numel() == 0) {
+            return Err(OpError::ShapeMismatch);
+        }
         // Input slots that carry F32-encoded integer indices, weights or flags.
         // These are explicitly typed so no implicit cast path exists.
         let index_slots: &[usize] = match self {
