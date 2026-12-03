@@ -642,6 +642,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn backend_preserves_typed_tensor_validation_errors_from_memory_manager() {
+        let error = map_backend_error(CudaTensorError::Memory(CudaMemoryError::Tensor(
+            OpError::InvalidRouterLogit {
+                token: 7,
+                expert: 3,
+            },
+        )));
+        assert!(matches!(
+            error,
+            OpError::InvalidRouterLogit {
+                token: 7,
+                expert: 3
+            }
+        ));
+    }
+
+    #[test]
     fn cuda_capabilities_declare_only_implemented_f32_and_bf16_vram_ops() {
         // Typed single-dtype exceptions fixed by the contract: `widen` is
         // BF16 -> F32 only, the routers operate on FP32 scores only, and the
