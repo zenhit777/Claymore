@@ -642,6 +642,13 @@ pub struct CudaMemoryManager {
     poisoned: bool,
 }
 
+fn rowwise_launch_dimensions(shape: &[usize], numel: usize) -> Result<(usize, usize), OpError> {
+    let width = shape.last().copied().ok_or(OpError::InvalidRank)?;
+    if width == 0 || numel % width != 0 {
+        return Err(OpError::ShapeMismatch);
+    }
+    Ok((numel / width, width))
+}
 fn router_logits_window_len(
     allocation_len: usize,
     offset_bytes: usize,
@@ -2420,15 +2427,16 @@ impl CudaMemoryManager {
                 true
             }
             TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
-                let shape = input.layout().shape();
+                let (rows, width) =
+                    rowwise_launch_dimensions(input.layout().shape(), input.layout().numel())?;
                 let launch = unsafe {
                     self.compute_engine.rms_norm_silu_gate(
                         pointers[0],
                         pointers[1],
                         pointers[2],
                         pointers[3],
-                        shape[0],
-                        shape[1],
+                        rows,
+                        width,
                         *epsilon,
                         input.layout().dtype() == DType::BF16,
                         &self.compute_stream,
