@@ -305,15 +305,31 @@ impl CudaTensorMemory {
     }
 
     fn upload_bytes(&self, tensor: &Tensor, bytes: &[u8]) -> Result<(), CudaTensorError> {
+        let buffer = managed(tensor)?;
+        let (offset, end) = checked_tensor_window(
+            tensor.offset_bytes(),
+            tensor.layout().span_bytes(),
+            buffer.len(),
+        )?;
+        let byte_len = end - offset;
+        if bytes.len() != byte_len {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        let device_id = buffer.id.clone();
         let host_id = self.inner.id("h2d");
-        let byte_len =
-            u64::try_from(bytes.len()).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
+        let pinned_bytes =
+            u64::try_from(byte_len).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
         let mut manager = self.inner.manager.borrow_mut();
-        manager.allocate_pinned(host_id.clone(), byte_len, self.inner.tick())?;
+        manager.allocate_pinned(host_id.clone(), pinned_bytes, self.inner.tick())?;
         let operation = (|| {
             manager.write_pinned(&host_id, 0, bytes, self.inner.tick())?;
-            let device_id = managed(tensor)?.id.clone();
-            let token = manager.copy_h2d(&host_id, &device_id, bytes.len(), self.inner.tick())?;
+            let token = manager.copy_h2d_range(
+                &host_id,
+                &device_id,
+                offset,
+                byte_len,
+                self.inner.tick(),
+            )?;
             manager.wait_for_transfer(&token, self.inner.tick())?;
             Ok::<(), CudaTensorError>(())
         })();
@@ -329,7 +345,13 @@ impl CudaTensorMemory {
 
     fn download_bytes(&self, tensor: &Tensor) -> Result<Vec<u8>, CudaTensorError> {
         let buffer = managed(tensor)?;
-        let byte_len = tensor.layout().span_bytes();
+        let (offset, end) = checked_tensor_window(
+            tensor.offset_bytes(),
+            tensor.layout().span_bytes(),
+            buffer.len(),
+        )?;
+        let byte_len = end - offset;
+        let device_id = buffer.id.clone();
         let host_id = self.inner.id("d2h");
         let mut manager = self.inner.manager.borrow_mut();
         manager.allocate_pinned(
@@ -338,7 +360,13 @@ impl CudaTensorMemory {
             self.inner.tick(),
         )?;
         let operation = (|| {
-            let token = manager.copy_d2h(&buffer.id, &host_id, byte_len, self.inner.tick())?;
+            let token = manager.copy_d2h_range(
+                &device_id,
+                &host_id,
+                offset,
+                byte_len,
+                self.inner.tick(),
+            )?;
             manager.wait_for_transfer(&token, self.inner.tick())?;
             Ok::<Vec<u8>, CudaTensorError>(manager.read_pinned(
                 &host_id,
