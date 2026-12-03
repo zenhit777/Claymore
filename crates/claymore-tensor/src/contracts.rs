@@ -920,7 +920,6 @@ impl<'a> TensorOp<'a> {
                 if shape.len() != 2 || shape[0] == 0 || shape[1] == 0 {
                     return Err(OpError::ShapeMismatch);
                 }
-                
                 if b.layout().shape() != shape
                     || a_log.layout().shape() != [shape[1]]
                     || dt_bias.layout().shape() != [shape[1]]
