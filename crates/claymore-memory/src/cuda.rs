@@ -481,6 +481,68 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
     }
 }
 
+/// Register a submitted transfer before installing its allocation guards.
+///
+/// If guard installation fails partway through, the pending event is already
+/// owned by the manager. A successful stream synchronization retires that
+/// event and lifts only guards not shared with other pending work. If
+/// synchronization fails, the event remains tracked and every touched
+/// allocation is pinned while the manager is poisoned.
+fn register_transfer_with_guards<S: CudaStreamOps, E>(
+    pending: &mut Vec<PendingTransfer<E>>,
+    transfer: PendingTransfer<E>,
+    stream: &S,
+    policy: &mut MemoryOrchestrator,
+    tick: u64,
+    poisoned: &mut bool,
+) -> Result<(), CudaMemoryError> {
+    let transfer_id = transfer.id;
+    let allocation_ids = transfer.allocation_ids.clone();
+    pending.push(transfer);
+
+    for (index, id) in allocation_ids.iter().enumerate() {
+        if let Err(original_error) = mark_launch_guard(policy, id, IN_FLIGHT, index) {
+            match synchronize_stream(stream) {
+                Ok(()) => {
+                    let position = pending
+                        .iter()
+                        .position(|item| item.id == transfer_id)
+                        .expect("newly registered transfer remains pending");
+                    let retired = pending.remove(position);
+                    retired.completed.store(true, Ordering::Release);
+
+                    for completed_id in &allocation_ids {
+                        let still_in_flight = pending.iter().any(|other| {
+                            other
+                                .allocation_ids
+                                .iter()
+                                .any(|pending_id| pending_id == completed_id)
+                        });
+                        if !still_in_flight {
+                            if let Err(error) = policy.mark_in_flight_until(completed_id, tick) {
+                                *poisoned = true;
+                                for id in &allocation_ids {
+                                    let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
+                                }
+                                return Err(error.into());
+                            }
+                        }
+                    }
+                    return Err(original_error.into());
+                }
+                Err(sync_error) => {
+                    *poisoned = true;
+                    for touched_id in &allocation_ids {
+                        let _ = policy.mark_in_flight_until(touched_id, IN_FLIGHT);
+                    }
+                    return Err(sync_error.into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn release_and_confirm<B: CudaBufferRelease>(
     buffer: &mut B,
     policy: &mut MemoryOrchestrator,
@@ -840,20 +902,21 @@ impl CudaMemoryManager {
             }
             return Err(error.into());
         }
-        self.transfers
-            .policy
-            .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
-        self.transfers
-            .policy
-            .mark_in_flight_until(device_id, IN_FLIGHT)?;
         let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
         let completed = Arc::new(AtomicBool::new(false));
-        self.transfers.pending.push(PendingTransfer {
-            id: transfer_id,
-            allocation_ids: allocation_ids.clone(),
-            event,
-            completed: Arc::clone(&completed),
-        });
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
         self.transfers.policy.touch(pinned_id, tick)?;
         self.transfers.policy.touch(device_id, tick)?;
         Ok(TransferToken {
@@ -902,20 +965,21 @@ impl CudaMemoryManager {
             }
             return Err(error.into());
         }
-        self.transfers
-            .policy
-            .mark_in_flight_until(device_id, IN_FLIGHT)?;
-        self.transfers
-            .policy
-            .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
         let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
         let completed = Arc::new(AtomicBool::new(false));
-        self.transfers.pending.push(PendingTransfer {
-            id: transfer_id,
-            allocation_ids: allocation_ids.clone(),
-            event,
-            completed: Arc::clone(&completed),
-        });
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
         self.transfers.policy.touch(device_id, tick)?;
         self.transfers.policy.touch(pinned_id, tick)?;
         Ok(TransferToken {
