@@ -2680,6 +2680,110 @@ mod tests {
     }
 
     #[test]
+    fn cuda_grid_contract_matches_rotary_and_attention_launch_axes() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RotaryEmbed {
+                tokens: CUDA_GRID_Y_MAX + 1,
+                heads: 1,
+                head_dim: 64,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: CUDA_GRID_Y_MAX + 1,
+                maximum: CUDA_GRID_Y_MAX,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RotaryEmbed {
+                tokens: 2,
+                heads: CUDA_GRID_X_MAX,
+                head_dim: 64,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: CUDA_GRID_Y_MAX + 1,
+                key_tokens: 1,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: CUDA_GRID_Y_MAX + 1,
+                maximum: CUDA_GRID_Y_MAX,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: 2,
+                key_tokens: 1,
+                heads: CUDA_GRID_X_MAX,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn cuda_linear_grid_contract_uses_the_kernel_tile_width() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Linear {
+                tokens: 1,
+                in_features: 1,
+                out_features: CUDA_GRID_X_MAX * 64,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Linear {
+                tokens: 1,
+                in_features: 1,
+                out_features: (CUDA_GRID_X_MAX + 1) * 64,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "x",
+                blocks: CUDA_GRID_X_MAX + 1,
+                maximum: CUDA_GRID_X_MAX,
+            })
+        );
+    }
+
+    #[test]
+    fn cuda_attention_contract_enforces_shared_memory_key_limit() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: 1,
+                key_tokens: 6144,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: 1,
+                key_tokens: 6145,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "attention_key_tokens",
+                value: 6145,
+                maximum: 6144,
+            })
+        );
+    }
+
+    #[test]
     fn scale_factor_shape_is_validated_and_explained() {
         let (dispatcher, device) = dispatcher();
         let input = host_tensor(&device, vec![2, 3], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
