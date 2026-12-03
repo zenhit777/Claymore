@@ -28,6 +28,16 @@ use crate::{CudaMemoryError, CudaMemoryManager, EvictionPolicy, MemoryBudgets, M
 /// Dtype-neutral backend identifier used in dispatch plans and error messages.
 pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 
+/// Release temporary pinned staging when an operation fails. The cleanup
+/// attempt is deliberately best-effort: if the manager cannot prove that a
+/// transfer is quiescent, its release path retains the allocation and guards.
+fn cleanup_staging_on_error<T, E>(result: Result<T, E>, cleanup: impl FnOnce()) -> Result<T, E> {
+    if result.is_err() {
+        cleanup();
+    }
+    result
+}
+
 #[derive(Debug, Error)]
 pub enum CudaTensorError {
     #[error(transparent)]
@@ -275,10 +285,19 @@ impl CudaTensorMemory {
             u64::try_from(bytes.len()).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
         let mut manager = self.inner.manager.borrow_mut();
         manager.allocate_pinned(host_id.clone(), byte_len, self.inner.tick())?;
-        manager.write_pinned(&host_id, 0, bytes, self.inner.tick())?;
-        let device_id = managed(tensor)?.id.clone();
-        let token = manager.copy_h2d(&host_id, &device_id, bytes.len(), self.inner.tick())?;
-        manager.wait_for_transfer(&token, self.inner.tick())?;
+        let operation = (|| {
+            manager.write_pinned(&host_id, 0, bytes, self.inner.tick())?;
+            let device_id = managed(tensor)?.id.clone();
+            let token = manager.copy_h2d(&host_id, &device_id, bytes.len(), self.inner.tick())?;
+            manager.wait_for_transfer(&token, self.inner.tick())?;
+            Ok::<(), CudaTensorError>(())
+        })();
+        cleanup_staging_on_error(operation, || {
+            // If a transfer is still in flight or the manager is poisoned,
+            // release refuses to free the staging allocation and keeps it
+            // tracked for safe manager shutdown.
+            let _ = manager.release(&host_id, self.inner.tick());
+        })?;
         manager.release(&host_id, self.inner.tick())?;
         Ok(())
     }
@@ -293,9 +312,21 @@ impl CudaTensorMemory {
             u64::try_from(byte_len).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?,
             self.inner.tick(),
         )?;
-        let token = manager.copy_d2h(&buffer.id, &host_id, byte_len, self.inner.tick())?;
-        manager.wait_for_transfer(&token, self.inner.tick())?;
-        let bytes = manager.read_pinned(&host_id, 0, byte_len, self.inner.tick())?;
+        let operation = (|| {
+            let token = manager.copy_d2h(&buffer.id, &host_id, byte_len, self.inner.tick())?;
+            manager.wait_for_transfer(&token, self.inner.tick())?;
+            Ok::<Vec<u8>, CudaTensorError>(manager.read_pinned(
+                &host_id,
+                0,
+                byte_len,
+                self.inner.tick(),
+            )?)
+        })();
+        let bytes = cleanup_staging_on_error(operation, || {
+            // A failed wait may mean DMA is still active. The manager's
+            // release path waits for tracked work and refuses unsafe frees.
+            let _ = manager.release(&host_id, self.inner.tick());
+        })?;
         manager.release(&host_id, self.inner.tick())?;
         Ok(bytes)
     }
