@@ -1021,8 +1021,14 @@ impl CudaMemoryManager {
             .get_mut(device_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
         // SAFETY: both allocations stay owned by this manager until the event completes.
-        let copy_result =
-            unsafe { destination.copy_from_pinned_range_async(source, device_offset, bytes, &self.transfer_stream) };
+        let copy_result = unsafe {
+            destination.copy_from_pinned_range_async(
+                source,
+                device_offset,
+                bytes,
+                &self.transfer_stream,
+            )
+        };
         if let Err(error) = copy_result {
             return Err(recover_transfer_submission_failure(
                 &self.transfer_stream,
@@ -1174,8 +1180,14 @@ impl CudaMemoryManager {
             .get_mut(pinned_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
         // SAFETY: both allocations stay owned by this manager until the event completes.
-        let copy_result =
-            unsafe { source.copy_to_pinned_range_async(destination, device_offset, bytes, &self.transfer_stream) };
+        let copy_result = unsafe {
+            source.copy_to_pinned_range_async(
+                destination,
+                device_offset,
+                bytes,
+                &self.transfer_stream,
+            )
+        };
         if let Err(error) = copy_result {
             return Err(recover_transfer_submission_failure(
                 &self.transfer_stream,
