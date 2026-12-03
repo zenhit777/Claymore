@@ -2520,6 +2520,15 @@ mod tests {
     }
 
     #[test]
+    fn output_shape_element_count_rejects_product_overflow() {
+        assert_eq!(checked_shape_numel(&[2, 3]), Ok(6));
+        assert_eq!(
+            checked_shape_numel(&[usize::MAX, 2]),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
     fn doubled_output_width_rejects_usize_overflow() {
         assert_eq!(checked_double_width(3), Ok(6));
         assert_eq!(
