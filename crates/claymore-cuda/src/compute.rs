@@ -696,6 +696,7 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
+        validate_nonnegative_finite(epsilon, "RMSNorm epsilon")?;
         let (rows64, width64) = checked_last_dim(rows, width)?;
         let grid = grid_for(rows64, 1, CUDA_GRID_X_MAX)?;
         let params = [
