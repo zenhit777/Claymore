@@ -437,6 +437,12 @@ fn checked_recurrent_commit_output_elements(
         .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
 }
 
+fn checked_shape_bytes(shape: &[usize], dtype: DType) -> Result<usize, OpError> {
+    checked_shape_numel(shape)?
+        .checked_mul(dtype.element_size_bytes())
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
 fn checked_shape_numel(shape: &[usize]) -> Result<usize, OpError> {
     shape.iter().try_fold(1usize, |numel, dimension| {
         numel
@@ -1100,11 +1106,13 @@ impl<'a> TensorOp<'a> {
             | TensorOp::RouterTopKClover { .. } => DType::F32,
             _ => dtype,
         };
+        let shape = self.output_shape()?;
+        checked_shape_bytes(&shape, output_dtype)?;
         Ok(ValidatedOp {
             kind: self.kind(),
             dtype,
             output_dtype,
-            shape: self.output_shape()?,
+            shape,
             input_tier: inputs[primary].storage().tier(),
             output_tier: inputs[primary].storage().tier(),
             layout: LayoutRequirement::Contiguous,
