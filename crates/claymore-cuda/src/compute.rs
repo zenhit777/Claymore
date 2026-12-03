@@ -3080,6 +3080,25 @@ mod tests {
     }
 
     #[test]
+    fn generic_scalar_parameters_match_tensor_contracts() {
+        assert!(validate_nonnegative_finite(0.0, "epsilon").is_ok());
+        assert!(validate_nonnegative_finite(1e-5, "epsilon").is_ok());
+        for value in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(validate_nonnegative_finite(value, "epsilon").is_err());
+        }
+
+        assert!(validate_positive_finite(1.0, "soft cap").is_ok());
+        for value in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(validate_positive_finite(value, "soft cap").is_err());
+        }
+
+        assert!(validate_finite(-1.0, "embedding scale").is_ok());
+        assert!(validate_finite(0.0, "embedding scale").is_ok());
+        assert!(validate_finite(f32::NAN, "embedding scale").is_err());
+        assert!(validate_finite(f32::INFINITY, "embedding scale").is_err());
+    }
+
+    #[test]
     fn row_per_block_launch_grids_reject_cuda_axis_overflow() {
         let too_many = usize::try_from(CUDA_GRID_X_MAX)
             .expect("CUDA grid limit fits usize")
