@@ -213,7 +213,9 @@ impl CudaTensorMemory {
 
     /// Identity of the policy/backend allocation backing a managed tensor.
     pub fn buffer_id(&self, tensor: &Tensor) -> Result<String, CudaTensorError> {
-        Ok(managed(tensor)?.id.clone())
+        let buffer = managed(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
+        Ok(buffer.id.clone())
     }
 
     pub fn usage_bytes(&self, tier: MemoryTier) -> u64 {
@@ -332,6 +334,7 @@ impl CudaTensorMemory {
     fn upload_bytes(&self, tensor: &Tensor, bytes: &[u8]) -> Result<(), CudaTensorError> {
         validate_contiguous_transfer_layout(tensor.layout())?;
         let buffer = managed(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
         let (offset, end) = checked_tensor_window(
             tensor.offset_bytes(),
             tensor.layout().span_bytes(),
