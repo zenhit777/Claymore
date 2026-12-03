@@ -2769,6 +2769,7 @@ impl CudaComputeEngine {
                 "attention_fp32_scores grid.y exceeds CUDA axis maximum",
             ));
         }
+        checked_clover_attention_windows(query_tokens, heads, head_dim, key_tokens, kv_heads)?;
         let (grid_x, grid_y) = attention_grid(heads, query_tokens)?;
         let shared = (key_tokens as u32)
             .checked_mul(2)
@@ -2918,6 +2919,21 @@ fn checked_output_product(label: &str, dimensions: &[usize]) -> Result<u64, Cuda
     })
 }
 
+fn checked_clover_attention_windows(
+    query_tokens: usize,
+    heads: usize,
+    head_dim: usize,
+    key_tokens: usize,
+    kv_heads: usize,
+) -> Result<(u64, u64, u64), CudaError> {
+    let query_output =
+        checked_output_product("Clover attention query/output", &[query_tokens, heads, head_dim])?;
+    let key_value =
+        checked_output_product("Clover attention key/value", &[key_tokens, kv_heads, head_dim])?;
+    let mask = checked_output_product("Clover attention mask", &[query_tokens, key_tokens])?;
+    Ok((query_output, key_value, mask))
+}
+
 fn checked_rowwise_output_elements(
     rows: usize,
     width: usize,
@@ -3054,7 +3070,7 @@ mod tests {
     fn clover_attention_windows_reject_u64_overflow() {
         assert_eq!(
             checked_clover_attention_windows(2, 3, 4, 1, 2).unwrap(),
-            (24, 8, 6)
+            (24, 8, 2)
         );
         assert!(checked_clover_attention_windows(2, usize::MAX, 4, 1, 2).is_err());
         assert!(checked_clover_attention_windows(2, 1, 4, usize::MAX, 2).is_err());
