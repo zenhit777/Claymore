@@ -300,28 +300,41 @@ fn synchronize_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
 /// If stream quiescence cannot be proven, fail closed: poison the manager,
 /// retain the source allocation's in-flight guard, and intentionally leak the
 /// temporary pinned buffer rather than risk a DMA use-after-free.
+struct RouterPreflightRecovery<'a> {
+    staging_id: &'a str,
+    logits_id: &'a str,
+    policy: &'a mut MemoryOrchestrator,
+    poisoned: &'a mut bool,
+    tick: u64,
+}
+
 fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
     stream: &S,
     mut staging: B,
-    staging_id: &str,
-    logits_id: &str,
-    policy: &mut MemoryOrchestrator,
-    poisoned: &mut bool,
-    tick: u64,
+    recovery: RouterPreflightRecovery<'_>,
     original_error: CudaError,
 ) -> CudaMemoryError {
     match synchronize_stream(stream) {
-        Ok(()) => match release_and_confirm(&mut staging, policy, staging_id, tick) {
+        Ok(()) => match release_and_confirm(
+            &mut staging,
+            recovery.policy,
+            recovery.staging_id,
+            recovery.tick,
+        ) {
             Ok(_) => original_error.into(),
             Err(error) => error,
         },
         Err(sync_error) => {
-            *poisoned = true;
-            if policy.allocation(logits_id).is_some() {
-                let _ = policy.mark_in_flight_until(logits_id, IN_FLIGHT);
+            *recovery.poisoned = true;
+            if recovery.policy.allocation(recovery.logits_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.logits_id, IN_FLIGHT);
             }
-            if policy.allocation(staging_id).is_some() {
-                let _ = policy.mark_in_flight_until(staging_id, IN_FLIGHT);
+            if recovery.policy.allocation(recovery.staging_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.staging_id, IN_FLIGHT);
             }
             std::mem::forget(staging);
             sync_error.into()
@@ -922,11 +935,13 @@ impl CudaMemoryManager {
                 return Err(recover_router_preflight_failure(
                     &self.transfer_stream,
                     staging,
-                    &staging_id,
-                    logits_id,
-                    &mut self.transfers.policy,
-                    &mut self.poisoned,
-                    tick,
+                    RouterPreflightRecovery {
+                        staging_id: &staging_id,
+                        logits_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
                     error,
                 ));
             }
@@ -937,11 +952,13 @@ impl CudaMemoryManager {
                 return Err(recover_router_preflight_failure(
                     &self.transfer_stream,
                     staging,
-                    &staging_id,
-                    logits_id,
-                    &mut self.transfers.policy,
-                    &mut self.poisoned,
-                    tick,
+                    RouterPreflightRecovery {
+                        staging_id: &staging_id,
+                        logits_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
                     error,
                 ));
             }
@@ -950,24 +967,28 @@ impl CudaMemoryManager {
             return Err(recover_router_preflight_failure(
                 &self.transfer_stream,
                 staging,
-                &staging_id,
-                logits_id,
-                &mut self.transfers.policy,
-                &mut self.poisoned,
-                tick,
-                error,
+                RouterPreflightRecovery {
+                        staging_id: &staging_id,
+                        logits_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
+                    error,
             ));
         }
         if let Err(error) = event.synchronize() {
             return Err(recover_router_preflight_failure(
                 &self.transfer_stream,
                 staging,
-                &staging_id,
-                logits_id,
-                &mut self.transfers.policy,
-                &mut self.poisoned,
-                tick,
-                error,
+                RouterPreflightRecovery {
+                        staging_id: &staging_id,
+                        logits_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
+                    error,
             ));
         }
         // SAFETY: the event above completed the bounded D2H transfer.
@@ -2249,11 +2270,13 @@ mod tests {
         let error = recover_router_preflight_failure(
             &FakeStream(None),
             DropObserved(Arc::clone(&dropped)),
-            "staging",
-            "logits",
-            &mut policy,
-            &mut poisoned,
-            0,
+            RouterPreflightRecovery {
+                staging_id: "staging",
+                logits_id: "logits",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 0,
+            },
             CudaError::Driver {
                 operation: "cuEventRecord",
                 code: 700,
@@ -2282,11 +2305,13 @@ mod tests {
         let error = recover_router_preflight_failure(
             &FakeStream(Some(719)),
             DropObserved(Arc::clone(&dropped)),
-            "staging",
-            "logits",
-            &mut policy,
-            &mut poisoned,
-            0,
+            RouterPreflightRecovery {
+                staging_id: "staging",
+                logits_id: "logits",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 0,
+            },
             CudaError::Driver {
                 operation: "cuEventSynchronize",
                 code: 722,
