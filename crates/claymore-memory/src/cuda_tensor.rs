@@ -31,11 +31,19 @@ pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 /// Release temporary pinned staging when an operation fails. The cleanup
 /// attempt is deliberately best-effort: if the manager cannot prove that a
 /// transfer is quiescent, its release path retains the allocation and guards.
-fn cleanup_staging_on_error<T, E>(result: Result<T, E>, cleanup: impl FnOnce()) -> Result<T, E> {
-    if result.is_err() {
-        cleanup();
+fn cleanup_staging_on_error<T>(
+    result: Result<T, CudaTensorError>,
+    cleanup: impl FnOnce() -> Result<(), CudaMemoryError>,
+) -> Result<T, CudaTensorError> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(operation_error) => match cleanup() {
+            Ok(()) => Err(operation_error),
+            // A failed cleanup can mean CUDA work is still in flight. Surface
+            // that error rather than hiding the manager's safety state.
+            Err(cleanup_error) => Err(cleanup_error.into()),
+        },
     }
-    result
 }
 
 #[derive(Debug, Error)]
@@ -296,7 +304,7 @@ impl CudaTensorMemory {
             // If a transfer is still in flight or the manager is poisoned,
             // release refuses to free the staging allocation and keeps it
             // tracked for safe manager shutdown.
-            let _ = manager.release(&host_id, self.inner.tick());
+            manager.release(&host_id, self.inner.tick()).map(|_| ())
         })?;
         manager.release(&host_id, self.inner.tick())?;
         Ok(())
@@ -325,7 +333,7 @@ impl CudaTensorMemory {
         let bytes = cleanup_staging_on_error(operation, || {
             // A failed wait may mean DMA is still active. The manager's
             // release path waits for tracked work and refuses unsafe frees.
-            let _ = manager.release(&host_id, self.inner.tick());
+            manager.release(&host_id, self.inner.tick()).map(|_| ())
         })?;
         manager.release(&host_id, self.inner.tick())?;
         Ok(bytes)
