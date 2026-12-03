@@ -145,7 +145,7 @@ fn validate_fresh_output_allocation(
     input_ids: &[&str],
     output_id: &str,
 ) -> Result<(), CudaMemoryError> {
-    if input_ids.iter().any(|input_id| *input_id == output_id) {
+    if input_ids.contains(&output_id) {
         return Err(CudaMemoryError::OutputAliasesInput(output_id.to_owned()));
     }
     Ok(())
