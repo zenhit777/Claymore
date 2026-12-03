@@ -1039,7 +1039,6 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
-        validate_attention_scale(scale)?;
         if query_tokens == 0 || key_tokens == 0 || heads == 0 || kv_heads == 0 || head_dim == 0 {
             return Err(invalid("attention dimensions must be non-zero"));
         }
@@ -2720,6 +2719,7 @@ impl CudaComputeEngine {
         stream: &CudaStream,
     ) -> Result<(), CudaError> {
         self.prepare(stream)?;
+        validate_attention_scale(scale)?;
         if query_tokens == 0 || key_tokens == 0 || heads == 0 || kv_heads == 0 || head_dim == 0 {
             return Err(invalid("attention_fp32_scores dimensions must be non-zero"));
         }
