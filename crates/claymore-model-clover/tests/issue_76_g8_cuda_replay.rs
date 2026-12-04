@@ -1122,8 +1122,8 @@ fn write_journal(path: &Path, document: &Value) {
 #[test]
 #[ignore = "requires the authentic pinned checkpoint, the G8.1 dump and a CUDA device"]
 fn g8_cuda_forced_layer_replay() {
-    let code_sha = env::var("CODE_SHA")
-        .expect("CODE_SHA must be set by the issue #76 campaign script");
+    let code_sha =
+        env::var("CODE_SHA").expect("CODE_SHA must be set by the issue #76 campaign script");
     assert_eq!(
         code_sha.len(),
         40,

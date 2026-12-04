@@ -110,7 +110,6 @@ pub struct CloverCudaBackend {
     attention_dtype: CloverAttentionDtype,
 }
 
-
 /// Scatter one row tile returned by `TensorOp::Linear` into a token-major
 /// projection output. The kernel result is `[tokens, rows]`; concatenating
 /// successive tiles would instead produce tile-major order whenever tokens > 1.
@@ -1381,7 +1380,6 @@ impl CloverGraphBackend for CloverCudaBackend {
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod tests {
