@@ -485,7 +485,7 @@ fn managed(tensor: &Tensor) -> Result<&ManagedCudaBuffer, CudaTensorError> {
         .ok_or(CudaTensorError::ForeignBuffer)
 }
 
-const CUDA_OPS: [OpSupport; 44] = {
+const CUDA_OPS: [OpSupport; 56] = {
     const fn entry(kind: OpKind, dtype: DType) -> OpSupport {
         OpSupport {
             kind,
@@ -545,6 +545,19 @@ const CUDA_OPS: [OpSupport; 44] = {
         entry(OpKind::SiluMulUp, DType::F32),
         entry(OpKind::SiluMulUp, DType::BF16),
         entry(OpKind::RouterTopKClover, DType::F32),
+        // Clover tensor-dtype-preserving primitives.
+        entry(OpKind::RmsNormZeroCentered, DType::F32),
+        entry(OpKind::RmsNormZeroCentered, DType::BF16),
+        entry(OpKind::RotaryEmbedPartial, DType::F32),
+        entry(OpKind::RotaryEmbedPartial, DType::BF16),
+        entry(OpKind::AttentionFp32Scores, DType::F32),
+        entry(OpKind::AttentionFp32Scores, DType::BF16),
+        entry(OpKind::AttentionOutputGate, DType::F32),
+        entry(OpKind::AttentionOutputGate, DType::BF16),
+        entry(OpKind::Sigmoid, DType::F32),
+        entry(OpKind::Sigmoid, DType::BF16),
+        entry(OpKind::Mul, DType::F32),
+        entry(OpKind::Mul, DType::BF16),
     ]
 };
 
@@ -655,6 +668,34 @@ pub enum CudaTensorTask {
         input: Tensor,
         factor: f32,
     },
+    RmsNormZeroCentered {
+        input: Tensor,
+        scale: Tensor,
+        epsilon: f32,
+    },
+    RotaryEmbedPartial {
+        input: Tensor,
+        cos: Tensor,
+        sin: Tensor,
+    },
+    AttentionFp32Scores {
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        mask: Option<Tensor>,
+        scale: f32,
+    },
+    AttentionOutputGate {
+        attention: Tensor,
+        gate: Tensor,
+    },
+    Sigmoid {
+        input: Tensor,
+    },
+    Mul {
+        lhs: Tensor,
+        rhs: Tensor,
+    },
 }
 
 impl CudaTensorTask {
@@ -695,6 +736,36 @@ impl CudaTensorTask {
                 input,
                 factor: *factor,
             },
+            CudaTensorTask::RmsNormZeroCentered {
+                input,
+                scale,
+                epsilon,
+            } => TensorOp::RmsNormZeroCentered {
+                input,
+                scale,
+                epsilon: *epsilon,
+            },
+            CudaTensorTask::RotaryEmbedPartial { input, cos, sin } => {
+                TensorOp::RotaryEmbedPartial { input, cos, sin }
+            }
+            CudaTensorTask::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask,
+                scale,
+            } => TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask: mask.as_ref(),
+                scale: *scale,
+            },
+            CudaTensorTask::AttentionOutputGate { attention, gate } => {
+                TensorOp::AttentionOutputGate { attention, gate }
+            }
+            CudaTensorTask::Sigmoid { input } => TensorOp::Sigmoid { input },
+            CudaTensorTask::Mul { lhs, rhs } => TensorOp::Mul { lhs, rhs },
         }
     }
 }
@@ -888,7 +959,7 @@ mod tests {
         // primitives (GDN stages, SiLU activations, the Clover router) have
         // dedicated kernels; every OpKind in the registry is now dispatchable
         // on this backend.
-        const CUDA_KINDS: [OpKind; 26] = [
+        const CUDA_KINDS: [OpKind; 32] = [
             OpKind::Add,
             OpKind::MatMul,
             OpKind::SoftmaxLastDim,
@@ -915,6 +986,12 @@ mod tests {
             OpKind::RmsNormSiluGate,
             OpKind::SiluMulUp,
             OpKind::RouterTopKClover,
+            OpKind::RmsNormZeroCentered,
+            OpKind::RotaryEmbedPartial,
+            OpKind::AttentionFp32Scores,
+            OpKind::AttentionOutputGate,
+            OpKind::Sigmoid,
+            OpKind::Mul,
         ];
         assert_eq!(
             CUDA_KINDS.len(),

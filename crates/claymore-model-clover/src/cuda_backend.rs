@@ -1,0 +1,1290 @@
+//! Integrated CUDA execution backend for the Clover graph.
+//!
+//! This adapter is feature-gated by `cuda-driver`. Every mathematical
+//! operator is dispatched through `claymore-memory`'s
+//! `CudaTensorBackend`/`TensorDispatcher`; no raw kernel pointer, private CUDA
+//! allocation, or unmanaged event is used here.
+//!
+//! Residency and transfer rules:
+//!
+//! * checkpoint matrices are read through
+//!   `CloverCheckpointInventory::read_bf16_range` in at most 8 MiB chunks;
+//! * a dense projection materializes only one bounded row tile of its matrix
+//!   at a time, so neither the complete checkpoint nor the complete vocabulary
+//!   matrix is ever resident;
+//! * the same rule applies to routed/shared expert matrices, one expert at a
+//!   time;
+//! * the host is used for input/output/state injection, for mask/table and
+//!   interleaved-projection composition that has no tensor-operation contract,
+//!   and for the MoE accumulator. The MoE accumulator is deliberately a host
+//!   transfer because the pinned contract requires a per-pair BF16 rounding
+//!   of the route-weighted down projection before FP32 accumulation;
+//! * clean GDN and KV state is injected/inspected on the host and uploaded
+//!   through the shared CUDA memory owner for each operation.
+//!
+//! The VRAM budget is the admission budget supplied in
+//! [`CloverCudaBackendOptions`]. Temporary tensors are dropped at the end of
+//! each operation, so the backend keeps at most one bounded weight tile plus
+//! the current layer's activations resident.
+
+use std::collections::BTreeMap;
+
+use claymore_checkpoint::safetensors::MAX_CHUNK_BYTES;
+use claymore_memory::{CudaTensorBackend, CudaTensorMemory, EvictionPolicy, MemoryBudgets};
+use claymore_tensor::{
+    full_attention_mask, rope_tables_partial, Bf16, ExecutionRequest, GdnDimensions,
+    GdnOutputDType, Tensor, TensorDispatcher, TensorOp,
+};
+
+use crate::cpu_backend::{CloverAttentionDtype, EMBED_TENSOR, FINAL_NORM_TENSOR, LM_HEAD_TENSOR};
+use crate::{
+    CloverActivation, CloverCheckpointInventory, CloverConfig, CloverGraphBackend, CloverNormKind,
+    CloverRoutingPlan, LayerType,
+};
+
+/// Maximum number of BF16 elements read from the checkpoint in one call.
+const CHECKPOINT_CHUNK_ELEMENTS: usize = MAX_CHUNK_BYTES / 2;
+
+/// Maximum number of rows of one dense matrix resident in VRAM at once.
+const MATRIX_TILE_ROWS: usize = 1024;
+
+/// Options for the CUDA Clover backend.
+#[derive(Debug, Clone)]
+pub struct CloverCudaBackendOptions {
+    /// Admission budgets used by the shared CUDA memory manager.
+    pub budgets: MemoryBudgets,
+    /// Eviction policy used by the shared CUDA memory manager.
+    pub eviction: EvictionPolicy,
+    /// CUDA device ordinal.
+    pub device_ordinal: u32,
+    /// Attention dtype contract. `F32` is the runtime default.
+    pub attention_dtype: CloverAttentionDtype,
+}
+
+impl Default for CloverCudaBackendOptions {
+    fn default() -> Self {
+        Self {
+            budgets: MemoryBudgets {
+                vram_soft_bytes: 16 * 1024 * 1024 * 1024,
+                vram_hard_bytes: 20 * 1024 * 1024 * 1024,
+                host_bytes: 8 * 1024 * 1024 * 1024,
+                pinned_host_bytes: 1024 * 1024 * 1024,
+                expert_cache_target_bytes: 4 * 1024 * 1024 * 1024,
+                expert_cache_max_bytes: 8 * 1024 * 1024 * 1024,
+            },
+            eviction: EvictionPolicy::Lru,
+            device_ordinal: 0,
+            attention_dtype: CloverAttentionDtype::F32,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct GdnState {
+    conv_history: Vec<f32>,
+    ssm_state: Vec<f32>,
+    committed_tokens: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+struct KvState {
+    keys: Vec<f32>,
+    values: Vec<f32>,
+    tokens: usize,
+}
+
+/// Integrated CUDA backend for the Clover decoder.
+pub struct CloverCudaBackend {
+    config: CloverConfig,
+    inventory: CloverCheckpointInventory,
+    memory: CudaTensorMemory,
+    dispatcher: TensorDispatcher,
+    gdn: Vec<Option<GdnState>>,
+    kv: Vec<Option<KvState>>,
+    gdn_dims: GdnDimensions,
+    gdn_channels: usize,
+    gdn_key_width: usize,
+    gdn_value_width: usize,
+    kernel_width: usize,
+    eps: f32,
+    attention_dtype: CloverAttentionDtype,
+}
+
+impl CloverCudaBackend {
+    /// Construct the backend over a validated checkpoint inventory.
+    pub fn new(
+        config: &CloverConfig,
+        inventory: CloverCheckpointInventory,
+        options: CloverCudaBackendOptions,
+    ) -> Result<Self, String> {
+        let gdn_dims = GdnDimensions {
+            key_heads: config.linear_num_key_heads,
+            value_heads: config.linear_num_value_heads,
+            key_dim: config.linear_key_head_dim,
+            value_dim: config.linear_value_head_dim,
+        };
+        let gdn_key_width = config
+            .linear_num_key_heads
+            .checked_mul(config.linear_key_head_dim)
+            .ok_or("GDN key geometry overflow")?;
+        let gdn_value_width = config
+            .linear_num_value_heads
+            .checked_mul(config.linear_value_head_dim)
+            .ok_or("GDN value geometry overflow")?;
+        let gdn_channels = gdn_key_width
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(gdn_value_width))
+            .ok_or("GDN channel geometry overflow")?;
+        if config.linear_conv_kernel_dim < 2 {
+            return Err("GDN convolution kernel width must be at least two".to_owned());
+        }
+        let memory =
+            CudaTensorMemory::new(options.device_ordinal, options.budgets, options.eviction)
+                .map_err(|error| error.to_string())?;
+        let dispatcher = TensorDispatcher::new(vec![Box::new(CudaTensorBackend::new(&memory))]);
+        let mut gdn = Vec::with_capacity(config.layer_types.len());
+        let mut kv = Vec::with_capacity(config.layer_types.len());
+        for layer_type in &config.layer_types {
+            match layer_type {
+                LayerType::LinearAttention => {
+                    gdn.push(Some(GdnState {
+                        conv_history: vec![0.0; gdn_channels * (config.linear_conv_kernel_dim - 1)],
+                        ssm_state: vec![
+                            0.0;
+                            gdn_dims.value_heads * gdn_dims.value_dim * gdn_dims.key_dim
+                        ],
+                        committed_tokens: 0,
+                    }));
+                    kv.push(None);
+                }
+                LayerType::FullAttention => {
+                    gdn.push(None);
+                    kv.push(Some(KvState::default()));
+                }
+            }
+        }
+        Ok(Self {
+            config: config.clone(),
+            inventory,
+            memory,
+            dispatcher,
+            gdn,
+            kv,
+            gdn_dims,
+            gdn_channels,
+            gdn_key_width,
+            gdn_value_width,
+            kernel_width: config.linear_conv_kernel_dim,
+            eps: config.rms_norm_eps as f32,
+            attention_dtype: options.attention_dtype,
+        })
+    }
+
+    /// The shared CUDA memory owner used by this backend.
+    pub fn memory(&self) -> &CudaTensorMemory {
+        &self.memory
+    }
+
+    /// Clean convolution history of one GDN layer.
+    pub fn gdn_conv_history(&self, layer: usize) -> &[f32] {
+        self.gdn
+            .get(layer)
+            .and_then(Option::as_ref)
+            .map(|state| state.conv_history.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Clean recurrent state of one GDN layer.
+    pub fn gdn_ssm_state(&self, layer: usize) -> &[f32] {
+        self.gdn
+            .get(layer)
+            .and_then(Option::as_ref)
+            .map(|state| state.ssm_state.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Cached prefix keys and values of one full-attention layer.
+    pub fn kv_cache(&self, layer: usize) -> (&[f32], &[f32]) {
+        match self.kv.get(layer).and_then(Option::as_ref) {
+            Some(state) => (state.keys.as_slice(), state.values.as_slice()),
+            None => (&[], &[]),
+        }
+    }
+
+    /// Number of tokens cached for one full-attention layer.
+    pub fn cached_kv_tokens(&self, layer: usize) -> usize {
+        self.kv
+            .get(layer)
+            .and_then(Option::as_ref)
+            .map_or(0, |state| state.tokens)
+    }
+
+    /// Number of tokens causally committed into one GDN layer.
+    pub fn gdn_committed_tokens(&self, layer: usize) -> usize {
+        self.gdn
+            .get(layer)
+            .and_then(Option::as_ref)
+            .map_or(0, |state| state.committed_tokens)
+    }
+
+    /// Inject clean GDN state for one layer.
+    pub fn load_gdn_state(
+        &mut self,
+        layer: usize,
+        conv_history: &[f32],
+        ssm_state: &[f32],
+        committed_tokens: usize,
+    ) -> Result<(), String> {
+        let state = self
+            .gdn
+            .get_mut(layer)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
+        let conv_width = self.gdn_channels * (self.kernel_width - 1);
+        let ssm_width = self.gdn_dims.value_heads * self.gdn_dims.value_dim * self.gdn_dims.key_dim;
+        if conv_history.len() != conv_width {
+            return Err(format!(
+                "conv history holds {} values, expected {conv_width}",
+                conv_history.len()
+            ));
+        }
+        if ssm_state.len() != ssm_width {
+            return Err(format!(
+                "recurrent state holds {} values, expected {ssm_width}",
+                ssm_state.len()
+            ));
+        }
+        state.conv_history.copy_from_slice(conv_history);
+        state.ssm_state.copy_from_slice(ssm_state);
+        state.committed_tokens = committed_tokens;
+        Ok(())
+    }
+
+    /// Inject the prefix KV cache of one full-attention layer.
+    pub fn load_kv_cache(
+        &mut self,
+        layer: usize,
+        keys: &[f32],
+        values: &[f32],
+        tokens: usize,
+    ) -> Result<(), String> {
+        let state = self
+            .kv
+            .get_mut(layer)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
+        let row_width = self
+            .config
+            .num_key_value_heads
+            .checked_mul(self.config.head_dim)
+            .ok_or("KV row width overflow")?;
+        let expected = tokens
+            .checked_mul(row_width)
+            .ok_or("KV cache length overflow")?;
+        if keys.len() != expected || values.len() != expected {
+            return Err(format!(
+                "KV cache mismatch: keys={}, values={}, expected {expected} for {tokens} tokens",
+                keys.len(),
+                values.len()
+            ));
+        }
+        state.keys = keys.to_vec();
+        state.values = values.to_vec();
+        state.tokens = tokens;
+        Ok(())
+    }
+
+    fn exec(&self, op: TensorOp<'_>) -> Result<Tensor, String> {
+        self.dispatcher
+            .execute(&ExecutionRequest::new(op))
+            .map_err(|error| error.to_string())
+    }
+
+    fn upload_bf16(&self, shape: Vec<usize>, values: &[Bf16]) -> Result<Tensor, String> {
+        self.memory
+            .upload_bf16(shape, values)
+            .map_err(|error| error.to_string())
+    }
+
+    fn upload_f32(&self, shape: Vec<usize>, values: &[f32]) -> Result<Tensor, String> {
+        self.memory
+            .upload_f32(shape, values)
+            .map_err(|error| error.to_string())
+    }
+
+    fn download_bf16(&self, tensor: &Tensor) -> Result<Vec<Bf16>, String> {
+        self.memory
+            .download_bf16(tensor)
+            .map_err(|error| error.to_string())
+    }
+
+    fn download_f32(&self, tensor: &Tensor) -> Result<Vec<f32>, String> {
+        self.memory
+            .download_f32(tensor)
+            .map_err(|error| error.to_string())
+    }
+
+    fn tensor_shape(&self, name: &str) -> Result<Vec<usize>, String> {
+        self.inventory
+            .tensor(name)
+            .map(|tensor| tensor.shape.clone())
+            .ok_or_else(|| format!("checkpoint tensor {name} is missing"))
+    }
+
+    /// Read a bounded BF16 range from the checkpoint.
+    fn read_range(&self, name: &str, offset: u64, count: usize) -> Result<Vec<Bf16>, String> {
+        if count > CHECKPOINT_CHUNK_ELEMENTS {
+            return Err("checkpoint read exceeds the 8 MiB chunk bound".to_owned());
+        }
+        Ok(self
+            .inventory
+            .read_bf16_range(name, offset, count)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(Bf16::from_bits)
+            .collect())
+    }
+
+    /// Read a full tensor in bounded chunks. Used only for compact tensors.
+    fn read_compact(&self, name: &str, count: usize) -> Result<Vec<Bf16>, String> {
+        let mut values = Vec::with_capacity(count);
+        let mut offset = 0u64;
+        while offset < count as u64 {
+            let chunk = CHECKPOINT_CHUNK_ELEMENTS.min(count - offset as usize);
+            values.extend(self.read_range(name, offset, chunk)?);
+            offset += chunk as u64;
+        }
+        Ok(values)
+    }
+
+    /// Stream one dense matrix through bounded row tiles and execute each tile
+    /// with the CUDA `Linear` operator.
+    fn linear(&self, name: &str, input: &[Bf16], tokens: usize) -> Result<Vec<Bf16>, String> {
+        let shape = self.tensor_shape(name)?;
+        if shape.len() != 2 {
+            return Err(format!("checkpoint tensor {name} is not a matrix"));
+        }
+        let (out_features, in_features) = (shape[0], shape[1]);
+        if input.len() != tokens * in_features {
+            return Err(format!("input for {name} has the wrong shape"));
+        }
+        // The activation is uploaded once: every row tile consumes the same
+        // input rows, so re-uploading it per tile would multiply the transfer
+        // volume by the number of tiles for no numerical effect.
+        let input_tensor = self.upload_bf16(vec![tokens, in_features], input)?;
+        let mut output = Vec::with_capacity(tokens * out_features);
+        let mut row = 0usize;
+        while row < out_features {
+            let rows = MATRIX_TILE_ROWS
+                .min(out_features - row)
+                .min(CHECKPOINT_CHUNK_ELEMENTS / in_features.max(1));
+            let offset = row
+                .checked_mul(in_features)
+                .and_then(|value| u64::try_from(value).ok())
+                .ok_or("dense matrix offset overflow")?;
+            let weights = self.read_range(name, offset, rows * in_features)?;
+            let weight_tensor = self.upload_bf16(vec![rows, in_features], &weights)?;
+            let result = self.exec(TensorOp::Linear {
+                input: &input_tensor,
+                weight: &weight_tensor,
+            })?;
+            output.extend(self.download_bf16(&result)?);
+            row += rows;
+        }
+        Ok(output)
+    }
+
+    fn layer_prefix(layer: usize) -> String {
+        format!("model.layers.{layer}")
+    }
+
+    fn norm_tensor(layer: usize, kind: CloverNormKind) -> String {
+        let leaf = match kind {
+            CloverNormKind::Input => "input_layernorm.weight",
+            CloverNormKind::PostAttention => "post_attention_layernorm.weight",
+        };
+        format!("{}.{leaf}", Self::layer_prefix(layer))
+    }
+
+    fn activation(&self, tokens: usize, values: Vec<Bf16>) -> Result<CloverActivation, String> {
+        CloverActivation::new(tokens, self.config.hidden_size, values)
+            .map_err(|error| error.to_string())
+    }
+
+    fn zero_centered_norm(
+        &self,
+        rows: &[Bf16],
+        row_count: usize,
+        width: usize,
+        scale_name: &str,
+    ) -> Result<Vec<Bf16>, String> {
+        let scale = self.read_compact(scale_name, width)?;
+        let input = self.upload_bf16(vec![row_count, width], rows)?;
+        let scale_tensor = self.upload_bf16(vec![width], &scale)?;
+        let output = self.exec(TensorOp::RmsNormZeroCentered {
+            input: &input,
+            scale: &scale_tensor,
+            epsilon: self.eps,
+        })?;
+        self.download_bf16(&output)
+    }
+
+    fn rope(
+        &self,
+        data: &[Bf16],
+        tokens: usize,
+        heads: usize,
+        head_dim: usize,
+        positions: &[usize],
+    ) -> Result<Vec<Bf16>, String> {
+        let positions_u32: Vec<u32> = positions
+            .iter()
+            .map(|position| {
+                u32::try_from(*position)
+                    .map_err(|_| format!("position {position} exceeds u32 range"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let (cos, sin) = rope_tables_partial(
+            &positions_u32,
+            head_dim,
+            self.config.rope_parameters.rope_theta,
+            self.config.partial_rotary_factor,
+        )
+        .map_err(|error| error.to_string())?;
+        let rotary_dim = cos.len() / tokens;
+        let cos: Vec<Bf16> = cos.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let sin: Vec<Bf16> = sin.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let input = self.upload_bf16(vec![tokens, heads, head_dim], data)?;
+        let cos_tensor = self.upload_bf16(vec![tokens, rotary_dim], &cos)?;
+        let sin_tensor = self.upload_bf16(vec![tokens, rotary_dim], &sin)?;
+        let output = self.exec(TensorOp::RotaryEmbedPartial {
+            input: &input,
+            cos: &cos_tensor,
+            sin: &sin_tensor,
+        })?;
+        self.download_bf16(&output)
+    }
+
+    /// Execute the GDN projection/convolution/recurrent chain.
+    fn gdn_forward(
+        &mut self,
+        layer: usize,
+        input: &[Bf16],
+        tokens: usize,
+        valid: &[bool],
+        preview: bool,
+    ) -> Result<Vec<Bf16>, String> {
+        let prefix = format!("{}.linear_attn", Self::layer_prefix(layer));
+        let hidden = self.config.hidden_size;
+        let mut masked = input.to_vec();
+        for (token, &is_valid) in valid.iter().enumerate() {
+            if !is_valid {
+                for value in &mut masked[token * hidden..(token + 1) * hidden] {
+                    *value = Bf16::from_f32(0.0);
+                }
+            }
+        }
+        let raw_bf16 = self.linear(&format!("{prefix}.in_proj_qkv.weight"), &masked, tokens)?;
+        let a_bf16 = self.linear(&format!("{prefix}.in_proj_a.weight"), &masked, tokens)?;
+        let b_bf16 = self.linear(&format!("{prefix}.in_proj_b.weight"), &masked, tokens)?;
+        let z_bf16 = self.linear(&format!("{prefix}.in_proj_z.weight"), &masked, tokens)?;
+
+        let raw: Vec<f32> = raw_bf16.iter().map(|value| value.to_f32()).collect();
+        let valid_f32: Vec<f32> = valid
+            .iter()
+            .map(|&value| if value { 1.0 } else { 0.0 })
+            .collect();
+        let valid_tensor = self.upload_f32(vec![tokens], &valid_f32)?;
+
+        let state = self
+            .gdn
+            .get(layer)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
+        let conv_weights: Vec<f32> = self
+            .read_compact(
+                &format!("{prefix}.conv1d.weight"),
+                self.gdn_channels * self.kernel_width,
+            )?
+            .iter()
+            .map(|value| value.to_f32())
+            .collect();
+        let weights_tensor =
+            self.upload_f32(vec![self.gdn_channels, self.kernel_width], &conv_weights)?;
+        let raw_tensor = self.upload_f32(vec![tokens, self.gdn_channels], &raw)?;
+        let history_tensor = self.upload_f32(
+            vec![self.gdn_channels, self.kernel_width - 1],
+            &state.conv_history,
+        )?;
+        let (mixed, next_history) = if preview {
+            let right: Vec<f32> = self
+                .read_compact(
+                    &format!("{prefix}.conv_right_weight"),
+                    self.gdn_channels * (self.kernel_width - 1),
+                )?
+                .iter()
+                .map(|value| value.to_f32())
+                .collect();
+            let right_tensor =
+                self.upload_f32(vec![self.gdn_channels, self.kernel_width - 1], &right)?;
+            let output = self.exec(TensorOp::BlockConvSilu {
+                input: &raw_tensor,
+                clean_history: &history_tensor,
+                causal_weights: &weights_tensor,
+                right_weights: &right_tensor,
+                kernel_width: self.kernel_width,
+                valid: &valid_tensor,
+                output_dtype: GdnOutputDType::BF16,
+            })?;
+            (self.download_f32(&output)?, None)
+        } else {
+            let output = self.exec(TensorOp::CausalConvSilu {
+                input: &raw_tensor,
+                history: &history_tensor,
+                weights: &weights_tensor,
+                kernel_width: self.kernel_width,
+                valid: &valid_tensor,
+                output_dtype: GdnOutputDType::BF16,
+            })?;
+            let flat = self.download_f32(&output)?;
+            let token_values = tokens * self.gdn_channels;
+            if flat.len() < token_values {
+                return Err("GDN convolution output is too short".to_owned());
+            }
+            (
+                flat[..token_values].to_vec(),
+                Some(flat[token_values..].to_vec()),
+            )
+        };
+
+        let mut q = Vec::with_capacity(tokens * self.gdn_key_width);
+        let mut k = Vec::with_capacity(tokens * self.gdn_key_width);
+        let mut v = Vec::with_capacity(tokens * self.gdn_value_width);
+        for token in 0..tokens {
+            let row = &mixed[token * self.gdn_channels..(token + 1) * self.gdn_channels];
+            q.extend_from_slice(&row[..self.gdn_key_width]);
+            k.extend_from_slice(&row[self.gdn_key_width..2 * self.gdn_key_width]);
+            v.extend_from_slice(&row[2 * self.gdn_key_width..]);
+        }
+
+        let a: Vec<f32> = a_bf16.iter().map(|value| value.to_f32()).collect();
+        let b: Vec<f32> = b_bf16.iter().map(|value| value.to_f32()).collect();
+        let a_log: Vec<f32> = self
+            .read_compact(&format!("{prefix}.A_log"), self.gdn_dims.value_heads)?
+            .iter()
+            .map(|value| value.to_f32())
+            .collect();
+        let dt_bias: Vec<f32> = self
+            .read_compact(&format!("{prefix}.dt_bias"), self.gdn_dims.value_heads)?
+            .iter()
+            .map(|value| value.to_f32())
+            .collect();
+        let a_tensor = self.upload_f32(vec![tokens, self.gdn_dims.value_heads], &a)?;
+        let b_tensor = self.upload_f32(vec![tokens, self.gdn_dims.value_heads], &b)?;
+        let a_log_tensor = self.upload_f32(vec![self.gdn_dims.value_heads], &a_log)?;
+        let dt_bias_tensor = self.upload_f32(vec![self.gdn_dims.value_heads], &dt_bias)?;
+        let gates = self.exec(TensorOp::GdnGates {
+            a: &a_tensor,
+            b: &b_tensor,
+            a_log: &a_log_tensor,
+            dt_bias: &dt_bias_tensor,
+            output_dtype: GdnOutputDType::BF16,
+        })?;
+        let gate_values = self.download_f32(&gates)?;
+        let gate_width = self.gdn_dims.value_heads;
+        // The gate output is [tokens, 2 * value_heads]: decay first, beta
+        // second, per token row.
+        let mut decay = Vec::with_capacity(tokens * gate_width);
+        let mut beta = Vec::with_capacity(tokens * gate_width);
+        for row in gate_values.chunks_exact(2 * gate_width) {
+            decay.extend_from_slice(&row[..gate_width]);
+            beta.extend_from_slice(&row[gate_width..]);
+        }
+
+        let q_tensor = self.upload_f32(
+            vec![tokens, self.gdn_dims.key_heads, self.gdn_dims.key_dim],
+            &q,
+        )?;
+        let k_tensor = self.upload_f32(
+            vec![tokens, self.gdn_dims.key_heads, self.gdn_dims.key_dim],
+            &k,
+        )?;
+        let v_tensor = self.upload_f32(
+            vec![tokens, self.gdn_dims.value_heads, self.gdn_dims.value_dim],
+            &v,
+        )?;
+        let decay_tensor = self.upload_f32(vec![tokens, gate_width], &decay)?;
+        let beta_tensor = self.upload_f32(vec![tokens, gate_width], &beta)?;
+        let state_tensor = self.upload_f32(
+            vec![
+                self.gdn_dims.value_heads,
+                self.gdn_dims.value_dim,
+                self.gdn_dims.key_dim,
+            ],
+            &state.ssm_state,
+        )?;
+
+        let (core, next_state) = if preview {
+            let logit_scale: Vec<f32> = self
+                .read_compact(
+                    &format!("{prefix}.bd_softmax_logit_scale"),
+                    self.gdn_dims.value_heads,
+                )?
+                .iter()
+                .map(|value| value.to_f32())
+                .collect();
+            let history_bias: Vec<f32> = self
+                .read_compact(
+                    &format!("{prefix}.bd_softmax_history_bias"),
+                    self.gdn_dims.value_heads,
+                )?
+                .iter()
+                .map(|value| value.to_f32())
+                .collect();
+            let history_c: Vec<f32> = self
+                .read_compact(
+                    &format!("{prefix}.bd_softmax_history_c"),
+                    self.gdn_dims.value_heads,
+                )?
+                .iter()
+                .map(|value| value.to_f32())
+                .collect();
+            let scale_tensor = self.upload_f32(vec![self.gdn_dims.value_heads], &logit_scale)?;
+            let bias_tensor = self.upload_f32(vec![self.gdn_dims.value_heads], &history_bias)?;
+            let c_tensor = self.upload_f32(vec![self.gdn_dims.value_heads], &history_c)?;
+            let output = self.exec(TensorOp::BlockPreview {
+                dims: self.gdn_dims,
+                q: &q_tensor,
+                k: &k_tensor,
+                v: &v_tensor,
+                g: &decay_tensor,
+                valid: &valid_tensor,
+                clean_state: &state_tensor,
+                scale: (self.gdn_dims.key_dim as f32).sqrt().recip(),
+                output_dtype: GdnOutputDType::BF16,
+                logit_scale: &scale_tensor,
+                history_bias: &bias_tensor,
+                history_c: &c_tensor,
+            })?;
+            (self.download_f32(&output)?, None)
+        } else {
+            let output = self.exec(TensorOp::RecurrentCommit {
+                dims: self.gdn_dims,
+                q: &q_tensor,
+                k: &k_tensor,
+                v: &v_tensor,
+                g: &decay_tensor,
+                beta: &beta_tensor,
+                valid: &valid_tensor,
+                output_dtype: GdnOutputDType::BF16,
+                state: &state_tensor,
+            })?;
+            let flat = self.download_f32(&output)?;
+            let token_values = tokens * self.gdn_dims.value_heads * self.gdn_dims.value_dim;
+            if flat.len() < token_values {
+                return Err("GDN recurrent output is too short".to_owned());
+            }
+            (
+                flat[..token_values].to_vec(),
+                Some(flat[token_values..].to_vec()),
+            )
+        };
+
+        let norm: Vec<Bf16> =
+            self.read_compact(&format!("{prefix}.norm.weight"), self.gdn_dims.value_dim)?;
+        let core_bf16: Vec<Bf16> = core.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let core_tensor = self.upload_bf16(
+            vec![tokens * self.gdn_dims.value_heads, self.gdn_dims.value_dim],
+            &core_bf16,
+        )?;
+        let norm_tensor = self.upload_bf16(vec![self.gdn_dims.value_dim], &norm)?;
+        let z_tensor = self.upload_bf16(
+            vec![tokens * self.gdn_dims.value_heads, self.gdn_dims.value_dim],
+            &z_bf16,
+        )?;
+        let normed = self.exec(TensorOp::RmsNormSiluGate {
+            input: &core_tensor,
+            scale: &norm_tensor,
+            gate: &z_tensor,
+            epsilon: self.eps,
+        })?;
+        let normed = self.download_bf16(&normed)?;
+
+        let output = self.linear(&format!("{prefix}.out_proj.weight"), &normed, tokens)?;
+        if !preview {
+            let state = self
+                .gdn
+                .get_mut(layer)
+                .and_then(Option::as_mut)
+                .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
+            state.conv_history = next_history.ok_or("GDN causal path lacks history")?;
+            state.ssm_state = next_state.ok_or("GDN causal path lacks recurrent state")?;
+            state.committed_tokens = state
+                .committed_tokens
+                .checked_add(valid.iter().filter(|&&value| value).count())
+                .ok_or("GDN committed token count overflow")?;
+        }
+        Ok(output)
+    }
+
+    /// Execute the full-attention projection/norm/RoPE/attention chain.
+    #[allow(clippy::too_many_arguments)]
+    fn attention_forward(
+        &mut self,
+        layer: usize,
+        input: &[Bf16],
+        tokens: usize,
+        valid: &[bool],
+        prefix_valid: &[bool],
+        positions: &[usize],
+        preview: bool,
+    ) -> Result<Vec<Bf16>, String> {
+        let prefix = format!("{}.self_attn", Self::layer_prefix(layer));
+        let query_heads = self.config.num_attention_heads;
+        let kv_heads = self.config.num_key_value_heads;
+        let head_dim = self.config.head_dim;
+        let query_width = query_heads * head_dim;
+
+        let q_proj = self.linear(&format!("{prefix}.q_proj.weight"), input, tokens)?;
+        let k_proj = self.linear(&format!("{prefix}.k_proj.weight"), input, tokens)?;
+        let v_proj = self.linear(&format!("{prefix}.v_proj.weight"), input, tokens)?;
+
+        // The pinned q projection interleaves [query | output gate] per head.
+        // There is no strided-slice tensor operation in the shared contract,
+        // so this host-side composition is the only host transfer beyond
+        // activation/state boundaries.
+        let mut query = Vec::with_capacity(tokens * query_width);
+        let mut gate = Vec::with_capacity(tokens * query_width);
+        for row in q_proj.chunks_exact(2 * query_width) {
+            for head in 0..query_heads {
+                let base = head * 2 * head_dim;
+                query.extend_from_slice(&row[base..base + head_dim]);
+                gate.extend_from_slice(&row[base + head_dim..base + 2 * head_dim]);
+            }
+        }
+        let query = self.zero_centered_norm(
+            &query,
+            tokens * query_heads,
+            head_dim,
+            &format!("{prefix}.q_norm.weight"),
+        )?;
+        let key = self.zero_centered_norm(
+            &k_proj,
+            tokens * kv_heads,
+            head_dim,
+            &format!("{prefix}.k_norm.weight"),
+        )?;
+        let query = self.rope(&query, tokens, query_heads, head_dim, positions)?;
+        let key = self.rope(&key, tokens, kv_heads, head_dim, positions)?;
+
+        let state = self
+            .kv
+            .get(layer)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
+        if state.tokens != prefix_valid.len() {
+            return Err(format!(
+                "attention cache holds {} tokens but the prefix validity mask has {}",
+                state.tokens,
+                prefix_valid.len()
+            ));
+        }
+        let mask =
+            full_attention_mask(prefix_valid, valid, preview).map_err(|error| error.to_string())?;
+        let mask_tensor = self.upload_f32(vec![tokens, prefix_valid.len() + tokens], &mask)?;
+        let scale = (head_dim as f32).sqrt().recip();
+
+        let mut keys: Vec<f32> = state.keys.clone();
+        keys.extend(key.iter().map(|value| value.to_f32()));
+        let mut values: Vec<f32> = state.values.clone();
+        values.extend(v_proj.iter().map(|value| value.to_f32()));
+
+        let gated = match self.attention_dtype {
+            CloverAttentionDtype::F32 => {
+                let q_tensor =
+                    self.upload_f32(vec![tokens, query_heads, head_dim], &query_f32(&query))?;
+                let k_tensor =
+                    self.upload_f32(vec![prefix_valid.len() + tokens, kv_heads, head_dim], &keys)?;
+                let v_tensor = self.upload_f32(
+                    vec![prefix_valid.len() + tokens, kv_heads, head_dim],
+                    &values,
+                )?;
+                let attended = self.exec(TensorOp::AttentionFp32Scores {
+                    query: &q_tensor,
+                    key: &k_tensor,
+                    value: &v_tensor,
+                    mask: Some(&mask_tensor),
+                    scale,
+                })?;
+                let attended = self.download_f32(&attended)?;
+                let attended_tensor = self.upload_f32(vec![tokens, query_width], &attended)?;
+                let gate_tensor = self.upload_f32(vec![tokens, query_width], &gate_f32(&gate))?;
+                let gated = self.exec(TensorOp::AttentionOutputGate {
+                    attention: &attended_tensor,
+                    gate: &gate_tensor,
+                })?;
+                let gated = self.download_f32(&gated)?;
+                gated.iter().map(|value| Bf16::from_f32(*value)).collect()
+            }
+            CloverAttentionDtype::SdpaBf16 => {
+                // The SDPA branch keeps BF16 KV values (widened losslessly for
+                // the FP32 score core) and rounds the attention output to BF16
+                // before the output gate.
+                let keys: Vec<f32> = keys
+                    .iter()
+                    .map(|value| Bf16::from_f32(*value).to_f32())
+                    .collect();
+                let values: Vec<f32> = values
+                    .iter()
+                    .map(|value| Bf16::from_f32(*value).to_f32())
+                    .collect();
+                let q_tensor =
+                    self.upload_f32(vec![tokens, query_heads, head_dim], &query_f32(&query))?;
+                let k_tensor =
+                    self.upload_f32(vec![prefix_valid.len() + tokens, kv_heads, head_dim], &keys)?;
+                let v_tensor = self.upload_f32(
+                    vec![prefix_valid.len() + tokens, kv_heads, head_dim],
+                    &values,
+                )?;
+                let attended = self.exec(TensorOp::AttentionFp32Scores {
+                    query: &q_tensor,
+                    key: &k_tensor,
+                    value: &v_tensor,
+                    mask: Some(&mask_tensor),
+                    scale,
+                })?;
+                let attended = self.download_f32(&attended)?;
+                let attended: Vec<Bf16> = attended
+                    .iter()
+                    .map(|value| Bf16::from_f32(*value))
+                    .collect();
+                let attended_tensor = self.upload_bf16(vec![tokens, query_width], &attended)?;
+                let gate_tensor = self.upload_bf16(vec![tokens, query_width], &gate)?;
+                let gated = self.exec(TensorOp::AttentionOutputGate {
+                    attention: &attended_tensor,
+                    gate: &gate_tensor,
+                })?;
+                self.download_bf16(&gated)?
+            }
+        };
+
+        let output = self.linear(&format!("{prefix}.o_proj.weight"), &gated, tokens)?;
+        if !preview {
+            let state = self
+                .kv
+                .get_mut(layer)
+                .and_then(Option::as_mut)
+                .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
+            state.keys.extend(key.iter().map(|value| value.to_f32()));
+            state
+                .values
+                .extend(v_proj.iter().map(|value| value.to_f32()));
+            state.tokens = state
+                .tokens
+                .checked_add(tokens)
+                .ok_or("attention cache token count overflow")?;
+        }
+        Ok(output)
+    }
+
+    /// Execute a matrix projection whose checkpoint rows start at
+    /// `element_offset`, streaming bounded row tiles. The weights are widened
+    /// to FP32 so the accumulation stays exact in FP32.
+    fn linear_offset_f32(
+        &self,
+        name: &str,
+        element_offset: u64,
+        out_rows: usize,
+        in_cols: usize,
+        input: &[f32],
+        tokens: usize,
+    ) -> Result<Vec<f32>, String> {
+        if input.len() != tokens * in_cols {
+            return Err(format!("input for {name} has the wrong shape"));
+        }
+        // The activation is uploaded once for every row tile of this
+        // projection.
+        let input_tensor = self.upload_f32(vec![tokens, in_cols], input)?;
+        let mut output = Vec::with_capacity(tokens * out_rows);
+        let mut row = 0usize;
+        while row < out_rows {
+            let rows = MATRIX_TILE_ROWS
+                .min(out_rows - row)
+                .min(CHECKPOINT_CHUNK_ELEMENTS / in_cols.max(1));
+            let offset = element_offset + (row * in_cols) as u64;
+            let weights = self.read_range(name, offset, rows * in_cols)?;
+            let weight_tensor = self.upload_f32(vec![rows, in_cols], &widen(&weights))?;
+            let result = self.exec(TensorOp::Linear {
+                input: &input_tensor,
+                weight: &weight_tensor,
+            })?;
+            output.extend(self.download_f32(&result)?);
+            row += rows;
+        }
+        Ok(output)
+    }
+
+    /// Execute one routed expert for the selected tokens, returning FP32
+    /// down-projection rows.
+    fn routed_expert_rows(
+        &self,
+        layer: usize,
+        expert: usize,
+        input: &[Bf16],
+        tokens: &[usize],
+    ) -> Result<Vec<f32>, String> {
+        let hidden = self.config.hidden_size;
+        let intermediate = self.config.moe_intermediate_size;
+        let gate_rows = intermediate * 2;
+        let gate_name = format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
+        let down_name = format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
+        let gate_offset = (expert * gate_rows * hidden) as u64;
+        let down_offset = (expert * hidden * intermediate) as u64;
+
+        let rows: Vec<Bf16> = tokens
+            .iter()
+            .flat_map(|token| input[token * hidden..(token + 1) * hidden].to_vec())
+            .collect();
+        let rows_f32: Vec<f32> = rows.iter().map(|value| value.to_f32()).collect();
+        // The gate/up dot products are rounded to BF16 once, exactly like the
+        // pinned CPU reference, before the SwiGLU activation.
+        let gate_up = self.linear_offset_f32(
+            &gate_name,
+            gate_offset,
+            gate_rows,
+            hidden,
+            &rows_f32,
+            tokens.len(),
+        )?;
+        let gate_up: Vec<Bf16> = gate_up.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let mut gate = Vec::with_capacity(tokens.len() * intermediate);
+        let mut up = Vec::with_capacity(tokens.len() * intermediate);
+        for row in gate_up.chunks_exact(gate_rows) {
+            gate.extend_from_slice(&row[..intermediate]);
+            up.extend_from_slice(&row[intermediate..]);
+        }
+        let gate_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &gate)?;
+        let up_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &up)?;
+        let hidden_values = self.exec(TensorOp::SiluMulUp {
+            gate: &gate_tensor,
+            up: &up_tensor,
+        })?;
+        let hidden_values = self.download_bf16(&hidden_values)?;
+        let hidden_f32: Vec<f32> = hidden_values.iter().map(|value| value.to_f32()).collect();
+        let output = self.linear_offset_f32(
+            &down_name,
+            down_offset,
+            hidden,
+            intermediate,
+            &hidden_f32,
+            tokens.len(),
+        )?;
+        Ok(output)
+    }
+
+    /// Execute the shared expert for the selected tokens.
+    fn shared_expert_rows(
+        &self,
+        layer: usize,
+        input: &[Bf16],
+        tokens: &[usize],
+    ) -> Result<Vec<f32>, String> {
+        let hidden = self.config.hidden_size;
+        let intermediate = self.config.shared_expert_intermediate_size;
+        let prefix = format!("{}.mlp.shared_expert", Self::layer_prefix(layer));
+
+        let rows: Vec<Bf16> = tokens
+            .iter()
+            .flat_map(|token| input[token * hidden..(token + 1) * hidden].to_vec())
+            .collect();
+        let rows_f32: Vec<f32> = rows.iter().map(|value| value.to_f32()).collect();
+        let gate = self.linear_offset_f32(
+            &format!("{prefix}.gate_proj.weight"),
+            0,
+            intermediate,
+            hidden,
+            &rows_f32,
+            tokens.len(),
+        )?;
+        let up = self.linear_offset_f32(
+            &format!("{prefix}.up_proj.weight"),
+            0,
+            intermediate,
+            hidden,
+            &rows_f32,
+            tokens.len(),
+        )?;
+        let gate: Vec<Bf16> = gate.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let up: Vec<Bf16> = up.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let gate_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &gate)?;
+        let up_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &up)?;
+        let hidden_values = self.exec(TensorOp::SiluMulUp {
+            gate: &gate_tensor,
+            up: &up_tensor,
+        })?;
+        let hidden_values = self.download_bf16(&hidden_values)?;
+        let hidden_f32: Vec<f32> = hidden_values.iter().map(|value| value.to_f32()).collect();
+        let output = self.linear_offset_f32(
+            &format!("{prefix}.down_proj.weight"),
+            0,
+            hidden,
+            intermediate,
+            &hidden_f32,
+            tokens.len(),
+        )?;
+        // The pinned shared-expert down projection rounds each dot product to
+        // BF16 exactly once.
+        let output: Vec<Bf16> = output.iter().map(|value| Bf16::from_f32(*value)).collect();
+
+        // The shared gate is a learned sigmoid gate. The pinned CPU reference
+        // (`moe.rs::execute_moe_cpu`) computes the dot product with
+        // `dot_bf16`: a plain FP32 accumulation of the widened products,
+        // rounded to BF16 once, then the sigmoid in FP32, then one more BF16
+        // rounding. The device path reproduces it exactly: the BF16 `Linear`
+        // operator returns the dot product already rounded to BF16 (both
+        // sides accumulate the same exact BF16 products in FP32), the
+        // `Sigmoid` operator evaluates the canonical FP32 logistic, and the
+        // result is rounded to BF16 once, like the reference.
+        let gate_dot = self.linear(
+            &format!(
+                "{}.mlp.shared_expert_gate.weight",
+                Self::layer_prefix(layer)
+            ),
+            &rows,
+            tokens.len(),
+        )?;
+        let gate_f32: Vec<f32> = gate_dot.iter().map(|value| value.to_f32()).collect();
+        let gate_tensor = self.upload_f32(vec![tokens.len(), 1], &gate_f32)?;
+        let gate_tensor = self.exec(TensorOp::Sigmoid {
+            input: &gate_tensor,
+        })?;
+        let gate_tensor = self.download_f32(&gate_tensor)?;
+        let gate_tensor: Vec<Bf16> = gate_tensor
+            .iter()
+            .map(|value| Bf16::from_f32(*value))
+            .collect();
+
+        let mut gated = Vec::with_capacity(output.len());
+        for (row, &gate) in output.chunks_exact(hidden).zip(&gate_tensor) {
+            for value in row {
+                gated.push(Bf16::from_f32(value.to_f32() * gate.to_f32()));
+            }
+        }
+        Ok(gated.iter().map(|value| value.to_f32()).collect())
+    }
+}
+
+fn widen(values: &[Bf16]) -> Vec<f32> {
+    values.iter().map(|value| value.to_f32()).collect()
+}
+
+fn query_f32(values: &[Bf16]) -> Vec<f32> {
+    values.iter().map(|value| value.to_f32()).collect()
+}
+
+fn gate_f32(values: &[Bf16]) -> Vec<f32> {
+    values.iter().map(|value| value.to_f32()).collect()
+}
+
+impl CloverGraphBackend for CloverCudaBackend {
+    fn embed_tokens(&mut self, token_ids: &[u32]) -> Result<CloverActivation, String> {
+        let shape = self.tensor_shape(EMBED_TENSOR)?;
+        if shape.len() != 2 {
+            return Err("embedding tensor is not a matrix".to_owned());
+        }
+        let (vocab, hidden) = (shape[0], shape[1]);
+        let mut values = Vec::with_capacity(token_ids.len() * hidden);
+        for &token_id in token_ids {
+            let row = usize::try_from(token_id)
+                .ok()
+                .filter(|&row| row < vocab)
+                .ok_or_else(|| format!("token {token_id} is outside the vocabulary"))?;
+            values.extend(self.read_range(EMBED_TENSOR, (row * hidden) as u64, hidden)?);
+        }
+        self.activation(token_ids.len(), values)
+    }
+
+    fn rms_norm(
+        &mut self,
+        layer: usize,
+        kind: CloverNormKind,
+        input: &CloverActivation,
+    ) -> Result<CloverActivation, String> {
+        let values = self.zero_centered_norm(
+            input.values(),
+            input.tokens(),
+            self.config.hidden_size,
+            &Self::norm_tensor(layer, kind),
+        )?;
+        self.activation(input.tokens(), values)
+    }
+
+    fn forward_gdn(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+        valid: &[bool],
+        preview: bool,
+    ) -> Result<CloverActivation, String> {
+        if valid.len() != input.tokens() {
+            return Err(format!(
+                "GDN validity mask has {} entries, expected {}",
+                valid.len(),
+                input.tokens()
+            ));
+        }
+        let values = self.gdn_forward(layer, input.values(), input.tokens(), valid, preview)?;
+        self.activation(input.tokens(), values)
+    }
+
+    fn forward_full_attention(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+        valid: &[bool],
+        prefix_valid: &[bool],
+        positions: &[usize],
+        preview: bool,
+    ) -> Result<CloverActivation, String> {
+        if valid.len() != input.tokens() || positions.len() != input.tokens() {
+            return Err("attention validity or position mask mismatch".to_owned());
+        }
+        let values = self.attention_forward(
+            layer,
+            input.values(),
+            input.tokens(),
+            valid,
+            prefix_valid,
+            positions,
+            preview,
+        )?;
+        self.activation(input.tokens(), values)
+    }
+
+    fn router_logits(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+    ) -> Result<Vec<f32>, String> {
+        let name = format!("{}.mlp.gate.weight", Self::layer_prefix(layer));
+        let logits = self.linear(&name, input.values(), input.tokens())?;
+        Ok(logits.iter().map(|value| value.to_f32()).collect())
+    }
+
+    fn forward_moe(
+        &mut self,
+        layer: usize,
+        input: &CloverActivation,
+        routing: &CloverRoutingPlan,
+        _valid: &[bool],
+        _preview: bool,
+    ) -> Result<CloverActivation, String> {
+        let hidden = self.config.hidden_size;
+        let tokens = input.tokens();
+        if routing.routes.len() != tokens {
+            return Err("routing plan does not match the activation".to_owned());
+        }
+        let mut output = vec![0.0f32; tokens * hidden];
+
+        // Ascending expert order is the pinned CPU contract. Each down
+        // projection is route-weighted and rounded to BF16 before the FP32
+        // accumulator is updated.
+        let mut experts: BTreeMap<usize, Vec<(usize, f32)>> = BTreeMap::new();
+        for (token, route) in routing.routes.iter().enumerate() {
+            for (&expert, &weight) in route.expert_ids.iter().zip(&route.weights) {
+                if weight > 0.0 {
+                    experts.entry(expert).or_default().push((token, weight));
+                }
+            }
+        }
+        for (expert, assignments) in experts {
+            let token_ids: Vec<usize> = assignments.iter().map(|(token, _)| *token).collect();
+            let rows = self.routed_expert_rows(layer, expert, input.values(), &token_ids)?;
+            for (row_index, row) in rows.chunks_exact(hidden).enumerate() {
+                let token = token_ids[row_index];
+                let weight = assignments[row_index].1;
+                for column in 0..hidden {
+                    let routed = Bf16::from_f32(row[column] * weight);
+                    output[token * hidden + column] += routed.to_f32();
+                }
+            }
+        }
+
+        // The accumulator is rounded to BF16 before the shared expert is added.
+        let mut result: Vec<Bf16> = output.iter().map(|value| Bf16::from_f32(*value)).collect();
+        if self.config.num_shared_experts > 0 {
+            let token_ids: Vec<usize> = (0..tokens).collect();
+            let shared = self.shared_expert_rows(layer, input.values(), &token_ids)?;
+            for (row_index, row) in shared.chunks_exact(hidden).enumerate() {
+                for (column, value) in row.iter().enumerate() {
+                    let index = row_index * hidden + column;
+                    result[index] = Bf16::from_f32(result[index].to_f32() + *value);
+                }
+            }
+        }
+        self.activation(tokens, result)
+    }
+
+    fn final_norm(&mut self, input: &CloverActivation) -> Result<CloverActivation, String> {
+        let values = self.zero_centered_norm(
+            input.values(),
+            input.tokens(),
+            self.config.hidden_size,
+            FINAL_NORM_TENSOR,
+        )?;
+        self.activation(input.tokens(), values)
+    }
+
+    fn lm_head(&mut self, input: &CloverActivation) -> Result<Vec<f32>, String> {
+        let shape = self.tensor_shape(LM_HEAD_TENSOR)?;
+        if shape.len() != 2 {
+            return Err("LM head tensor is not a matrix".to_owned());
+        }
+        let (vocab, hidden) = (shape[0], shape[1]);
+        if input.values().len() != input.tokens() * hidden {
+            return Err("LM head input shape mismatch".to_owned());
+        }
+        // The vocabulary matrix is never resident in full: bounded row tiles
+        // are uploaded and projected one at a time. The hidden state is
+        // uploaded once and reused by every tile.
+        let input_tensor = self.upload_bf16(vec![input.tokens(), hidden], input.values())?;
+        let mut logits = Vec::with_capacity(input.tokens() * vocab);
+        let mut row = 0usize;
+        while row < vocab {
+            let rows = MATRIX_TILE_ROWS
+                .min(vocab - row)
+                .min(CHECKPOINT_CHUNK_ELEMENTS / hidden.max(1));
+            let offset = row
+                .checked_mul(hidden)
+                .and_then(|value| u64::try_from(value).ok())
+                .ok_or("LM head offset overflow")?;
+            let weights = self.read_range(LM_HEAD_TENSOR, offset, rows * hidden)?;
+            let weight_tensor = self.upload_bf16(vec![rows, hidden], &weights)?;
+            let result = self.exec(TensorOp::Linear {
+                input: &input_tensor,
+                weight: &weight_tensor,
+            })?;
+            logits.extend(
+                self.download_bf16(&result)?
+                    .iter()
+                    .map(|value| value.to_f32()),
+            );
+            row += rows;
+        }
+        Ok(logits)
+    }
+
+    fn reset_session(&mut self) -> Result<(), String> {
+        for state in self.gdn.iter_mut().flatten() {
+            state.conv_history.fill(0.0);
+            state.ssm_state.fill(0.0);
+            state.committed_tokens = 0;
+        }
+        for state in self.kv.iter_mut().flatten() {
+            state.keys.clear();
+            state.values.clear();
+            state.tokens = 0;
+        }
+        Ok(())
+    }
+}

@@ -2,7 +2,7 @@
 nvcc: Cuda compilation tools, release 13.0, V13.0.48
 command: nvcc -arch=compute_120 -code=compute_120 -O3 -ptx -fmad=false -o crates/claymore-cuda/src/kernels/clover.ptx crates/claymore-cuda/kernels/clover.cu
 # files
-sha256  crates/claymore-cuda/kernels/clover.cu  819cdfa9a9cb956d0aa979937efce3b434e85ece9a67a67556cb5cfe321a28fa
+sha256  crates/claymore-cuda/kernels/clover.cu  331d770f3d76acdba9b299a5f5fe20677251cc2fdb8ea018b0d64eee94da6655
 sha256  crates/claymore-cuda/kernels/clover_math.cuh  762ced7c4c7c714ff9a938a3ce32bc1303ebed15af4c3eb1cad455b3c1d84c70
 sha256  crates/claymore-cuda/kernels/claymore_math.cuh  15efcd8a159db1a240355712bee4ee7ade61a1c435360dbde5af9ad40c2471f7
 sha256  crates/claymore-cuda/kernels/m8_f32.cu  f65bd84b35ecdcdbcf2bb1c38f8e384991ba1d71e53be299d52bcbc773c19eab
@@ -11,4 +11,4 @@ sha256  crates/claymore-cuda/kernels/m10.cu  afde273b9a3426f6ea62b2d3257d0a73db4
 sha256  crates/claymore-cuda/src/kernels/m8_f32.ptx  55e491b6e7217180c43deb4abcb17ae6ee946a0fe60a6e5f4940dfc8429b9e15
 sha256  crates/claymore-cuda/src/kernels/m8_bf16.ptx  186ab2d533b517bd6922f026037054bb8004edd4872dd8d56541f4c2f88a7c29
 sha256  crates/claymore-cuda/src/kernels/m10.ptx  23d308dd9368fa1b21596c246b5ea4da129fd36b197234dc5a4d93d2ab673da1
-sha256  crates/claymore-cuda/src/kernels/clover.ptx  dd9849f3a10d0065b50349dcbc9ee65c4b9a4a715c42e41650ad3c5f55b1d3e9
+sha256  crates/claymore-cuda/src/kernels/clover.ptx  5f5f13b4a9f9a6b15409f45ab047e82a82e82f5c54a3409a92076a2ec9fce60d

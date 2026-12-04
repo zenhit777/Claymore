@@ -83,6 +83,14 @@ const ROTARY_EMBED_PARTIAL_F32: &[u8] = b"claymore_rotary_embed_partial_f32\0";
 const ROTARY_EMBED_PARTIAL_BF16: &[u8] = b"claymore_rotary_embed_partial_bf16\0";
 const ATTENTION_FP32_SCORES_F32: &[u8] = b"claymore_attention_fp32_scores_f32\0";
 const ATTENTION_FP32_SCORES_BF16: &[u8] = b"claymore_attention_fp32_scores_bf16\0";
+const RMS_NORM_ZERO_CENTERED_F32: &[u8] = b"claymore_rms_norm_zero_centered_f32\0";
+const RMS_NORM_ZERO_CENTERED_BF16: &[u8] = b"claymore_rms_norm_zero_centered_bf16\0";
+const ATTENTION_OUTPUT_GATE_F32: &[u8] = b"claymore_attention_output_gate_f32\0";
+const ATTENTION_OUTPUT_GATE_BF16: &[u8] = b"claymore_attention_output_gate_bf16\0";
+const SIGMOID_F32: &[u8] = b"claymore_sigmoid_f32\0";
+const SIGMOID_BF16: &[u8] = b"claymore_sigmoid_bf16\0";
+const MUL_F32: &[u8] = b"claymore_mul_f32\0";
+const MUL_BF16: &[u8] = b"claymore_mul_bf16\0";
 
 /// Kernel-shape constraints enforced identically in `clover.cu`, in the
 /// dispatch capability check (`claymore-tensor`'s `cuda_grid_limit`) and here,
@@ -169,6 +177,14 @@ struct Kernels {
     rotary_embed_partial_bf16: CuFunctionRaw,
     attention_fp32_scores_f32: CuFunctionRaw,
     attention_fp32_scores_bf16: CuFunctionRaw,
+    rms_norm_zero_centered_f32: CuFunctionRaw,
+    rms_norm_zero_centered_bf16: CuFunctionRaw,
+    attention_output_gate_f32: CuFunctionRaw,
+    attention_output_gate_bf16: CuFunctionRaw,
+    sigmoid_f32: CuFunctionRaw,
+    sigmoid_bf16: CuFunctionRaw,
+    mul_f32: CuFunctionRaw,
+    mul_bf16: CuFunctionRaw,
 }
 
 /// Owns the embedded PTX modules. Cheap to clone; all clones share one module
@@ -348,6 +364,30 @@ impl CudaComputeEngine {
                 ATTENTION_FP32_SCORES_BF16,
                 "claymore_attention_fp32_scores_bf16",
             )?,
+            rms_norm_zero_centered_f32: load_function(
+                &module_clover,
+                RMS_NORM_ZERO_CENTERED_F32,
+                "claymore_rms_norm_zero_centered_f32",
+            )?,
+            rms_norm_zero_centered_bf16: load_function(
+                &module_clover,
+                RMS_NORM_ZERO_CENTERED_BF16,
+                "claymore_rms_norm_zero_centered_bf16",
+            )?,
+            attention_output_gate_f32: load_function(
+                &module_clover,
+                ATTENTION_OUTPUT_GATE_F32,
+                "claymore_attention_output_gate_f32",
+            )?,
+            attention_output_gate_bf16: load_function(
+                &module_clover,
+                ATTENTION_OUTPUT_GATE_BF16,
+                "claymore_attention_output_gate_bf16",
+            )?,
+            sigmoid_f32: load_function(&module_clover, SIGMOID_F32, "claymore_sigmoid_f32")?,
+            sigmoid_bf16: load_function(&module_clover, SIGMOID_BF16, "claymore_sigmoid_bf16")?,
+            mul_f32: load_function(&module_clover, MUL_F32, "claymore_mul_f32")?,
+            mul_bf16: load_function(&module_clover, MUL_BF16, "claymore_mul_bf16")?,
         });
         Ok(Self {
             context,
@@ -2824,6 +2864,201 @@ impl CudaComputeEngine {
             )
         }
     }
+
+    /// Clover zero-centered RMSNorm: effective scale `1 + weight`, plain FP32
+    /// row sum, one final storage-dtype rounding.
+    ///
+    /// # Safety
+    /// Same pointer-lifetime contract as `gdn_gates`.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn rms_norm_zero_centered(
+        &self,
+        input: u64,
+        scale: u64,
+        output: u64,
+        rows: usize,
+        width: usize,
+        epsilon: f32,
+        bf16: bool,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        self.prepare(stream)?;
+        if rows == 0 || width == 0 {
+            return Err(invalid(
+                "rms_norm_zero_centered dimensions must be non-zero",
+            ));
+        }
+        if !epsilon.is_finite() || epsilon < 0.0 {
+            return Err(invalid(
+                "rms_norm_zero_centered epsilon must be finite and non-negative",
+            ));
+        }
+        checked_rowwise_output_elements(rows, width)?;
+        let grid = grid_for(rows as u64, 1, CUDA_GRID_X_MAX)?;
+        let rows64 = rows as u64;
+        let width64 = width as u64;
+        let params = [
+            p(&input),
+            p(&scale),
+            p(&output),
+            p(&rows64),
+            p(&width64),
+            &epsilon as *const f32 as *const c_void,
+        ];
+        let function = if bf16 {
+            self.kernels.rms_norm_zero_centered_bf16
+        } else {
+            self.kernels.rms_norm_zero_centered_f32
+        };
+        // SAFETY: identical lifetime contract to `add`.
+        unsafe {
+            check(
+                crate::driver::cuLaunchKernel(
+                    function,
+                    grid,
+                    1,
+                    1,
+                    CLOVER_BLOCK,
+                    1,
+                    1,
+                    0,
+                    stream.raw,
+                    params.as_ptr(),
+                    ptr::null_mut(),
+                ),
+                "cuLaunchKernel(rms_norm_zero_centered)",
+            )
+        }
+    }
+
+    /// Clover attention output gate: `attention * sigmoid(gate)` with the
+    /// sigmoid rounded to the storage dtype before the product.
+    ///
+    /// # Safety
+    /// Same pointer-lifetime contract as `gdn_gates`.
+    pub unsafe fn attention_output_gate(
+        &self,
+        attention: u64,
+        gate: u64,
+        output: u64,
+        numel: usize,
+        bf16: bool,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        self.prepare(stream)?;
+        let count = checked_count(numel, "attention_output_gate requires at least one element")?;
+        let grid = grid_for(count, CLOVER_BLOCK, CUDA_GRID_X_MAX)?;
+        let params = [p(&attention), p(&gate), p(&output), p(&count)];
+        let function = if bf16 {
+            self.kernels.attention_output_gate_bf16
+        } else {
+            self.kernels.attention_output_gate_f32
+        };
+        // SAFETY: identical lifetime contract to `add`.
+        unsafe {
+            check(
+                crate::driver::cuLaunchKernel(
+                    function,
+                    grid,
+                    1,
+                    1,
+                    CLOVER_BLOCK,
+                    1,
+                    1,
+                    0,
+                    stream.raw,
+                    params.as_ptr(),
+                    ptr::null_mut(),
+                ),
+                "cuLaunchKernel(attention_output_gate)",
+            )
+        }
+    }
+
+    /// Elementwise logistic sigmoid, one final storage-dtype rounding.
+    ///
+    /// # Safety
+    /// Same pointer-lifetime contract as `gdn_gates`.
+    pub unsafe fn sigmoid(
+        &self,
+        input: u64,
+        output: u64,
+        numel: usize,
+        bf16: bool,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        self.prepare(stream)?;
+        let count = checked_count(numel, "sigmoid requires at least one element")?;
+        let grid = grid_for(count, CLOVER_BLOCK, CUDA_GRID_X_MAX)?;
+        let params = [p(&input), p(&output), p(&count)];
+        let function = if bf16 {
+            self.kernels.sigmoid_bf16
+        } else {
+            self.kernels.sigmoid_f32
+        };
+        // SAFETY: identical lifetime contract to `add`.
+        unsafe {
+            check(
+                crate::driver::cuLaunchKernel(
+                    function,
+                    grid,
+                    1,
+                    1,
+                    CLOVER_BLOCK,
+                    1,
+                    1,
+                    0,
+                    stream.raw,
+                    params.as_ptr(),
+                    ptr::null_mut(),
+                ),
+                "cuLaunchKernel(sigmoid)",
+            )
+        }
+    }
+
+    /// Elementwise multiplication of two same-shape, same-dtype tensors.
+    ///
+    /// # Safety
+    /// Same pointer-lifetime contract as `gdn_gates`.
+    pub unsafe fn mul(
+        &self,
+        lhs: u64,
+        rhs: u64,
+        output: u64,
+        numel: usize,
+        bf16: bool,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        self.prepare(stream)?;
+        let count = checked_count(numel, "mul requires at least one element")?;
+        let grid = grid_for(count, CLOVER_BLOCK, CUDA_GRID_X_MAX)?;
+        let params = [p(&lhs), p(&rhs), p(&output), p(&count)];
+        let function = if bf16 {
+            self.kernels.mul_bf16
+        } else {
+            self.kernels.mul_f32
+        };
+        // SAFETY: identical lifetime contract to `add`.
+        unsafe {
+            check(
+                crate::driver::cuLaunchKernel(
+                    function,
+                    grid,
+                    1,
+                    1,
+                    CLOVER_BLOCK,
+                    1,
+                    1,
+                    0,
+                    stream.raw,
+                    params.as_ptr(),
+                    ptr::null_mut(),
+                ),
+                "cuLaunchKernel(mul)",
+            )
+        }
+    }
 }
 
 fn validate_attention_scale(scale: f32) -> Result<(), CudaError> {
@@ -3233,6 +3468,14 @@ mod tests {
             ROTARY_EMBED_PARTIAL_BF16,
             ATTENTION_FP32_SCORES_F32,
             ATTENTION_FP32_SCORES_BF16,
+            RMS_NORM_ZERO_CENTERED_F32,
+            RMS_NORM_ZERO_CENTERED_BF16,
+            ATTENTION_OUTPUT_GATE_F32,
+            ATTENTION_OUTPUT_GATE_BF16,
+            SIGMOID_F32,
+            SIGMOID_BF16,
+            MUL_F32,
+            MUL_BF16,
         ] {
             assert!(EMBEDDED_PTX_CLOVER
                 .contains(std::str::from_utf8(symbol).unwrap().trim_end_matches('\0')));

@@ -1,0 +1,36 @@
+# Issue #76 — provenance et empreintes du checkpoint G8.4 authentique
+
+Date (UTC): 2026-12-04T11:17:46Z
+Racine: /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b
+
+## Identité épinglée dans le code (crates/claymore-model-clover/src/config.rs)
+CONFIG_SHA256 = e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5
+INDEX_SHA256  = 6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063
+
+## Empreintes recalculées sur la copie locale
+e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/config.json
+6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/model.safetensors.index.json
+6b27471aa645628c403ce1cba40105528f60aa9bd5b4e873b5ffaa2074ad71d4  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/bd_gdn_conv_right_weight.safetensors
+a8165aee2433e9b795bcc572a80c53fdfa1585a1b84534af4c20bbdb1332037a  /home/sjteb/models/Clover-35B-A3B-Preview-4b0402b/bd_gdn_softmax_scalars.safetensors
+
+## Empreintes attendues (docs/audits/m11.1-final-2026-11-26-pinned-asset-sha256.txt)
+6b27471aa645628c403ce1cba40105528f60aa9bd5b4e873b5ffaa2074ad71d4  bd_gdn_conv_right_weight.safetensors
+a8165aee2433e9b795bcc572a80c53fdfa1585a1b84534af4c20bbdb1332037a  bd_gdn_softmax_scalars.safetensors
+
+## Manifeste d'inventaire (total_size en octets, metadata de l'index)
+{"total_size":69322701696}
+
+Nombre de shards: 813 entrées de tenseurs, 28 fichiers distincts
+
+## Provenance amont (G8.1 dump)
+{
+  "pass_id": "run-a",
+  "source_revision": "4b0402b65e523d0183a14c431955438714cb16ff",
+  "source_sha256": "2584bd5502d6109c2cea9bee2f2ec98f147bbb8954c43858c0315eb4af9ffb0c",
+  "index_sha256": "6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063",
+  "config_sha256": "e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5",
+  "attention_backend": "sdpa",
+  "cuda_used": false,
+  "tiny_smoke": false,
+  "torch_version": "2.12.0+cu130"
+}

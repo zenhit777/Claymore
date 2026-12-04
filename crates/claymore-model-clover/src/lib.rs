@@ -6,6 +6,8 @@
 pub mod checkpoint;
 pub mod config;
 pub mod cpu_backend;
+#[cfg(feature = "cuda-driver")]
+pub mod cuda_backend;
 pub mod executor;
 pub mod generation;
 pub mod graph;
@@ -23,6 +25,8 @@ pub use config::{
     MODEL_ID,
 };
 pub use cpu_backend::{CloverAttentionDtype, CloverCpuBackend, CloverCpuBackendOptions};
+#[cfg(feature = "cuda-driver")]
+pub use cuda_backend::{CloverCudaBackend, CloverCudaBackendOptions};
 pub use executor::{CloverDiffusionExecutor, CloverExecutorError, CloverGenerationOutput};
 pub use generation::{
     CloverGenerationError, CloverGenerationOptions, CloverGenerationPlan, CloverInvalidTokenPolicy,

@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+cuda-driver = ["claymore-memory/cuda-driver"]
+
 [dependencies]
 claymore-checkpoint = { path = "../claymore-checkpoint" }
 claymore-core = { path = "../claymore-core" }
@@ -16,3 +20,7 @@ claymore-tensor = { path = "../claymore-tensor" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[[test]]
+name = "issue_76_g8_cuda_replay"
+required-features = ["cuda-driver"]
