@@ -116,12 +116,18 @@ jobs:
           cc -shared -fPIC ci/cuda-driver-stub.c -o /tmp/claymore-cuda-stub/libcuda.so
       - name: Verify workspace on the declared MSRV
         run: cargo test --workspace --all-targets --locked
+      - name: Test Clover CUDA backend host helpers without a GPU on the declared MSRV
+        env:
+          RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
+          LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
+        run: cargo test -p claymore-model-clover --features cuda-driver --lib --locked
       - name: Check CUDA feature and hardware test targets on the declared MSRV
         run: |
           cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
           cargo check -p claymore-memory --features cuda-driver --all-targets --locked
           cargo check -p claymore-cli --features cuda-driver --locked
           cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
+          cargo check -p claymore-model-clover --features cuda-driver --all-targets --locked
           cargo check -p claymore-host-api --features gemma-cuda --all-targets --locked
       - name: Test API host adapters without a GPU on the declared MSRV
         env:
@@ -133,56 +139,5 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
           cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
-          cargo clippy -p claymore-host-api --features gemma-cuda --all-targets --locked -- -D warnings
-        run: |
-          cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
-          cargo check -p claymore-memory --features cuda-driver --all-targets --locked
-          cargo check -p claymore-cli --features cuda-driver --locked
-          cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
-          cargo check -p claymore-host-api --features gemma-cuda --all-targets --locked
-      - name: Test API host adapters without a GPU
-        env:
-          RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
-          LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
-        run: cargo test -p claymore-host-api --features gemma-cuda --all-targets --locked
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Run Clippy with optional CUDA feature
-        run: |
-          cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
-          cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
-          cargo clippy -p claymore-host-api --features gemma-cuda --all-targets --locked -- -D warnings
-
-  msrv:
-    name: Minimum supported Rust 1.86
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.86.0
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Build link-only CUDA Driver stub for CPU adapter tests on the declared MSRV
-        run: |
-          mkdir -p /tmp/claymore-cuda-stub
-          cc -shared -fPIC ci/cuda-driver-stub.c -o /tmp/claymore-cuda-stub/libcuda.so
-      - name: Verify workspace on the declared MSRV
-        run: cargo test --workspace --all-targets --locked
-      - name: Check CUDA feature and hardware test targets on the declared MSRV
-        run: |
-          cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
-          cargo check -p claymore-memory --features cuda-driver --all-targets --locked
-          cargo check -p claymore-cli --features cuda-driver --locked
-          cargo check -p claymore-model-gemma --features cuda-streaming --all-targets --locked
-          cargo check -p claymore-host-api --features gemma-cuda --all-targets --locked
-      - name: Test API host adapters without a GPU on the declared MSRV
-        env:
-          RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
-          LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
-        run: cargo test -p claymore-host-api --features gemma-cuda --all-targets --locked
-      - name: Run Clippy with optional CUDA feature on the declared MSRV
-        run: |
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo clippy -p claymore-cuda -p claymore-memory -p claymore-cli --features cuda-driver --all-targets --locked -- -D warnings
-          cargo clippy -p claymore-model-gemma --features cuda-streaming --all-targets --locked -- -D warnings
+          cargo clippy -p claymore-model-clover --features cuda-driver --all-targets --locked -- -D warnings
           cargo clippy -p claymore-host-api --features gemma-cuda --all-targets --locked -- -D warnings
