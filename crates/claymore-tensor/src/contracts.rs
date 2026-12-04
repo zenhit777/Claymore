@@ -4028,4 +4028,52 @@ mod tests {
             DispatchError::Contract(OpError::MixedDevices)
         );
     }
+
+    #[test]
+    fn m11_6_forward_ops_match_their_cpu_reference_values() {
+        let (dispatcher, device) = dispatcher();
+
+        let input = host_tensor(&device, vec![1, 2], &[3.0, 4.0]);
+        let scale = host_tensor(&device, vec![2], &[0.5, -0.5]);
+        let normalized = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::RmsNormZeroCentered {
+                input: &input,
+                scale: &scale,
+                epsilon: 0.0,
+            }))
+            .unwrap();
+        let normalized = f32_values(&device, &normalized);
+        let inv_rms = 1.0f32 / (12.5f32).sqrt();
+        assert!((normalized[0] - 3.0 * inv_rms * 1.5).abs() < 1e-6);
+        assert!((normalized[1] - 4.0 * inv_rms * 0.5).abs() < 1e-6);
+
+        let attention = host_tensor(&device, vec![2], &[2.0, -4.0]);
+        let gate = host_tensor(&device, vec![2], &[0.0, 3.0f32.ln()]);
+        let gated = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::AttentionOutputGate {
+                attention: &attention,
+                gate: &gate,
+            }))
+            .unwrap();
+        let gated = f32_values(&device, &gated);
+        assert!((gated[0] - 1.0).abs() < 1e-6);
+        assert!((gated[1] + 3.0).abs() < 1e-6);
+
+        let sigmoid = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::Sigmoid { input: &gate }))
+            .unwrap();
+        let sigmoid = f32_values(&device, &sigmoid);
+        assert!((sigmoid[0] - 0.5).abs() < 1e-6);
+        assert!((sigmoid[1] - 0.75).abs() < 1e-6);
+
+        let rhs = host_tensor(&device, vec![2], &[3.0, 0.5]);
+        let product = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::Mul {
+                lhs: &attention,
+                rhs: &rhs,
+            }))
+            .unwrap();
+        assert_eq!(f32_values(&device, &product), [6.0, -2.0]);
+    }
+
 }
