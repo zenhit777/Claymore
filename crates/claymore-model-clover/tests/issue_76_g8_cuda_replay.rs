@@ -21,6 +21,7 @@
 //! Requires the pinned release, the G8.1 dump and a CUDA device:
 //!
 //! ```console
+//! CODE_SHA=$(git rev-parse HEAD) \
 //! CLAYMORE_M11_CHECKPOINT=/path/to/Clover-35B-A3B-Preview-4b0402b \
 //! CLAYMORE_M11_G8_DIR=/path/to/issue57-g8-2026-12-01 \
 //! CLAYMORE_M11_G8_PASS_IDS=run-a,run-b \
@@ -1121,6 +1122,13 @@ fn write_journal(path: &Path, document: &Value) {
 #[test]
 #[ignore = "requires the authentic pinned checkpoint, the G8.1 dump and a CUDA device"]
 fn g8_cuda_forced_layer_replay() {
+    let code_sha = env::var("CODE_SHA")
+        .expect("CODE_SHA must be set by the issue #76 campaign script");
+    assert_eq!(
+        code_sha.len(),
+        40,
+        "CODE_SHA must be a full 40-character Git commit SHA"
+    );
     let dump_root = env_path("CLAYMORE_M11_G8_DIR");
     let out_path = env_path("CLAYMORE_M11_G8_OUT");
     let comparison_path = env::var_os("CLAYMORE_M11_G8_CUDA_OUT")
@@ -1291,6 +1299,15 @@ fn g8_cuda_forced_layer_replay() {
     let mut document = Map::new();
     document.insert("issue".to_owned(), Value::from(76));
     document.insert("gate".to_owned(), Value::from("G8"));
+    document.insert("code_sha".to_owned(), Value::from(code_sha.as_str()));
+    document.insert(
+        "checkpoint_config_sha256".to_owned(),
+        Value::from(CONFIG_SHA256),
+    );
+    document.insert(
+        "checkpoint_index_sha256".to_owned(),
+        Value::from(INDEX_SHA256),
+    );
     document.insert("g8_4_matrix".to_owned(), gated_matrix(&config));
     document.insert("protocol_sha".to_owned(), Value::from(protocol_sha));
     document.insert("base_sha".to_owned(), Value::from(base_sha));
@@ -1380,6 +1397,15 @@ fn g8_cuda_forced_layer_replay() {
     comparison_document.insert("issue".to_owned(), Value::from(76));
     comparison_document.insert("gate".to_owned(), Value::from("G8"));
     comparison_document.insert("kind".to_owned(), Value::from("cpu_cuda_comparison"));
+    comparison_document.insert("code_sha".to_owned(), Value::from(code_sha.as_str()));
+    comparison_document.insert(
+        "checkpoint_config_sha256".to_owned(),
+        Value::from(CONFIG_SHA256),
+    );
+    comparison_document.insert(
+        "checkpoint_index_sha256".to_owned(),
+        Value::from(INDEX_SHA256),
+    );
     comparison_document.insert("g8_4_matrix".to_owned(), gated_matrix(&config));
     comparison_document.insert("bound".to_owned(), Value::from(G8_4_BOUND));
     comparison_document.insert(

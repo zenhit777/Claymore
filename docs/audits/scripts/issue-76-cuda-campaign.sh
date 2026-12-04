@@ -70,6 +70,15 @@ echo "--- 1. preparation CPU (aucune VRAM) ---"
   echo "cargo=$(cargo --version)"
   echo "nvcc=$(/usr/local/cuda-13.0/bin/nvcc --version | tail -2 | head -1)"
   echo "glibc=$(ldd --version | head -1)"
+  echo "--- sha256 du checkpoint authentique ---"
+  (
+    cd "$CKPT"
+    printf '%s  config.json\\n%s  model.safetensors.index.json\\n' \
+      "e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5" \
+      "6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063" \
+      | sha256sum -c -
+    sha256sum -c "$REPO/docs/audits/m11.1-final-2026-11-26-pinned-asset-sha256.txt"
+  ) 2>&1 | tee "$OUT/issue-76-$STAMP-01-checkpoint-sha256.log"
   echo "--- sha256 des sources et PTX ---"
   (cd "$REPO" && sha256sum \
     crates/claymore-cuda/kernels/clover.cu \
