@@ -5,7 +5,8 @@
 - **Branche :** `feat/issue-76-cuda-hardware-validation`
 - **SHA autorisé :** `1eeef7560bdd85c1d83d6d669c9589a6c8703d83`
 - **SHA récupéré :** `1eeef7560bdd85c1d83d6d669c9589a6c8703d83` ✅
-- **Verdict du rapport :** **PARTIAL** — les preuves sont authentiques et cohérentes, mais l'emplacement initial des journaux G8.4 était incorrect.
+- **Verdict du rapport :** **PARTIAL** — les preuves originales sont authentiques, cohérentes et désormais versionnées (20/20 + manifeste) ; certaines pièces brutes restent NOT RECOVERABLE (§7.4).
+- **Révision 2 (2026-12-05, finalisation) :** la révision initiale affirmait à tort que les 20 fichiers de campagne étaient versionnés. En réalité 15 étaient présents dans l'arborescence de travail mais exclus du dépôt par la règle `*.log` de `.gitignore` (ligne 2). Voir §7.
 
 ---
 
@@ -40,26 +41,29 @@
 
 **Total : 20 fichiers de campagne + 1 manifeste SHA-256 = 21 fichiers.**
 
-### 1.2 Fichiers manquants
+**Statut de versionning (révision initiale, commit `c7a1f83`) :** seuls 5 fichiers (3 journaux JSON, `clover-repro.ptx`, le manifeste) étaient effectivement commités. Les 15 fichiers `.log` étaient présents dans l'arborescence de travail, intacts (mtimes du 4 décembre, empreintes conformes au manifeste), mais ignorés par la règle `*.log` de `.gitignore`. Ils ont été versionnés lors de la finalisation (§7.2).
 
-**Aucun fichier de campagne n'est manquant.** Les 14 catégories demandées dans la mission sont toutes couvertes :
+### 1.2 Catégories couvertes et pièces non récupérables
+
+Les 14 catégories demandées sont couvertes **sauf** :
 
 | # | Catégorie attendue | Fichier | Statut |
 |---|---|---|---|
-| 1 | Préflight GPU | `00-nvidia-smi.log`, `00-nvidia-smi-query.log`, `00-nvidia-smi-compute-apps.log` | ✅ |
-| 2 | Provenance | `01-provenance.log` | ✅ |
-| 3 | Checkpoint SHA-256 | `01-checkpoint-sha256.log` | ✅ |
-| 4 | PTX | `clover-repro.ptx`, `01-ptx-regen-sha256.log`, `01-ptx-regen.log` | ✅ |
-| 5 | Tests Clover | `02-clover-primitives.log` | ✅ |
-| 6 | Tests mémoire | `03-cuda-memory.log` | ✅ |
-| 7 | Tests tensor | `03-cuda-tensor.log` | ✅ |
-| 8 | Log G8.4 CUDA | `04-g8-cuda-replay.log` | ✅ |
-| 9 | Journal JSON G8.4 CUDA | `04-g8-cuda-journal.json` | ✅ |
-| 10 | Journal JSON CPU/CUDA | `04-g8-cuda-vs-cpu-journal.json` | ✅ |
-| 11 | Log G8.4 CPU | `05-g8-cpu-replay.log`, `05-g8-cpu-journal.json` | ✅ |
-| 12 | Postflight GPU | `06-nvidia-smi-failure-post.log`, `06-compute-apps-failure-post.log` | ✅ |
-| 13 | Logs Xid/NVRM | Absents — aucun Xid/NVRM détecté durant la campagne | N/A |
-| 14 | Manifeste SHA-256 | `issue-76-campaign-final.sha256` | ✅ (créé) |
+| 1 | Préflight GPU | `00-nvidia-smi.log`, `00-nvidia-smi-query.log`, `00-nvidia-smi-compute-apps.log` | ✅ versionné (finalisation) |
+| 2 | Provenance | `01-provenance.log` | ✅ versionné (finalisation) |
+| 3 | Checkpoint SHA-256 | `01-checkpoint-sha256.log` | ✅ versionné (statuts OK ; empreintes individuelles : §2.2 et pièce recomplémentaire) |
+| 4 | PTX | `clover-repro.ptx`, `01-ptx-regen-sha256.log`, `01-ptx-regen.log` | ✅ versionné |
+| 5 | Tests Clover | `02-clover-primitives.log` | ✅ versionné (finalisation) |
+| 6 | Tests mémoire | `03-cuda-memory.log` | ✅ versionné (finalisation) |
+| 7 | Tests tensor | `03-cuda-tensor.log` | ✅ versionné (finalisation) |
+| 8 | Log G8.4 CUDA | `04-g8-cuda-replay.log` | ✅ versionné (finalisation) |
+| 9 | Journal JSON G8.4 CUDA | `04-g8-cuda-journal.json` | ✅ versionné |
+| 10 | Journal JSON CPU/CUDA | `04-g8-cuda-vs-cpu-journal.json` | ✅ versionné |
+| 11 | Log G8.4 CPU | `05-g8-cpu-replay.log`, `05-g8-cpu-journal.json` | ✅ versionnés |
+| 12 | Postflight GPU (succès) | `06-nvidia-smi-post.log`, `06-nvidia-smi-compute-apps-post.log` | ❌ **NOT RECOVERABLE** — l'étape 6 n'a jamais été atteinte ; seuls les `-failure-post` existent |
+| 13 | Logs Xid/NVRM | `07-xid-nvrm.log` | ❌ **NOT RECOVERABLE** — l'étape 7 n'a jamais été exécutée |
+| 14 | Manifeste SHA-256 natif | `issue-76-2026-12-04T21-33-41Z-logs.sha256` | ❌ **NOT RECOVERABLE** — l'étape 8 n'a jamais été exécutée ; remplacé par `issue-76-campaign-final.sha256` (§4.3) |
+| 15 | Code de retour brut | enregistrement brut du code de sortie | ❌ **non enregistré en artifact** — établi indirectement (§3.3) |
 
 ### 1.3 Ancienne campagne (pré-correctif, 2026-12-04T12:53:17Z)
 
@@ -74,6 +78,9 @@ Ces fichiers sont conservés **intacts** comme témoignage de l'état pré-corre
 ## 2. Vérification d'intégrité
 
 ### 2.1 Journaux G8.4 (campagne finale)
+
+**Re-vérification du 2026-12-05 (finalisation) :** les trois journaux versionnés ont été rechargés depuis leurs octets d'origine (SHA conformes au manifeste, `sha256sum -c` 20/20 OK) et les statistiques ont été **recalculées ligne à ligne** depuis le champ `gating`/`inside_bound`/`rel_l2` des 1 400 (resp. 5 680) lignes `rows`, sans utiliser les blocs `summary` : journal CUDA 680 gated / 0 hors borne / pire `rel_l2` = `0.003992537519959103` / 0 non-finis, backend `cuda` ; journal CPU (marqué `issue=57`, bras de référence) 1 400 gated / 0 hors borne / pire identique ; journal CPU/CUDA 1 400 paires / `worst_cpu_cuda_rel_l2` = `0.0` / 0 non-finis. Métadonnées : `code_sha=1eeef756…`, `pass_ids=[run-a,run-b]`, `protocol_sha=53e7c53a…`, `base_sha=d134681e…`, `bound=0.0078125`, empreintes checkpoint `e07639ed…`/`6270f95c…`. **Tous les chiffres annoncés sont confirmés par recalcul indépendant.** Le journal CPU porte `issue=57` (bras de référence #57) tandis que les journaux CUDA portent `issue=76` — distinction conservée volontairement.
+
 
 **Journal CUDA (`04-g8-cuda-journal.json`) :**
 
@@ -108,7 +115,9 @@ Ces fichiers sont conservés **intacts** comme témoignage de l'état pré-corre
 
 ### 2.2 Checkpoint
 
-**30/30 fichiers vérifiés OK** (2 config + 2 GDN + 26 shards). Le log `01-checkpoint-sha256.log` liste chaque fichier individuellement avec le statut `OK`.
+**30/30 fichiers vérifiés OK** (2 config + 2 GDN + 26 shards). Le log `01-checkpoint-sha256.log` liste chaque fichier individuellement avec le statut `OK` (statut, pas la valeur).
+
+**Empreintes individuelles :** les valeurs attendues des 28 fichiers de poids sont dans le manifeste versionné `docs/audits/m11.1-final-2026-11-26-pinned-asset-sha256.txt` ; `config.json` et `model.safetensors.index.json` sont épinglés dans le script de campagne et dans `docs/audits/logs/issue-76-checkpoint-provenance-2026-12-04.log.txt`. Le 2026-12-05, les **30 empreintes ont été recalculées sur la copie locale** `/home/sjteb/models/Clover-35B-A3B-Preview-4b0402b` (lecture seule, CPU) : 30/30 identiques aux épinglages (`sha256sum -c` OK). Le checkpoint n'a donc pas dérivé depuis la campagne. Relevé : `docs/audits/issue-76-checkpoint-30-sha256-recomputed-2026-12-05.txt` (pièce de vérification post-campagne, clairement identifiée comme telle — ce n'est pas un log de campagne).
 
 ### 2.3 Tests matériels
 
@@ -118,9 +127,12 @@ Ces fichiers sont conservés **intacts** comme témoignage de l'état pré-corre
 | Mémoire CUDA | 17/17 PASS | `03-cuda-memory.log` | 0 |
 | Tensor CUDA | 19/19 PASS | `03-cuda-tensor.log` | 0 |
 
-**Distinction M11.5 / M11.6 :**
-- Les 16 tests de primitives couvrent les 8 ops dispatchables M11.5 + les 4 nouvelles ops M11.6 (`rms_norm_zero_centered`, `attention_output_gate`, `sigmoid`, `mul`)
-- La `manifest_dir` du test référence le crate `claymore-memory` (M11.5) et le dispatch est activé par `--features cuda-driver`
+**Distinction M11.5 / M11.6 (corrigée à la finalisation, d'après `issue-76-phase-a-scope-clarification.md`) :**
+- `02-clover-primitives.log` — suite `hardware_m11_5_clover_primitives` : **16/16 OK**. Les tests `hw_m11_5_01…09` et `11` sont les primitives M11.5 (périmètre PR #75, bit-exact) ; `12`–`13` (`rotary_embed_partial`, `attention_fp32_scores`) couvrent le moteur/PTX/différentiel M11.5, leur exécution par l'adaptateur de modèle étant M11.6 ; `14`–`17` (`rms_norm_zero_centered`, `attention_output_gate`, `sigmoid`, `mul`) sont des kernels **empruntés à M11.6**.
+- `03-cuda-memory.log` — suite `hardware_cuda_memory` : **17/17 OK** — orchestrateur mémoire (`hw_c2…c7`) et executor M7 (`hw_m7_*`) : **sans rapport avec M11.5**.
+- `03-cuda-tensor.log` — suite `hardware_cuda_tensor` : **19/19 OK** — batch M8/M8-BF16 (`hw_m8_*`) : **sans rapport avec M11.5**.
+
+Le total 52/52 ne doit donc **pas** être présenté comme une validation exclusivement M11.5 : seule la suite de primitives (16, dont 4 kernels M11.6 empruntés) touche M11.5/M11.6 ; mémoire et tensor valident les couches M7/M8/orchestrateur.
 
 ### 2.4 Postflight
 
@@ -152,9 +164,14 @@ Le script de campagne produit :
 - `06-nvidia-smi-post.log` en cas de **succès**
 - `06-nvidia-smi-failure-post.log` en cas d'**échec** (exit code ≠ 0)
 
-La campagne s'est terminée avec le code de retour 101 (à cause du test préexistant `g8_5_full_graph_natural_vs_injected` qui échoue car `CLAYMORE_M11_G85_OUT` n'était pas défini). Le script a donc correctement écrit le fichier `-failure-post`.
+La campagne s'est terminée par un code de retour non nul (101) à cause du test préexistant `g8_5_full_graph_natural_vs_injected` (hors périmètre #76). Le script a donc correctement écrit les fichiers `-failure-post` et **jamais** atteint ses étapes 6 (`06-*-post`), 7 (`07-xid-nvrm.log`) ni 8 (manifeste natif).
 
-Le rapport initial mentionnait ce fichier comme artefact de postflight sans expliquer la cause du code de retour non nul.
+**Chaîne de preuve du code 101 (finalisée) :**
+1. `campaign-output.log:4554` — `test result: FAILED. 1 passed; 1 failed` puis `error: test failed, to rerun pass '-p claymore-model-clover --test issue_57_g8_forced_layer'` : la valeur de sortie de cargo dans ce cas est 101 (convention documentée de cargo).
+2. Présence des deux `06-*-failure-post.log` : le piège `EXIT` ne s'exécute que si `status ≠ 0` — preuve directe de l'échec dans les artefacts.
+3. Le journal de session d'exécution (2026-12-04T22:00:35Z) enregistre `exit code 101`. La valeur brute **n'est consignée dans aucun artefact du dépôt** ; c'est un écart mineur documenté, pas une reconstruction.
+
+**Ce que cela ne change pas :** l'échec G8.5 reste un échec. Le résultat ciblé G8.4 (étape 4, `test result: ok`, journal `G8.4 satisfied`) est distinct du statut global de la campagne, qui est un échec non clôturé (étapes 6–8 non exécutées).
 
 ### 3.4 Horodatages
 
@@ -219,10 +236,51 @@ Le fichier de manifeste généré lors de la restitution utilise un nom différe
 
 ## 6. Verdict de restitution
 
-**PARTIAL** — les preuves originales sont authentiques et cohérentes, mais :
+**PARTIAL** — les preuves originales sont authentiques et cohérentes ; les 20 fichiers de campagne sont versionnés depuis la finalisation (§7.2), mais :
 
 - L'emplacement initial des journaux G8.4 était incorrect (chemin relatif résolu depuis le crate, pas la racine). **Corrigé** par le commit `8c01733`.
-- Le fichier manifeste SHA-256 du script n'avait pas été généré (le script s'est arrêté avant l'étape 8 à cause du test G8.5). **Généré** lors de la restitution.
-- Le code de retour non nul de la campagne n'était pas expliqué dans le rapport initial (causé par un test préexistant hors périmètre).
+- La première restitution ne couvrait que 5 des 20 fichiers côté dépôt (règle `*.log`). **Corrigé** en finalisation (negation `.gitignore` + 15 fichiers versionnés).
+- Le fichier manifeste SHA-256 natif du script n'a jamais été généré (arrêt avant l'étape 8 à cause du test G8.5). **Non récupérable** ; remplacé par un manifeste de restitution dont les 20 empreintes sont vérifiées conformes aux octets d'origine.
+- Postflight de succès (`06-*-post`), Xid/NVRM (`07-xid-nvrm.log`) et enregistrement brut du code de retour : **NOT RECOVERABLE** — jamais produits ou jamais écrits ; non reconstructibles sans relancer la campagne, ce qui est interdit.
 
-**Aucune donnée n'a été modifiée, régénérée ou reconstruite.** Tous les fichiers proviennent de la campagne du 4 décembre 2026.
+**Aucune donnée n'a été modifiée, régénérée ou reconstruite.** Tous les fichiers de campagne proviennent de l'exécution du 4 décembre 2026 (mtimes 21:33–21:58 UTC, empreintes stables depuis).
+
+---
+
+## 7. Finalisation de la restitution (2026-12-05)
+
+### 7.1 Cause racine du gap de versionning
+
+`.gitignore` racine, ligne 2 : `*.log`. Les 5 fichiers commités par `8c01733` (`.json`, `.ptx`, `.sha256`) ne matchaient pas cette règle ; les 15 journaux texte si. `git status` masquant les fichiers ignorés, la restitution initiale a conclu à tort que tout était versionné. Constat confirmé par l'audit indépendant (`b31fca9`, §2 : 404 GitHub sur les chemins texte).
+
+**Correctif :** `.gitignore` directionnel dans `docs/audits/logs/issue-76-campaign-final/` (`!*.log`), limitativement au répertoire de preuves.
+
+### 7.2 Fichiers ajoutés au dépôt (finalisation)
+
+15 originaux versionnés sans altération (aucun octet modifié — mtimes et empreints d'origine) :
+`campaign-output.log`, `00-nvidia-smi{,-query,-compute-apps}.log`, `01-{provenance,checkpoint-sha256,build,ptx-regen,ptx-regen-sha256}.log`, `02-clover-primitives.log`, `03-cuda-memory.log`, `03-cuda-tensor.log`, `04-g8-cuda-replay.log`, `05-g8-cpu-replay.log`, `06-{nvidia-smi,compute-apps}-failure-post.log` (préfixe `issue-76-2026-12-04T21-33-41Z-`).
+Pièces complémentaires : `.gitignore` du répertoire, `docs/audits/issue-76-checkpoint-30-sha256-recomputed-2026-12-05.txt` (30 empreintes recalculées 2026-12-05), le présent rapport et l'addendum d'audit.
+
+### 7.3 Inventaire hors périmètre (constaté, non versionné)
+
+| Emplacement | Nature | Décision |
+|---|---|---|
+| `docs/audits/logs/issue-76-campaign-2026-12-04T12-53-17Z/` | Tentative antérieure (12:53 UTC) sur `f86ab6c` ≠ SHA autorisé ; 13 fichiers dont 10 `.log` non suivis ; journaux `G8.4 NOT satisfied` (280/680) | Conservé intact, **non** versionné — pas le SHA autorisé ; les 3 fichiers déjà commités (journal pré-correctif) sont la mémoire historique voulue |
+| `/tmp/out/` | 6 tentatives 22:33:57–22:37:17 UTC, `checkpoint=/tmp/checkpoint` factice — auto-tests des gardes preflight (exit 1/3/4, postflight de piège), aucun GPU work au-delà de nvidia-smi lecture seule | Non versionné — hors campagne autorisée |
+| `crates/claymore-model-clover/docs/audits/…` | Ancienne résolution relative des journaux JSON (bug de chemin §3.1) | Répertoire vidé par `8c01733` (déplacements `git -M`, 0 ligne modifiée) ; n'existe plus |
+
+### 7.4 Pièces NOT RECOVERABLE
+
+1. `issue-76-2026-12-04T21-33-41Z-06-nvidia-smi-post.log` et `-06-nvidia-smi-compute-apps-post.log` — étape 6 jamais atteinte (les `-failure-post` les suppléent factuellement, capturées à 21:58:31Z).
+2. `issue-76-2026-12-04T21-33-41Z-07-xid-nvrm.log` — étape 7 jamais exécutée. **Aucune preuve brute Xid/NVRM pour la fenêtre de campagne ne subsiste.** Vérification supplétive du 2026-12-05 (non probante pour la campagne) : `dmesg` WSL2 ne remonte aucune entrée Xid/NVRM.
+3. `issue-76-2026-12-04T21-33-41Z-logs.sha256` — manifeste natif de l'étape 8 jamais produit.
+4. Valeur brute du code de retour, consignée dans un artefact — absente (§3.3).
+
+Ces pièces ne peuvent être rétablies que par une nouvelle campagne GPU, ce qui est hors mandat. Le verdict **PARTIAL** est donc maintenu.
+
+### 7.5 Vérifications de la finalisation
+
+- `sha256sum -c issue-76-campaign-final.sha256` : **20/20 OK** dans le worktree puis **20/20 OK** sur les blobs commités (`git ls-tree` 21 entrées + vérification blob par blob).
+- `clover-repro.ptx` = `crates/claymore-cuda/src/kernels/clover.ptx` (empreinte `5f5f13b4…`, `ptx_reproduit=identique` dans `01-ptx-regen-sha256.log`).
+- Empreintes des sources/PTX de campagne (7 lignes de `01-provenance.log`) comparables aux objets du SHA autorisé ; `code_sha` des journaux JSON = `1eeef756…` (SHA autorisé et autorisé uniquement).
+- Cohérence temporelle : mtimes 2026-12-04 21:33:41Z→21:58:31Z, horodatage interne `nvidia-smi` `Fri Dec 4 22:33:41 2026` (+01:00 local) ; le manifeste de restitution (mtime 2026-12-04T23:16Z) suit la consolidation `8c01733`, aucun original n'a été réécrit.

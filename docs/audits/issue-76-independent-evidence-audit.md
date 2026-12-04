@@ -94,3 +94,17 @@ Aucune nouvelle campagne GPU n'est demandée par cet audit. Aucune nouvelle auto
 ## 5. Action corrective documentaire requise
 
 Compléter la branche de restitution en versionnant les fichiers texte originaux manquants, sans les régénérer, puis vérifier chaque empreinte du manifeste contre le contenu effectivement commité. Si certains fichiers ne peuvent pas être récupérés, corriger le rapport de restitution et lister précisément les preuves indisponibles au lieu de déclarer les 20/20 artefacts présents dans le dépôt.
+
+---
+
+## 6. Addendum — suite donnée à l'action corrective (2026-12-05, agent de finalisation)
+
+Le présent addendum ne modifie pas l'audit ci-dessus ; il enregistre l'état après exécution de l'action §5.
+
+**Cause racine du constat §2 :** règle `*.log` (ligne 2 du `.gitignore` racine). Les 15 journaux texte existaient dans l'arborescence de travail de la machine de campagne (mtimes 2026-12-04 21:33–21:58 UTC, empreintes conformes au manifeste, vérifiées `sha256sum -c` 20/20) mais étaient ignorés par Git, d'où les 404.
+
+**Résolution :** les 15 originaux sont versionnés dans `docs/audits/logs/issue-76-campaign-final/` (negation `.gitignore` locale ; aucun octet modifié). L'arbre GitHub contient désormais les 21 entrées référencées par le manifeste ; le manifeste est vérifié contre les blobs commités. L'inventaire complet, la liste des pièces **NOT RECOVERABLE** (postflight de succès `06-*-post`, `07-xid-nvrm.log`, manifeste natif `…-logs.sha256`, valeur brute du code de retour) et la distinction M11.5/M11.6 des suites matérielles figurent dans `docs/audits/issue-76-evidence-recovery-report.md` §7 (révision 2).
+
+**Recalculs indépendants ajoutés :** statistiques G8.4 recalculées ligne à ligne depuis les champs `gating`/`inside_bound`/`rel_l2` des trois journaux versionnés (680 gated, 0 hors borne, pire `rel_l2` `3.992537519959103e-3`, 1 400 paires CPU/CUDA à `0.0`) ; 30 empreintes de checkpoint recalculées le 2026-12-05 sur la copie locale et identiques aux épinglages (relevé `docs/audits/issue-76-checkpoint-30-sha256-recomputed-2026-12-05.txt`).
+
+**Ce que l'audit initial ne couvrait pas et qui reste ouvert :** aucune preuve brute Xid/NVRM ni postflight de succès ne subsiste (étapes 6–8 du script jamais exécutées). Le verdict **PARTIAL — NOT READY TO CLOSE** est maintenu : la preuve G8.4 ciblée est démontrée, le dossier matériel global ne l'est pas intégralement. La décision de clôture reste au développeur principal ; issue #76 non clôturée, PR #75 non modifiée.
