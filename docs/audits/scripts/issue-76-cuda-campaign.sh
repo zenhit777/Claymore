@@ -60,7 +60,43 @@ nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,nohead
   | tee "$OUT/issue-76-$STAMP-00-nvidia-smi-compute-apps.log"
 
 GPU_QUERY=$(nvidia-smi --query-gpu=name,compute_cap,memory.free --format=csv,noheader,nounits)
-if [[ "$GPU_QUERY" == *
+mapfile -t GPU_LINES <<< "$GPU_QUERY"
+if (( ${#GPU_LINES[@]} != 1 )); then
+  echo "ERROR: exactly one GPU is required for this campaign" >&2
+  exit 4
+fi
+IFS=',' read -r GPU_NAME COMPUTE_CAP FREE_MIB <<< "${GPU_LINES[0]}"
+GPU_NAME=$(printf '%s' "$GPU_NAME" | xargs)
+COMPUTE_CAP=$(printf '%s' "$COMPUTE_CAP" | xargs)
+FREE_MIB=$(printf '%s' "$FREE_MIB" | xargs)
+if [[ "$GPU_NAME" != *"RTX 5090"* || "$COMPUTE_CAP" != "12.0" ]]; then
+  echo "ERROR: expected NVIDIA RTX 5090 / sm_120, observed $GPU_NAME / $COMPUTE_CAP" >&2
+  exit 4
+fi
+if [[ ! "$FREE_MIB" =~ ^[0-9]+$ ]] || (( FREE_MIB < 12288 )); then
+  echo "ERROR: at least 12288 MiB free VRAM is required; observed $FREE_MIB MiB" >&2
+  exit 4
+fi
+COMPUTE_APPS=$(nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader)
+if [[ -n "$(printf '%s' "$COMPUTE_APPS" | tr -d '[:space:]')" ]]; then
+  echo "ERROR: concurrent CUDA compute processes detected; refusing to start" >&2
+  printf '%s\\n' "$COMPUTE_APPS" >&2
+  exit 4
+fi
+echo "preflight_gpu=$GPU_NAME compute_cap=$COMPUTE_CAP free_mib=$FREE_MIB compute_apps=none"
+echo "owner_authorization_ref=$AUTH_REF"
+echo "authorized_code_sha=$AUTH_SHA"
+
+# The recorded campaign host is WSL2. Keep the driver library path explicit
+# for both linking and runtime loading of the CUDA driver feature.
+CUDA_DRIVER_LIB_DIR=${CUDA_DRIVER_LIB_DIR:-/usr/lib/wsl/lib}
+if [[ ! -e "$CUDA_DRIVER_LIB_DIR/libcuda.so" && ! -e "$CUDA_DRIVER_LIB_DIR/libcuda.so.1" ]]; then
+  echo "ERROR: CUDA driver library not found under $CUDA_DRIVER_LIB_DIR" >&2
+  exit 4
+fi
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-L native=$CUDA_DRIVER_LIB_DIR"
+export LD_LIBRARY_PATH="$CUDA_DRIVER_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 # ------------------------------------------------------- 1. preparation (CPU)
 # Aucune VRAM : compilation, provenance PTX,.ptx diplomes, journal de reference.
 echo "--- 1. preparation CPU (aucune VRAM) ---"
@@ -73,7 +109,7 @@ echo "--- 1. preparation CPU (aucune VRAM) ---"
   echo "--- sha256 du checkpoint authentique ---"
   (
     cd "$CKPT"
-    printf '%s  config.json\\n%s  model.safetensors.index.json\\n' \
+    printf '%s  config.json\n%s  model.safetensors.index.json\n' \
       "e07639edf658af63dbbb52b6eb488d72d1a2f194f15638539b02e3e94b76ecf5" \
       "6270f95c35739b2c40db0026e8683fb84544c258fa637cd88a3b4887a79fd063" \
       | sha256sum -c -
