@@ -80,7 +80,7 @@ fi
 COMPUTE_APPS=$(nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader)
 if [[ -n "$(printf '%s' "$COMPUTE_APPS" | tr -d '[:space:]')" ]]; then
   echo "ERROR: concurrent CUDA compute processes detected; refusing to start" >&2
-  printf '%s\\n' "$COMPUTE_APPS" >&2
+  printf '%s\n' "$COMPUTE_APPS" >&2
   exit 4
 fi
 echo "preflight_gpu=$GPU_NAME compute_cap=$COMPUTE_CAP free_mib=$FREE_MIB compute_apps=none"
@@ -96,6 +96,20 @@ if [[ ! -e "$CUDA_DRIVER_LIB_DIR/libcuda.so" && ! -e "$CUDA_DRIVER_LIB_DIR/libcu
 fi
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-L native=$CUDA_DRIVER_LIB_DIR"
 export LD_LIBRARY_PATH="$CUDA_DRIVER_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# Always capture the post-run device state when a campaign command fails.
+capture_failure_postflight() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 )); then
+    set +e
+    nvidia-smi 2>&1 | tee "$OUT/issue-76-$STAMP-06-nvidia-smi-failure-post.log"
+    nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv 2>&1 \
+      | tee "$OUT/issue-76-$STAMP-06-compute-apps-failure-post.log"
+  fi
+  exit "$status"
+}
+trap capture_failure_postflight EXIT
 
 # ------------------------------------------------------- 1. preparation (CPU)
 # Aucune VRAM : compilation, provenance PTX,.ptx diplomes, journal de reference.
