@@ -1,0 +1,3 @@
+# Evidence of the authorized issue #76 campaign (SHA 1eeef756…) must stay
+# versioned despite the repository-wide `*.log` rule.
+!*.log
