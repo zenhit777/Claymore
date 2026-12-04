@@ -110,6 +110,61 @@ pub struct CloverCudaBackend {
     attention_dtype: CloverAttentionDtype,
 }
 
+
+/// Scatter one row tile returned by `TensorOp::Linear` into a token-major
+/// projection output. The kernel result is `[tokens, rows]`; concatenating
+/// successive tiles would instead produce tile-major order whenever tokens > 1.
+fn scatter_projection_tile<T: Copy>(
+    output: &mut [T],
+    tile: &[T],
+    tokens: usize,
+    out_features: usize,
+    row_offset: usize,
+    rows: usize,
+) -> Result<(), &'static str> {
+    let output_len = tokens
+        .checked_mul(out_features)
+        .ok_or("projection output size overflow")?;
+    let tile_len = tokens
+        .checked_mul(rows)
+        .ok_or("projection tile size overflow")?;
+    let row_end = row_offset
+        .checked_add(rows)
+        .ok_or("projection tile row range overflow")?;
+    if rows == 0
+        || out_features == 0
+        || row_end > out_features
+        || output.len() != output_len
+        || tile.len() != tile_len
+    {
+        return Err("projection tile shape mismatch");
+    }
+
+    for token in 0..tokens {
+        let source_start = token
+            .checked_mul(rows)
+            .ok_or("projection tile source offset overflow")?;
+        let source_end = source_start
+            .checked_add(rows)
+            .ok_or("projection tile source range overflow")?;
+        let destination_start = token
+            .checked_mul(out_features)
+            .and_then(|base| base.checked_add(row_offset))
+            .ok_or("projection output offset overflow")?;
+        let destination_end = destination_start
+            .checked_add(rows)
+            .ok_or("projection output range overflow")?;
+        let source = tile
+            .get(source_start..source_end)
+            .ok_or("projection tile source range is invalid")?;
+        let destination = output
+            .get_mut(destination_start..destination_end)
+            .ok_or("projection output range is invalid")?;
+        destination.copy_from_slice(source);
+    }
+    Ok(())
+}
+
 impl CloverCudaBackend {
     /// Construct the backend over a validated checkpoint inventory.
     pub fn new(
@@ -365,14 +420,20 @@ impl CloverCudaBackend {
             return Err(format!("checkpoint tensor {name} is not a matrix"));
         }
         let (out_features, in_features) = (shape[0], shape[1]);
-        if input.len() != tokens * in_features {
+        let input_len = tokens
+            .checked_mul(in_features)
+            .ok_or("dense projection input size overflow")?;
+        if input.len() != input_len {
             return Err(format!("input for {name} has the wrong shape"));
         }
+        let output_len = tokens
+            .checked_mul(out_features)
+            .ok_or("dense projection output size overflow")?;
         // The activation is uploaded once: every row tile consumes the same
         // input rows, so re-uploading it per tile would multiply the transfer
         // volume by the number of tiles for no numerical effect.
         let input_tensor = self.upload_bf16(vec![tokens, in_features], input)?;
-        let mut output = vec![Bf16::from_f32(0.0); tokens * out_features];
+        let mut output = vec![Bf16::from_f32(0.0); output_len];
         let mut row = 0usize;
         while row < out_features {
             let rows = MATRIX_TILE_ROWS
@@ -382,20 +443,17 @@ impl CloverCudaBackend {
                 .checked_mul(in_features)
                 .and_then(|value| u64::try_from(value).ok())
                 .ok_or("dense matrix offset overflow")?;
-            let weights = self.read_range(name, offset, rows * in_features)?;
+            let weight_count = rows
+                .checked_mul(in_features)
+                .ok_or("dense weight tile size overflow")?;
+            let weights = self.read_range(name, offset, weight_count)?;
             let weight_tensor = self.upload_bf16(vec![rows, in_features], &weights)?;
             let result = self.exec(TensorOp::Linear {
                 input: &input_tensor,
                 weight: &weight_tensor,
             })?;
             let tile = self.download_bf16(&result)?;
-            // Each tile is [tokens, rows] in row-major order. Scatter it into
-            // the [tokens, out_features] output at the correct column offset.
-            for token in 0..tokens {
-                let src = token * rows;
-                let dst = token * out_features + row;
-                output[dst..dst + rows].copy_from_slice(&tile[src..src + rows]);
-            }
+            scatter_projection_tile(&mut output, &tile, tokens, out_features, row, rows)?;
             row += rows;
         }
         Ok(output)
@@ -906,31 +964,42 @@ impl CloverCudaBackend {
         input: &[f32],
         tokens: usize,
     ) -> Result<Vec<f32>, String> {
-        if input.len() != tokens * in_cols {
+        let input_len = tokens
+            .checked_mul(in_cols)
+            .ok_or("offset projection input size overflow")?;
+        if input.len() != input_len {
             return Err(format!("input for {name} has the wrong shape"));
         }
+        let output_len = tokens
+            .checked_mul(out_rows)
+            .ok_or("offset projection output size overflow")?;
         // The activation is uploaded once for every row tile of this
         // projection.
         let input_tensor = self.upload_f32(vec![tokens, in_cols], input)?;
-        let mut output = vec![0.0f32; tokens * out_rows];
+        let mut output = vec![0.0f32; output_len];
         let mut row = 0usize;
         while row < out_rows {
             let rows = MATRIX_TILE_ROWS
                 .min(out_rows - row)
                 .min(CHECKPOINT_CHUNK_ELEMENTS / in_cols.max(1));
-            let offset = element_offset + (row * in_cols) as u64;
-            let weights = self.read_range(name, offset, rows * in_cols)?;
+            let row_offset = row
+                .checked_mul(in_cols)
+                .and_then(|value| u64::try_from(value).ok())
+                .ok_or("offset projection row offset overflow")?;
+            let offset = element_offset
+                .checked_add(row_offset)
+                .ok_or("offset projection checkpoint offset overflow")?;
+            let weight_count = rows
+                .checked_mul(in_cols)
+                .ok_or("offset projection weight tile size overflow")?;
+            let weights = self.read_range(name, offset, weight_count)?;
             let weight_tensor = self.upload_f32(vec![rows, in_cols], &widen(&weights))?;
             let result = self.exec(TensorOp::Linear {
                 input: &input_tensor,
                 weight: &weight_tensor,
             })?;
             let tile = self.download_f32(&result)?;
-            for token in 0..tokens {
-                let src = token * rows;
-                let dst = token * out_rows + row;
-                output[dst..dst + rows].copy_from_slice(&tile[src..src + rows]);
-            }
+            scatter_projection_tile(&mut output, &tile, tokens, out_rows, row, rows)?;
             row += rows;
         }
         Ok(output)
@@ -1253,14 +1322,22 @@ impl CloverGraphBackend for CloverCudaBackend {
             return Err("LM head tensor is not a matrix".to_owned());
         }
         let (vocab, hidden) = (shape[0], shape[1]);
-        if input.values().len() != input.tokens() * hidden {
+        let input_len = input
+            .tokens()
+            .checked_mul(hidden)
+            .ok_or("LM head input size overflow")?;
+        if input.values().len() != input_len {
             return Err("LM head input shape mismatch".to_owned());
         }
+        let logits_len = input
+            .tokens()
+            .checked_mul(vocab)
+            .ok_or("LM head output size overflow")?;
         // The vocabulary matrix is never resident in full: bounded row tiles
         // are uploaded and projected one at a time. The hidden state is
         // uploaded once and reused by every tile.
         let input_tensor = self.upload_bf16(vec![input.tokens(), hidden], input.values())?;
-        let mut logits = Vec::with_capacity(input.tokens() * vocab);
+        let mut logits = vec![0.0f32; logits_len];
         let mut row = 0usize;
         while row < vocab {
             let rows = MATRIX_TILE_ROWS
@@ -1270,17 +1347,21 @@ impl CloverGraphBackend for CloverCudaBackend {
                 .checked_mul(hidden)
                 .and_then(|value| u64::try_from(value).ok())
                 .ok_or("LM head offset overflow")?;
-            let weights = self.read_range(LM_HEAD_TENSOR, offset, rows * hidden)?;
+            let weight_count = rows
+                .checked_mul(hidden)
+                .ok_or("LM head weight tile size overflow")?;
+            let weights = self.read_range(LM_HEAD_TENSOR, offset, weight_count)?;
             let weight_tensor = self.upload_bf16(vec![rows, hidden], &weights)?;
             let result = self.exec(TensorOp::Linear {
                 input: &input_tensor,
                 weight: &weight_tensor,
             })?;
-            logits.extend(
-                self.download_bf16(&result)?
-                    .iter()
-                    .map(|value| value.to_f32()),
-            );
+            let tile: Vec<f32> = self
+                .download_bf16(&result)?
+                .iter()
+                .map(|value| value.to_f32())
+                .collect();
+            scatter_projection_tile(&mut logits, &tile, input.tokens(), vocab, row, rows)?;
             row += rows;
         }
         Ok(logits)

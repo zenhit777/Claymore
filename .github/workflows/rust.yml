@@ -74,6 +74,11 @@ jobs:
           RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
           LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
         run: cargo test -p claymore-cuda --features cuda-driver --lib --locked
+      - name: Test Clover CUDA backend host helpers without a GPU
+        env:
+          RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
+          LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
+        run: cargo test -p claymore-model-clover --features cuda-driver --lib --locked
       - name: Check optional CUDA feature without linking or requiring a GPU
         run: |
           cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
@@ -111,6 +116,11 @@ jobs:
           cc -shared -fPIC ci/cuda-driver-stub.c -o /tmp/claymore-cuda-stub/libcuda.so
       - name: Verify workspace on the declared MSRV
         run: cargo test --workspace --all-targets --locked
+      - name: Test Clover CUDA backend host helpers without a GPU on the declared MSRV
+        env:
+          RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
+          LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
+        run: cargo test -p claymore-model-clover --features cuda-driver --lib --locked
       - name: Check CUDA feature and hardware test targets on the declared MSRV
         run: |
           cargo check -p claymore-cuda --features cuda-driver --all-targets --locked
