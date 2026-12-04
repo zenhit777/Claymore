@@ -92,6 +92,15 @@ jobs:
           RUSTFLAGS: -L native=/tmp/claymore-cuda-stub
           LD_LIBRARY_PATH: /tmp/claymore-cuda-stub
         run: cargo test -p claymore-host-api --features gemma-cuda --all-targets --locked
+      - name: Validate issue #76 campaign authorization gate
+        run: |
+          bash -n docs/audits/scripts/issue-76-cuda-campaign.sh
+          code_sha="$(git rev-parse HEAD)"
+          if output="$(ISSUE76_AUTHORIZED_CODE_SHA="$code_sha" bash docs/audits/scripts/issue-76-cuda-campaign.sh /tmp/checkpoint /tmp/g8 /tmp/out 2>&1)"; then
+            echo "campaign unexpectedly accepted a missing owner authorization" >&2
+            exit 1
+          fi
+          grep -q "explicit owner authorization comment is required" <<<"$output"
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run Clippy with optional CUDA feature
