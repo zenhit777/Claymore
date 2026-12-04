@@ -372,7 +372,7 @@ impl CloverCudaBackend {
         // input rows, so re-uploading it per tile would multiply the transfer
         // volume by the number of tiles for no numerical effect.
         let input_tensor = self.upload_bf16(vec![tokens, in_features], input)?;
-        let mut output = Vec::with_capacity(tokens * out_features);
+        let mut output = vec![Bf16::from_f32(0.0); tokens * out_features];
         let mut row = 0usize;
         while row < out_features {
             let rows = MATRIX_TILE_ROWS
@@ -388,7 +388,14 @@ impl CloverCudaBackend {
                 input: &input_tensor,
                 weight: &weight_tensor,
             })?;
-            output.extend(self.download_bf16(&result)?);
+            let tile = self.download_bf16(&result)?;
+            // Each tile is [tokens, rows] in row-major order. Scatter it into
+            // the [tokens, out_features] output at the correct column offset.
+            for token in 0..tokens {
+                let src = token * rows;
+                let dst = token * out_features + row;
+                output[dst..dst + rows].copy_from_slice(&tile[src..src + rows]);
+            }
             row += rows;
         }
         Ok(output)
@@ -905,7 +912,7 @@ impl CloverCudaBackend {
         // The activation is uploaded once for every row tile of this
         // projection.
         let input_tensor = self.upload_f32(vec![tokens, in_cols], input)?;
-        let mut output = Vec::with_capacity(tokens * out_rows);
+        let mut output = vec![0.0f32; tokens * out_rows];
         let mut row = 0usize;
         while row < out_rows {
             let rows = MATRIX_TILE_ROWS
@@ -918,7 +925,12 @@ impl CloverCudaBackend {
                 input: &input_tensor,
                 weight: &weight_tensor,
             })?;
-            output.extend(self.download_f32(&result)?);
+            let tile = self.download_f32(&result)?;
+            for token in 0..tokens {
+                let src = token * rows;
+                let dst = token * out_rows + row;
+                output[dst..dst + rows].copy_from_slice(&tile[src..src + rows]);
+            }
             row += rows;
         }
         Ok(output)

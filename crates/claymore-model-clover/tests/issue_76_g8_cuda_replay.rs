@@ -876,7 +876,7 @@ fn run_arm<B: ReplayStateBackend>(
                 positions: &positions,
                 prefix_valid: &prefix_valid,
             };
-            let (_normalized, _attention_out, _moe_out, _residual, output) =
+            let (normalized, attention_out, moe_out, _residual, output) =
                 run_one_layer(graph, backend, layer, &pass_run, &activation, &routing);
 
             // Required metrics (G8.3). `rel_l2` gates under G8.4.
@@ -1008,6 +1008,35 @@ fn run_arm<B: ReplayStateBackend>(
                     },
                 );
                 rows.push(record);
+            }
+
+            // Diagnostic stages (informative): localize any failing layer to
+            // a sub-stage without gating anything (G7.3 method).
+            for (stage, actual) in [
+                ("attention_norm_in", widened(&normalized)),
+                ("attention_output", widened(&attention_out)),
+                ("moe_output", widened(&moe_out)),
+            ] {
+                let key = format!("{}/L{layer:02}_{}/{stage}", subpass.name, role(is_gdn));
+                let (reference_bf16, _) = dump.bf16s(&key);
+                let reference = widened(&reference_bf16);
+                if reference.len() != actual.len() {
+                    continue;
+                }
+                let metrics = measure(&actual, &reference);
+                rows.push(row(
+                    RowCtx {
+                        backend: backend_label,
+                        pass: pass_id,
+                        subpass: subpass.name,
+                        gating: false,
+                        layer,
+                    },
+                    stage,
+                    &metrics,
+                    actual,
+                    "sub-stage localization, never gated",
+                ));
             }
         }
     }
