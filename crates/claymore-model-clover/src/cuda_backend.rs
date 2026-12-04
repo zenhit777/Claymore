@@ -93,6 +93,73 @@ struct KvState {
     tokens: usize,
 }
 
+/// Commit a completed causal GDN step only after every shape and counter
+/// precondition has been checked. A failed commit leaves the previous state
+/// untouched.
+fn commit_gdn_state(
+    state: &mut GdnState,
+    next_conv_history: Vec<f32>,
+    next_ssm_state: Vec<f32>,
+    valid: &[bool],
+) -> Result<(), String> {
+    if next_conv_history.len() != state.conv_history.len()
+        || next_ssm_state.len() != state.ssm_state.len()
+    {
+        return Err("GDN next-state geometry does not match the resident state".to_owned());
+    }
+    let committed = valid.iter().filter(|&&is_valid| is_valid).count();
+    let next_committed_tokens = state
+        .committed_tokens
+        .checked_add(committed)
+        .ok_or("GDN committed token count overflow")?;
+
+    state.conv_history = next_conv_history;
+    state.ssm_state = next_ssm_state;
+    state.committed_tokens = next_committed_tokens;
+    Ok(())
+}
+
+/// Append a KV block atomically. Both key/value geometry and the new token
+/// count are validated before either cache vector is mutated.
+fn commit_kv_state(
+    state: &mut KvState,
+    keys: &[f32],
+    values: &[f32],
+    tokens: usize,
+    row_width: usize,
+) -> Result<(), String> {
+    let append_len = tokens
+        .checked_mul(row_width)
+        .ok_or("KV append length overflow")?;
+    if keys.len() != append_len || values.len() != append_len {
+        return Err("KV append geometry does not match token count".to_owned());
+    }
+    let existing_len = state
+        .tokens
+        .checked_mul(row_width)
+        .ok_or("KV existing cache length overflow")?;
+    if state.keys.len() != existing_len || state.values.len() != existing_len {
+        return Err("KV resident cache geometry is inconsistent".to_owned());
+    }
+    let next_tokens = state
+        .tokens
+        .checked_add(tokens)
+        .ok_or("attention cache token count overflow")?;
+    let next_len = next_tokens
+        .checked_mul(row_width)
+        .ok_or("KV next cache length overflow")?;
+    if state.keys.len().checked_add(keys.len()) != Some(next_len)
+        || state.values.len().checked_add(values.len()) != Some(next_len)
+    {
+        return Err("KV next cache geometry is inconsistent".to_owned());
+    }
+
+    state.keys.extend_from_slice(keys);
+    state.values.extend_from_slice(values);
+    state.tokens = next_tokens;
+    Ok(())
+}
+
 /// Integrated CUDA backend for the Clover decoder.
 pub struct CloverCudaBackend {
     config: CloverConfig,
@@ -776,17 +843,14 @@ impl CloverCudaBackend {
 
         let output = self.linear(&format!("{prefix}.out_proj.weight"), &normed, tokens)?;
         if !preview {
+            let next_history = next_history.ok_or("GDN causal path lacks history")?;
+            let next_state = next_state.ok_or("GDN causal path lacks recurrent state")?;
             let state = self
                 .gdn
                 .get_mut(layer)
                 .and_then(Option::as_mut)
                 .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
-            state.conv_history = next_history.ok_or("GDN causal path lacks history")?;
-            state.ssm_state = next_state.ok_or("GDN causal path lacks recurrent state")?;
-            state.committed_tokens = state
-                .committed_tokens
-                .checked_add(valid.iter().filter(|&&value| value).count())
-                .ok_or("GDN committed token count overflow")?;
+            commit_gdn_state(state, next_history, next_state, valid)?;
         }
         Ok(output)
     }
@@ -858,10 +922,12 @@ impl CloverCudaBackend {
         let mask_tensor = self.upload_f32(vec![tokens, prefix_valid.len() + tokens], &mask)?;
         let scale = (head_dim as f32).sqrt().recip();
 
-        let mut keys: Vec<f32> = state.keys.clone();
-        keys.extend(key.iter().map(|value| value.to_f32()));
-        let mut values: Vec<f32> = state.values.clone();
-        values.extend(v_proj.iter().map(|value| value.to_f32()));
+        let current_keys: Vec<f32> = key.iter().map(|value| value.to_f32()).collect();
+        let current_values: Vec<f32> = v_proj.iter().map(|value| value.to_f32()).collect();
+        let mut keys = state.keys.clone();
+        keys.extend_from_slice(&current_keys);
+        let mut values = state.values.clone();
+        values.extend_from_slice(&current_values);
 
         let gated = match self.attention_dtype {
             CloverAttentionDtype::F32 => {
@@ -939,14 +1005,10 @@ impl CloverCudaBackend {
                 .get_mut(layer)
                 .and_then(Option::as_mut)
                 .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
-            state.keys.extend(key.iter().map(|value| value.to_f32()));
-            state
-                .values
-                .extend(v_proj.iter().map(|value| value.to_f32()));
-            state.tokens = state
-                .tokens
-                .checked_add(tokens)
-                .ok_or("attention cache token count overflow")?;
+            let row_width = kv_heads
+                .checked_mul(head_dim)
+                .ok_or("KV row width overflow")?;
+            commit_kv_state(state, &current_keys, &current_values, tokens, row_width)?;
         }
         Ok(output)
     }
@@ -1462,6 +1524,21 @@ mod tests {
         assert_eq!(state.keys, before.keys);
         assert_eq!(state.values, before.values);
         assert_eq!(state.tokens, before.tokens);
+    }
+
+
+    #[test]
+    fn gdn_commit_updates_both_states_and_counts_only_valid_tokens() {
+        let mut state = GdnState {
+            conv_history: vec![1.0, 2.0],
+            ssm_state: vec![3.0],
+            committed_tokens: 4,
+        };
+        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true])
+            .unwrap();
+        assert_eq!(state.conv_history, [5.0, 6.0]);
+        assert_eq!(state.ssm_state, [7.0]);
+        assert_eq!(state.committed_tokens, 6);
     }
 
     #[test]
