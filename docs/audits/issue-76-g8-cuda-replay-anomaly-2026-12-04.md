@@ -108,3 +108,28 @@ Ne pas modifier les tolérances, les fixtures, le checkpoint ou les règles de c
 - **PR #75 : à maintenir en Draft ; ne pas demander la review Tech-Lead et ne pas fusionner.**
 
 La prochaine preuve décisive est le commit ou le patch contenant le backend CUDA modèle et le test `issue_76_g8_cuda_replay`, ainsi que le log brut complet. Sans cet état exact, toute correction du kernel serait prématurée et risquerait de masquer le vrai défaut.
+
+
+## 8. Mise à jour après diagnostic du 2026-12-04
+
+L'investigation sur la branche séparée `feat/issue-76-cuda-hardware-validation` a localisé un défaut concret dans l'assemblage des projections multi-tokens :
+
+- `TensorOp::Linear` renvoie chaque tuile de poids dans l'ordre row-major `[tokens, rows]`.
+- Le backend concaténait les tuiles entières, ce qui produisait un ordre tile-major au lieu de la disposition attendue `[tokens, out_features]`.
+- Le défaut affectait `linear()` et `linear_offset_f32()`, ce qui est cohérent avec les divergences massives constatées sur preview/prefill.
+- Le commit `c7cb1c4e3fbd7d92fcf4d8001b62dfbe440aec40` corrige ces deux chemins en dispersant chaque tuile à son offset de colonnes.
+
+L'audit développeur principal a trouvé le même défaut de concaténation dans `lm_head()`. Un helper pur commun `scatter_projection_tile` est désormais utilisé par les trois chemins ; des tests CPU couvrent plusieurs tokens, plusieurs tuiles, une dernière tuile partielle et les fenêtres invalides. Ces corrections sont sur la branche issue #76, notamment les commits `92fe300710812b24cf53246926aae5eb4c983aee` et les commits de campagne qui les suivent.
+
+**Cette correction n'est pas encore validée par un nouveau rejeu matériel.** Le seul journal G8.4 versionné reste celui qui rapporte 280/680 paires hors tolérance. Le rapport matériel a brièvement annoncé 680/680 PASS après le correctif, mais aucun nouveau journal correspondant n'a été ajouté ; ce PASS est donc rejeté comme non prouvé.
+
+L'audit a également relevé que :
+- le backend `CloverCudaBackend`, le harness G8.4 et six kernels/launchers additionnels sont sur la branche issue #76, pas dans la PR #75 ;
+- la branche issue #76 et la branche de la PR #75 divergent depuis `f86ab6c` ;
+- le journal initial n'épingle pas le SHA du code exécuté ;
+- les journaux bruts des tests matériels primitives/mémoire ne sont pas versionnés ;
+- l'autorisation écrite du propriétaire exigée par l'issue #76 n'est pas publiée dans l'issue.
+
+Le script de campagne a été corrigé pour échouer en l'absence de référence à un commentaire d'autorisation du propriétaire, d'un SHA autorisé identique au HEAD, d'une RTX 5090/sm_120, de 12 GiB libres ou en présence de processus compute concurrents. Il vérifie désormais les 26 shards de modèle et les deux poids GDN épinglés, ainsi que les SHA du config et de l'index. Les nouveaux journaux G8.4 porteront leur SHA de code et les SHA config/index. Ces protections n'ont pas encore été exercées par une nouvelle campagne, faute d'autorisation publiée.
+
+**Verdict inchangé :** G8.4 initial = FAIL ; correction logicielle en place mais non rejouée sur GPU ; issue #76 ouverte ; PR #75 reste Draft et ne doit pas être soumise au Tech-Lead.
