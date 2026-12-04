@@ -1445,7 +1445,7 @@ impl CloverGraphBackend for CloverCudaBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::scatter_projection_tile;
+    use super::{commit_gdn_state, commit_kv_state, scatter_projection_tile, GdnState, KvState};
 
     #[test]
     fn tiled_projection_scatter_preserves_token_major_output() {
@@ -1526,7 +1526,6 @@ mod tests {
         assert_eq!(state.tokens, before.tokens);
     }
 
-
     #[test]
     fn gdn_commit_updates_both_states_and_counts_only_valid_tokens() {
         let mut state = GdnState {
@@ -1534,8 +1533,7 @@ mod tests {
             ssm_state: vec![3.0],
             committed_tokens: 4,
         };
-        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true])
-            .unwrap();
+        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true]).unwrap();
         assert_eq!(state.conv_history, [5.0, 6.0]);
         assert_eq!(state.ssm_state, [7.0]);
         assert_eq!(state.committed_tokens, 6);
@@ -1553,5 +1551,4 @@ mod tests {
         assert_eq!(state.values, [3.0, 4.0, 7.0, 8.0]);
         assert_eq!(state.tokens, 2);
     }
-
 }
