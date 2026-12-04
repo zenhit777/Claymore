@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The complete `.visible .entry` surface of `clover.ptx` (M11.5).
-const CLOVER_ENTRIES: [&str; 14] = [
+const CLOVER_ENTRIES: [&str; 22] = [
     "claymore_gdn_gates_f32",
     "claymore_causal_conv_silu_f32",
     "claymore_block_conv_silu_f32",
@@ -31,6 +31,14 @@ const CLOVER_ENTRIES: [&str; 14] = [
     "claymore_silu_mul_up_f32",
     "claymore_silu_mul_up_bf16",
     "claymore_router_top_k_clover_f32",
+    "claymore_rms_norm_zero_centered_f32",
+    "claymore_rms_norm_zero_centered_bf16",
+    "claymore_attention_output_gate_f32",
+    "claymore_attention_output_gate_bf16",
+    "claymore_sigmoid_f32",
+    "claymore_sigmoid_bf16",
+    "claymore_mul_f32",
+    "claymore_mul_bf16",
     "claymore_rotary_embed_partial_f32",
     "claymore_rotary_embed_partial_bf16",
     "claymore_attention_fp32_scores_f32",
@@ -215,7 +223,7 @@ fn frozen_ptx_modules_match_manifest() {
 }
 
 /// `clover.ptx` must be an sm_120 / PTX ISA 9.0 module exposing exactly the
-/// 14 Clover entries — no more, no fewer.
+/// 22 Clover entries — no more, no fewer.
 #[test]
 fn clover_ptx_target_and_exact_entry_surface() {
     let ptx = read_ptx("crates/claymore-cuda/src/kernels/clover.ptx");
@@ -262,7 +270,7 @@ fn clover_ptx_target_and_exact_entry_surface() {
         "clover.ptx entry surface drift; found {} entries",
         found.len()
     );
-    assert_eq!(found.len(), 14, "clover.ptx must expose exactly 14 entries");
+    assert_eq!(found.len(), 22, "clover.ptx must expose exactly 22 entries");
 }
 
 /// The Clover module must be self-contained: no M10 linear/attention entries,

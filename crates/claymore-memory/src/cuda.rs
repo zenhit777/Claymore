@@ -2488,6 +2488,119 @@ impl CudaMemoryManager {
                 self.honor_launch_fault(launch)?;
                 true
             }
+            TensorOp::RmsNormZeroCentered { input, epsilon, .. } => {
+                let (rows, width) =
+                    rowwise_launch_dimensions(input.layout().shape(), input.layout().numel())?;
+                let launch = unsafe {
+                    self.compute_engine.rms_norm_zero_centered(
+                        pointers[0],
+                        pointers[1],
+                        pointers[pointers.len() - 1],
+                        rows,
+                        width,
+                        *epsilon,
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RotaryEmbedPartial { input, cos, .. } => {
+                let shape = input.layout().shape();
+                let rotary_dim = cos.layout().shape()[1];
+                let launch = unsafe {
+                    self.compute_engine.rotary_embed_partial(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[pointers.len() - 1],
+                        shape[0],
+                        shape[1],
+                        shape[2],
+                        rotary_dim,
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                mask,
+                scale,
+                ..
+            } => {
+                let query_shape = query.layout().shape();
+                let key_shape = key.layout().shape();
+                let masked = mask.is_some();
+                // With a mask the kernel reads the mask from pointer slot 3.
+                let mask_pointer = if masked { pointers[3] } else { 0 };
+                let output = pointers[pointers.len() - 1];
+                let launch = unsafe {
+                    self.compute_engine.attention_fp32_scores(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        mask_pointer,
+                        output,
+                        *scale,
+                        query_shape[0],
+                        key_shape[0],
+                        query_shape[1],
+                        key_shape[1],
+                        query_shape[2],
+                        masked,
+                        query.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::AttentionOutputGate { attention, .. } => {
+                let launch = unsafe {
+                    self.compute_engine.attention_output_gate(
+                        pointers[0],
+                        pointers[1],
+                        pointers[pointers.len() - 1],
+                        attention.layout().numel(),
+                        attention.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::Sigmoid { input } => {
+                let launch = unsafe {
+                    self.compute_engine.sigmoid(
+                        pointers[0],
+                        pointers[pointers.len() - 1],
+                        input.layout().numel(),
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::Mul { lhs, .. } => {
+                let launch = unsafe {
+                    self.compute_engine.mul(
+                        pointers[0],
+                        pointers[1],
+                        pointers[pointers.len() - 1],
+                        lhs.layout().numel(),
+                        lhs.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
             _ => false,
         };
         Ok(if handled { Some(()) } else { None })

@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use claymore_model_gemma::{sha256, sha256_hex};
 
 /// `(path relative to crates/claymore-cuda, SHA-256)`.
-const MANIFEST: [(&str, &str); 10] = [
+const MANIFEST: [(&str, &str); 11] = [
     (
         "kernels/claymore_math.cuh",
         "15efcd8a159db1a240355712bee4ee7ade61a1c435360dbde5af9ad40c2471f7",
@@ -55,7 +55,11 @@ const MANIFEST: [(&str, &str); 10] = [
     // that manifest, and a hardware differential re-run before merge.
     (
         "kernels/clover.cu",
-        "819cdfa9a9cb956d0aa979937efce3b434e85ece9a67a67556cb5cfe321a28fa",
+        "331d770f3d76acdba9b299a5f5fe20677251cc2fdb8ea018b0d64eee94da6655",
+    ),
+    (
+        "kernels/claymore_math.cuh",
+        "15efcd8a159db1a240355712bee4ee7ade61a1c435360dbde5af9ad40c2471f7",
     ),
     (
         "kernels/clover_math.cuh",
@@ -63,7 +67,7 @@ const MANIFEST: [(&str, &str); 10] = [
     ),
     (
         "src/kernels/clover.ptx",
-        "dd9849f3a10d0065b50349dcbc9ee65c4b9a4a715c42e41650ad3c5f55b1d3e9",
+        "5f5f13b4a9f9a6b15409f45ab047e82a82e82f5c54a3409a92076a2ec9fce60d",
     ),
 ];
 

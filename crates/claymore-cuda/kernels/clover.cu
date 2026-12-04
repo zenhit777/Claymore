@@ -744,6 +744,146 @@ extern "C" __global__ void claymore_router_top_k_clover_f32(
 }
 
 // ---------------------------------------------------------------------------
+// RmsNormZeroCentered — Clover zero-centered RMSNorm. The effective scale
+// is `1 + weight` in FP32; the row mean square is a plain FP32 sum in index
+// order (no FMA), and the output is rounded exactly once at store.
+// ---------------------------------------------------------------------------
+extern "C" __global__ void claymore_rms_norm_zero_centered_f32(
+    const float *__restrict__ input,
+    const float *__restrict__ weight,
+    float *__restrict__ out,
+    uint64_t rows,
+    uint64_t width,
+    float epsilon) {
+  (void)rows;
+  const uint64_t row = blockIdx.x;
+  __shared__ float inv_rms;
+  if (threadIdx.x == 0) {
+    const float *source = input + row * width;
+    float sum = 0.0f;
+    for (uint64_t index = 0; index < width; ++index) {
+      sum += source[index] * source[index];
+    }
+    const float mean_square = sum / (float)width;
+    inv_rms = 1.0f / sqrtf(mean_square + epsilon);
+  }
+  __syncthreads();
+  for (uint64_t index = threadIdx.x; index < width; index += blockDim.x) {
+    const uint64_t slot = row * width + index;
+    const float normalized = input[slot] * inv_rms;
+    out[slot] = normalized * (1.0f + weight[index]);
+  }
+}
+
+extern "C" __global__ void claymore_rms_norm_zero_centered_bf16(
+    const __nv_bfloat16 *__restrict__ input,
+    const __nv_bfloat16 *__restrict__ weight,
+    uint16_t *__restrict__ out,
+    uint64_t rows,
+    uint64_t width,
+    float epsilon) {
+  (void)rows;
+  const uint64_t row = blockIdx.x;
+  __shared__ float inv_rms;
+  if (threadIdx.x == 0) {
+    const __nv_bfloat16 *source = input + row * width;
+    float sum = 0.0f;
+    for (uint64_t index = 0; index < width; ++index) {
+      const float value = to_f32(source[index]);
+      sum += value * value;
+    }
+    const float mean_square = sum / (float)width;
+    inv_rms = 1.0f / sqrtf(mean_square + epsilon);
+  }
+  __syncthreads();
+  for (uint64_t index = threadIdx.x; index < width; index += blockDim.x) {
+    const uint64_t slot = row * width + index;
+    const float normalized = to_f32(input[slot]) * inv_rms;
+    const float effective = 1.0f + to_f32(weight[index]);
+    out[slot] = claymore_bf16_bits_cpu(normalized * effective);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AttentionOutputGate — `attention * sigmoid(gate)`. The sigmoid is rounded
+// to the storage dtype first (the pinned PyTorch execution boundary), then
+// the product is rounded once more.
+// ---------------------------------------------------------------------------
+extern "C" __global__ void claymore_attention_output_gate_f32(
+    const float *__restrict__ attention,
+    const float *__restrict__ gate,
+    float *__restrict__ out,
+    uint64_t numel) {
+  for (uint64_t index = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; index < numel;
+       index += (uint64_t)gridDim.x * blockDim.x) {
+    out[index] = attention[index] * claymore_sigmoid_scalar(gate[index]);
+  }
+}
+
+extern "C" __global__ void claymore_attention_output_gate_bf16(
+    const __nv_bfloat16 *__restrict__ attention,
+    const __nv_bfloat16 *__restrict__ gate,
+    uint16_t *__restrict__ out,
+    uint64_t numel) {
+  for (uint64_t index = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; index < numel;
+       index += (uint64_t)gridDim.x * blockDim.x) {
+    const float gate_value =
+        claymore_round_bf16(claymore_sigmoid_scalar(to_f32(gate[index])));
+    const float result = to_f32(attention[index]) * gate_value;
+    out[index] = claymore_bf16_bits_cpu(result);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sigmoid — elementwise logistic sigmoid, one final storage-dtype rounding.
+// ---------------------------------------------------------------------------
+extern "C" __global__ void claymore_sigmoid_f32(
+    const float *__restrict__ input,
+    float *__restrict__ out,
+    uint64_t numel) {
+  for (uint64_t index = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; index < numel;
+       index += (uint64_t)gridDim.x * blockDim.x) {
+    out[index] = claymore_sigmoid_scalar(input[index]);
+  }
+}
+
+extern "C" __global__ void claymore_sigmoid_bf16(
+    const __nv_bfloat16 *__restrict__ input,
+    uint16_t *__restrict__ out,
+    uint64_t numel) {
+  for (uint64_t index = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; index < numel;
+       index += (uint64_t)gridDim.x * blockDim.x) {
+    out[index] = claymore_bf16_bits_cpu(claymore_sigmoid_scalar(to_f32(input[index])));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mul — elementwise product of two same-shape, same-dtype tensors, one
+// final storage-dtype rounding.
+// ---------------------------------------------------------------------------
+extern "C" __global__ void claymore_mul_f32(
+    const float *__restrict__ lhs,
+    const float *__restrict__ rhs,
+    float *__restrict__ out,
+    uint64_t numel) {
+  for (uint64_t index = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; index < numel;
+       index += (uint64_t)gridDim.x * blockDim.x) {
+    out[index] = lhs[index] * rhs[index];
+  }
+}
+
+extern "C" __global__ void claymore_mul_bf16(
+    const __nv_bfloat16 *__restrict__ lhs,
+    const __nv_bfloat16 *__restrict__ rhs,
+    uint16_t *__restrict__ out,
+    uint64_t numel) {
+  for (uint64_t index = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; index < numel;
+       index += (uint64_t)gridDim.x * blockDim.x) {
+    out[index] = claymore_bf16_bits_cpu(to_f32(lhs[index]) * to_f32(rhs[index]));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // RotaryEmbedPartial — Clover partial RoPE (rotary_dim < head_dim), the
 // pinned reference `diffusion::rotary_embed_partial`. One block per head
 // column, blocks stride the token axis. The unrotated tail is copied with the
