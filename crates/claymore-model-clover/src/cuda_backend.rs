@@ -1300,3 +1300,29 @@ impl CloverGraphBackend for CloverCudaBackend {
         Ok(())
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::scatter_projection_tile;
+
+    #[test]
+    fn tiled_projection_scatter_preserves_token_major_output() {
+        let mut output = vec![0i32; 2 * 5];
+
+        scatter_projection_tile(&mut output, &[10, 11, 20, 21], 2, 5, 0, 2).unwrap();
+        scatter_projection_tile(&mut output, &[12, 13, 22, 23], 2, 5, 2, 2).unwrap();
+        scatter_projection_tile(&mut output, &[14, 24], 2, 5, 4, 1).unwrap();
+
+        assert_eq!(output, [10, 11, 12, 13, 14, 20, 21, 22, 23, 24]);
+    }
+
+    #[test]
+    fn tiled_projection_scatter_rejects_invalid_windows() {
+        let mut output = vec![0i32; 2 * 4];
+
+        assert!(scatter_projection_tile(&mut output, &[1, 2, 3], 2, 4, 0, 2).is_err());
+        assert!(scatter_projection_tile(&mut output, &[1, 2, 3, 4], 2, 4, 3, 2).is_err());
+        assert!(scatter_projection_tile(&mut output, &[1, 2, 3, 4], usize::MAX, 4, 0, 2).is_err());
+    }
+}
