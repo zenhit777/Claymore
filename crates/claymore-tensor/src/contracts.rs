@@ -401,6 +401,62 @@ pub enum TensorOp<'a> {
     },
 }
 
+fn checked_causal_conv_output_elements(
+    tokens: usize,
+    channels: usize,
+    kernel_width: usize,
+) -> Result<usize, OpError> {
+    let output_tokens = tokens
+        .checked_mul(channels)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    let history = channels
+        .checked_mul(kernel_width.saturating_sub(1))
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    output_tokens
+        .checked_add(history)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
+fn checked_recurrent_commit_output_elements(
+    tokens: usize,
+    value_heads: usize,
+    value_dim: usize,
+    key_dim: usize,
+) -> Result<usize, OpError> {
+    let state_width = value_heads
+        .checked_mul(value_dim)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    let token_output = tokens
+        .checked_mul(state_width)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    let committed_state = state_width
+        .checked_mul(key_dim)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))?;
+    token_output
+        .checked_add(committed_state)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
+fn checked_shape_bytes(shape: &[usize], dtype: DType) -> Result<usize, OpError> {
+    checked_shape_numel(shape)?
+        .checked_mul(dtype.element_size_bytes())
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
+fn checked_shape_numel(shape: &[usize]) -> Result<usize, OpError> {
+    shape.iter().try_fold(1usize, |numel, dimension| {
+        numel
+            .checked_mul(*dimension)
+            .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+    })
+}
+
+fn checked_double_width(width: usize) -> Result<usize, OpError> {
+    width
+        .checked_mul(2)
+        .ok_or(OpError::Tensor(crate::TensorError::SizeOverflow))
+}
+
 impl<'a> TensorOp<'a> {
     pub fn kind(&self) -> OpKind {
         match self {
@@ -535,8 +591,8 @@ impl<'a> TensorOp<'a> {
         }
     }
 
-    pub fn output_shape(&self) -> Vec<usize> {
-        match self {
+    pub fn output_shape(&self) -> Result<Vec<usize>, OpError> {
+        let shape = match self {
             TensorOp::Add { lhs, .. } => lhs.layout().shape().to_vec(),
             TensorOp::MatMul { lhs, rhs } => {
                 vec![lhs.layout().shape()[0], rhs.layout().shape()[1]]
@@ -553,7 +609,7 @@ impl<'a> TensorOp<'a> {
             TensorOp::ScaleScalar { input, .. } => input.layout().shape().to_vec(),
             TensorOp::Widen { input } => input.layout().shape().to_vec(),
             TensorOp::RouterTopK { scores, top_k, .. } => {
-                vec![scores.layout().shape()[0], 2 * top_k]
+                vec![scores.layout().shape()[0], checked_double_width(*top_k)?]
             }
             TensorOp::GeluMulUp { gate, .. } => gate.layout().shape().to_vec(),
             TensorOp::GatherRows { input, indices } => {
@@ -569,7 +625,7 @@ impl<'a> TensorOp<'a> {
             TensorOp::ScaleBias { input, .. } => input.layout().shape().to_vec(),
             TensorOp::GdnGates { a, .. } => {
                 let shape = a.layout().shape();
-                vec![shape[0], 2 * shape[1]]
+                vec![shape[0], checked_double_width(shape[1])?]
             }
             TensorOp::CausalConvSilu {
                 input,
@@ -577,16 +633,21 @@ impl<'a> TensorOp<'a> {
                 ..
             } => {
                 let shape = input.layout().shape();
-                let (tokens, channels) = (shape[0], shape[1]);
-                vec![tokens * channels + channels * (kernel_width - 1)]
+                vec![checked_causal_conv_output_elements(
+                    shape[0],
+                    shape[1],
+                    *kernel_width,
+                )?]
             }
             TensorOp::BlockConvSilu { input, .. } => input.layout().shape().to_vec(),
             TensorOp::RecurrentCommit { dims, valid, .. } => {
                 let tokens = valid.layout().shape()[0];
-                vec![
-                    tokens * dims.value_heads * dims.value_dim
-                        + dims.value_heads * dims.value_dim * dims.key_dim,
-                ]
+                vec![checked_recurrent_commit_output_elements(
+                    tokens,
+                    dims.value_heads,
+                    dims.value_dim,
+                    dims.key_dim,
+                )?]
             }
             TensorOp::BlockPreview { dims, valid, .. } => {
                 let tokens = valid.layout().shape()[0];
@@ -595,9 +656,11 @@ impl<'a> TensorOp<'a> {
             TensorOp::RmsNormSiluGate { input, .. } => input.layout().shape().to_vec(),
             TensorOp::SiluMulUp { gate, .. } => gate.layout().shape().to_vec(),
             TensorOp::RouterTopKClover { logits, top_k, .. } => {
-                vec![logits.layout().shape()[0], 2 * top_k]
+                vec![logits.layout().shape()[0], checked_double_width(*top_k)?]
             }
-        }
+        };
+        checked_shape_numel(&shape)?;
+        Ok(shape)
     }
 
     pub fn alias_rule(&self) -> AliasRule {
@@ -617,6 +680,9 @@ impl<'a> TensorOp<'a> {
             TensorOp::EmbedGather { .. } => &[0],
             TensorOp::RowMask { .. } => &[1],
             TensorOp::RouterTopK { .. } => &[0, 1],
+            // Clover's CUDA router consumes FP32 logits and FP32 validity
+            // flags; the latter is an explicitly typed scalar/index slot.
+            TensorOp::RouterTopKClover { .. } => &[1],
             TensorOp::Attention { mask, .. } => {
                 if mask.is_some() {
                     &[3]
@@ -631,6 +697,20 @@ impl<'a> TensorOp<'a> {
             _ => 0,
         };
         let dtype = inputs[primary].layout().dtype();
+        // These five GDN kernels use FP32 pointers for every storage slot.
+        // BF16 is an activation-rounding policy carried separately by
+        // GdnOutputDType; it is never the storage dtype of their inputs.
+        let requires_fp32_storage = matches!(
+            self,
+            TensorOp::GdnGates { .. }
+                | TensorOp::CausalConvSilu { .. }
+                | TensorOp::BlockConvSilu { .. }
+                | TensorOp::RecurrentCommit { .. }
+                | TensorOp::BlockPreview { .. }
+        );
+        if requires_fp32_storage && dtype != DType::F32 {
+            return Err(OpError::UnsupportedDType);
+        }
         // FP16 (and every other metadata-only dtype) is explicitly refused:
         // no CPU reference, kernel or conversion path exists for it.
         if !matches!(dtype, DType::F32 | DType::BF16) {
@@ -872,6 +952,8 @@ impl<'a> TensorOp<'a> {
                 ..
             } => {
                 Self::validate_conv_shapes(input, *kernel_width, history, valid)?;
+                let shape = input.layout().shape();
+                checked_causal_conv_output_elements(shape[0], shape[1], *kernel_width)?;
                 if weights.layout().shape() != [input.layout().shape()[1], *kernel_width] {
                     return Err(OpError::ShapeMismatch);
                 }
@@ -981,6 +1063,12 @@ impl<'a> TensorOp<'a> {
                 coreset_top_p,
                 ..
             } => {
+                // The only Clover router kernel is an FP32 kernel. Reject
+                // BF16 here rather than letting dispatch reinterpret its
+                // two-byte elements as four-byte floats.
+                if logits.layout().dtype() != DType::F32 {
+                    return Err(OpError::UnsupportedDType);
+                }
                 let Some(expected_tokens) = batch_size.checked_mul(*tokens_per_batch) else {
                     return Err(OpError::ShapeMismatch);
                 };
@@ -994,6 +1082,7 @@ impl<'a> TensorOp<'a> {
                 if *top_k == 0 || *top_k > shape[1] {
                     return Err(OpError::InvalidTopK(*top_k, shape[1]));
                 }
+
                 if valid.layout().shape() != [expected_tokens] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -1017,11 +1106,13 @@ impl<'a> TensorOp<'a> {
             | TensorOp::RouterTopKClover { .. } => DType::F32,
             _ => dtype,
         };
+        let shape = self.output_shape()?;
+        checked_shape_bytes(&shape, output_dtype)?;
         Ok(ValidatedOp {
             kind: self.kind(),
             dtype,
             output_dtype,
-            shape: self.output_shape(),
+            shape,
             input_tier: inputs[primary].storage().tier(),
             output_tier: inputs[primary].storage().tier(),
             layout: LayoutRequirement::Contiguous,
@@ -1181,10 +1272,10 @@ pub enum ShapeSignature {
         numel: usize,
         width: usize,
     },
-    /// CPU-reference-only signatures: these contracts have no CUDA launch
-    /// configuration (the capability table never declares them for a CUDA
-    /// backend), so the launch-grid rule declines and the exact capability
-    /// match stays the single gate.
+    /// M11.5 Clover launch configurations. These signatures carry a real CUDA
+    /// grid plus kernel-shape constraints (`CLOVER_MAX_*`): dispatch refuses a
+    /// shape the kernels cannot execute with a typed `KernelConstraint`, and
+    /// the launchers re-check the same bounds before `cuLaunchKernel`.
     GdnGates {
         tokens: usize,
         value_heads: usize,
@@ -1238,6 +1329,34 @@ pub enum ShapeSignature {
 const CUDA_GRID_X_MAX: usize = 2_147_483_647;
 const CUDA_GRID_Y_MAX: usize = 65_535;
 
+/// M11.5 Clover kernel shape constraints (register windows, per-thread
+/// scratch, and the 48 KiB dynamic shared-memory budget of the launch
+/// configurations in `claymore-cuda/kernels/clover.cu`). `claymore-cuda`'s
+/// `CLOVER_MAX_*` constants are the launch-side mirror; a unit test in
+/// `claymore-memory` pins the two sets equal.
+pub const CLOVER_MAX_KERNEL_WIDTH: usize = 8;
+pub const CLOVER_MAX_HEAD_DIM: usize = 1024;
+pub const CLOVER_MAX_PREVIEW_TOKENS: usize = 1024;
+pub const CLOVER_MAX_EXPERTS: usize = 1024;
+pub const CLOVER_MAX_TOP_K: usize = 64;
+pub const CLOVER_MAX_ATTENTION_KEYS: usize = 6144;
+
+fn kernel_constraint(
+    constraint: &'static str,
+    value: usize,
+    maximum: usize,
+) -> Option<UnsupportedReason> {
+    if value > maximum {
+        Some(UnsupportedReason::KernelConstraint {
+            constraint,
+            value,
+            maximum,
+        })
+    } else {
+        None
+    }
+}
+
 fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
     let (grid_x, grid_y) = match signature {
         ShapeSignature::Elementwise { numel } => (numel.div_ceil(256), 1),
@@ -1247,18 +1366,35 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
             tokens,
             out_features,
             ..
-        } => (out_features.div_ceil(256), tokens),
-        ShapeSignature::RotaryEmbed { tokens, heads, .. } => (tokens.saturating_mul(heads), 1),
+        } => (out_features.div_ceil(64), tokens),
+        // The launchers map heads to grid.x and tokens to grid.y. Do not
+        // flatten these independent CUDA axes into a single product.
+        ShapeSignature::RotaryEmbed { tokens, heads, .. } => (heads, tokens),
         ShapeSignature::Attention {
             query_tokens,
+            key_tokens,
             heads,
             ..
-        } => (query_tokens.saturating_mul(heads), 1),
+        } => {
+            if let Some(refusal) = kernel_constraint(
+                "attention_key_tokens",
+                key_tokens,
+                CLOVER_MAX_ATTENTION_KEYS,
+            ) {
+                return Some(refusal);
+            }
+            (heads, query_tokens)
+        }
         ShapeSignature::SoftCap { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::Scale { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::ScaleScalar { numel, .. } => (numel.div_ceil(256), 1),
         ShapeSignature::Widen { numel } => (numel.div_ceil(256), 1),
-        ShapeSignature::RouterTopK { rows, .. } => (rows, 1),
+        ShapeSignature::RouterTopK { rows, width, .. } => {
+            if let Some(refusal) = kernel_constraint("router_experts", width, 256) {
+                return Some(refusal);
+            }
+            (rows, 1)
+        }
         ShapeSignature::GeluMulUp { numel } => (numel.div_ceil(256), 1),
         ShapeSignature::GatherRows { out_rows, width } => (out_rows, width.div_ceil(256)),
         ShapeSignature::ScatterAdd {
@@ -1267,16 +1403,93 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
         ShapeSignature::EmbedGather { tokens, width, .. } => (tokens, width.div_ceil(256)),
         ShapeSignature::RowMask { rows, width } => (rows, width.div_ceil(256)),
         ShapeSignature::ScaleBias { numel, .. } => (numel.div_ceil(256), 1),
-        // CPU reference contracts: no CUDA kernel exists, so the capability
-        // table (never declaring these for a CUDA backend) is the gate, and
-        // there is no launch grid to bound.
-        ShapeSignature::GdnGates { .. }
-        | ShapeSignature::ConvSilu { .. }
-        | ShapeSignature::RecurrentCommit { .. }
-        | ShapeSignature::BlockPreview { .. }
-        | ShapeSignature::RmsNormSiluGate { .. }
-        | ShapeSignature::SiluMulUp { .. }
-        | ShapeSignature::RouterTopKClover { .. } => return None,
+        // M11.5 Clover launch configurations, matching `clover.cu` and the
+        // launchers in `claymore-cuda/src/compute.rs` one-for-one. A shape the
+        // kernels cannot execute is refused here at dispatch time, before any
+        // device work; the launchers re-check the same bounds as defence in
+        // depth. No truncation, no splitting, no host fallback.
+        ShapeSignature::GdnGates {
+            tokens,
+            value_heads,
+            ..
+        } => (tokens.saturating_mul(value_heads).div_ceil(256), 1),
+        ShapeSignature::ConvSilu {
+            tokens,
+            channels,
+            kernel_width,
+            bidirectional,
+            ..
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("clover_kernel_width", kernel_width, CLOVER_MAX_KERNEL_WIDTH)
+            {
+                return Some(refusal);
+            }
+            if bidirectional {
+                (tokens.saturating_mul(channels).div_ceil(256), 1)
+            } else {
+                (channels.div_ceil(256), 1)
+            }
+        }
+        ShapeSignature::RecurrentCommit {
+            value_heads,
+            key_dim,
+            value_dim,
+            ..
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", key_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", value_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            (value_heads, 1)
+        }
+        ShapeSignature::BlockPreview {
+            tokens,
+            value_heads,
+            key_dim,
+            value_dim,
+            ..
+        } => {
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", key_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) =
+                kernel_constraint("clover_head_dim", value_dim, CLOVER_MAX_HEAD_DIM)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) =
+                kernel_constraint("clover_preview_tokens", tokens, CLOVER_MAX_PREVIEW_TOKENS)
+            {
+                return Some(refusal);
+            }
+            (value_heads, tokens)
+        }
+        ShapeSignature::RmsNormSiluGate { rows, .. } => (rows, 1),
+        ShapeSignature::SiluMulUp { numel } => (numel.div_ceil(256), 1),
+        ShapeSignature::RouterTopKClover {
+            experts,
+            top_k,
+            batch_size,
+            ..
+        } => {
+            if let Some(refusal) = kernel_constraint("clover_experts", experts, CLOVER_MAX_EXPERTS)
+            {
+                return Some(refusal);
+            }
+            if let Some(refusal) = kernel_constraint("clover_top_k", top_k, CLOVER_MAX_TOP_K) {
+                return Some(refusal);
+            }
+            (batch_size, 1)
+        }
     };
     if grid_x > CUDA_GRID_X_MAX {
         return Some(UnsupportedReason::LaunchLimit {
@@ -1521,6 +1734,15 @@ pub enum UnsupportedReason {
         blocks: usize,
         maximum: usize,
     },
+    /// The operation fits the hardware axis limits but violates a shape
+    /// constraint the CUDA kernels are written against (register/shared-memory
+    /// budgets). The refusal is typed; the backend never truncates, splits or
+    /// falls back.
+    KernelConstraint {
+        constraint: &'static str,
+        value: usize,
+        maximum: usize,
+    },
     DType {
         dtype: DType,
     },
@@ -1553,6 +1775,16 @@ impl fmt::Display for UnsupportedReason {
                 write!(
                     formatter,
                     "CUDA grid axis {axis} requires {blocks} blocks; maximum is {maximum}"
+                )
+            }
+            UnsupportedReason::KernelConstraint {
+                constraint,
+                value,
+                maximum,
+            } => {
+                write!(
+                    formatter,
+                    "kernel constraint {constraint} violated: {value} exceeds maximum {maximum}"
                 )
             }
             UnsupportedReason::DType { dtype } => {
@@ -2307,6 +2539,53 @@ mod tests {
     }
 
     #[test]
+    fn clover_output_element_counts_reject_overflow_before_launch() {
+        assert_eq!(checked_double_width(3), Ok(6));
+        assert_eq!(checked_causal_conv_output_elements(2, 3, 2), Ok(9));
+        assert_eq!(
+            checked_causal_conv_output_elements(usize::MAX, 1, 2),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+
+        assert_eq!(checked_recurrent_commit_output_elements(2, 1, 2, 3), Ok(10));
+        assert_eq!(
+            checked_recurrent_commit_output_elements(usize::MAX, 1, 1, 1),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
+    fn output_shape_byte_count_rejects_dtype_scaled_overflow() {
+        assert_eq!(checked_shape_bytes(&[2, 3], DType::F32), Ok(24));
+        assert_eq!(
+            checked_shape_bytes(&[usize::MAX / 4 + 1], DType::F32),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+        assert_eq!(
+            checked_shape_bytes(&[usize::MAX / 2 + 1], DType::BF16),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
+    fn output_shape_element_count_rejects_product_overflow() {
+        assert_eq!(checked_shape_numel(&[2, 3]), Ok(6));
+        assert_eq!(
+            checked_shape_numel(&[usize::MAX, 2]),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
+    fn doubled_output_width_rejects_usize_overflow() {
+        assert_eq!(checked_double_width(3), Ok(6));
+        assert_eq!(
+            checked_double_width(usize::MAX / 2 + 1),
+            Err(OpError::Tensor(crate::TensorError::SizeOverflow))
+        );
+    }
+
+    #[test]
     fn cuda_launch_grid_limits_are_axis_specific_and_typed() {
         assert_eq!(
             cuda_grid_limit(ShapeSignature::MatMul {
@@ -2343,6 +2622,134 @@ mod tests {
     }
 
     #[test]
+    fn cuda_grid_contract_matches_rotary_and_attention_launch_axes() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RotaryEmbed {
+                tokens: CUDA_GRID_Y_MAX + 1,
+                heads: 1,
+                head_dim: 64,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: CUDA_GRID_Y_MAX + 1,
+                maximum: CUDA_GRID_Y_MAX,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RotaryEmbed {
+                tokens: 2,
+                heads: CUDA_GRID_X_MAX,
+                head_dim: 64,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: CUDA_GRID_Y_MAX + 1,
+                key_tokens: 1,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: CUDA_GRID_Y_MAX + 1,
+                maximum: CUDA_GRID_Y_MAX,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: 2,
+                key_tokens: 1,
+                heads: CUDA_GRID_X_MAX,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn cuda_linear_grid_contract_uses_the_kernel_tile_width() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Linear {
+                tokens: 1,
+                in_features: 1,
+                out_features: CUDA_GRID_X_MAX * 64,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Linear {
+                tokens: 1,
+                in_features: 1,
+                out_features: (CUDA_GRID_X_MAX + 1) * 64,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "x",
+                blocks: CUDA_GRID_X_MAX + 1,
+                maximum: CUDA_GRID_X_MAX,
+            })
+        );
+    }
+
+    #[test]
+    fn cuda_router_contract_enforces_the_kernel_expert_limit() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopK {
+                rows: 1,
+                width: 256,
+                top_k: 1,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopK {
+                rows: 1,
+                width: 257,
+                top_k: 1,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "router_experts",
+                value: 257,
+                maximum: 256,
+            })
+        );
+    }
+
+    #[test]
+    fn cuda_attention_contract_enforces_shared_memory_key_limit() {
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: 1,
+                key_tokens: 6144,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Attention {
+                query_tokens: 1,
+                key_tokens: 6145,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "attention_key_tokens",
+                value: 6145,
+                maximum: 6144,
+            })
+        );
+    }
+
+    #[test]
     fn scale_factor_shape_is_validated_and_explained() {
         let (dispatcher, device) = dispatcher();
         let input = host_tensor(&device, vec![2, 3], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
@@ -2353,7 +2760,7 @@ mod tests {
             factor: &scalar,
         };
         assert_eq!(op.kind(), OpKind::Scale);
-        assert_eq!(op.output_shape(), vec![2, 3]);
+        assert_eq!(op.output_shape(), Ok(vec![2, 3]));
         assert_eq!(
             op.shape_signature(),
             ShapeSignature::Scale {
@@ -2635,7 +3042,7 @@ mod tests {
     }
 
     #[test]
-    fn clover_signatures_carry_parameters_and_decline_the_cuda_grid_rule() {
+    fn clover_signatures_carry_parameters_and_bound_the_cuda_grid_rule() {
         let device = CpuDevice::new();
         let f32_tensor = |shape: Vec<usize>, values: &[f32]| {
             let mut bytes = Vec::new();
@@ -2705,18 +3112,157 @@ mod tests {
                 preview: true,
             }
         );
-        // CPU reference signatures carry no CUDA launch grid: the capability
-        // table is the single gate, and the grid rule declines them all.
+        // M11.5: the Clover signatures now carry real CUDA launch grids and
+        // kernel constraints. Within-bound shapes carry no grid refusal; a
+        // constraint violation is typed `KernelConstraint`, never a silent
+        // truncation or fallback.
+        let f32 = GdnOutputDType::F32;
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::GdnGates {
+                tokens: 1_000_000,
+                value_heads: 32,
+                output_dtype: f32,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::ConvSilu {
+                tokens: 8,
+                channels: 5,
+                kernel_width: CLOVER_MAX_KERNEL_WIDTH,
+                bidirectional: false,
+                output_dtype: f32,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::ConvSilu {
+                tokens: 8,
+                channels: 5,
+                kernel_width: CLOVER_MAX_KERNEL_WIDTH + 1,
+                bidirectional: true,
+                output_dtype: f32,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_kernel_width",
+                value: CLOVER_MAX_KERNEL_WIDTH + 1,
+                maximum: CLOVER_MAX_KERNEL_WIDTH,
+            })
+        );
         assert_eq!(
             cuda_grid_limit(ShapeSignature::RecurrentCommit {
                 tokens: usize::MAX,
                 key_heads: 1,
                 value_heads: 1,
-                key_dim: 1,
-                value_dim: 1,
-                output_dtype: GdnOutputDType::F32,
+                key_dim: CLOVER_MAX_HEAD_DIM,
+                value_dim: CLOVER_MAX_HEAD_DIM,
+                output_dtype: f32,
             }),
             None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RecurrentCommit {
+                tokens: 1,
+                key_heads: 1,
+                value_heads: 1,
+                key_dim: CLOVER_MAX_HEAD_DIM + 1,
+                value_dim: 1,
+                output_dtype: f32,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_head_dim",
+                value: CLOVER_MAX_HEAD_DIM + 1,
+                maximum: CLOVER_MAX_HEAD_DIM,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::BlockPreview {
+                tokens: CLOVER_MAX_PREVIEW_TOKENS,
+                key_heads: 1,
+                value_heads: 2,
+                key_dim: 128,
+                value_dim: 128,
+                scale: 1.0,
+                output_dtype: f32,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::BlockPreview {
+                tokens: CLOVER_MAX_PREVIEW_TOKENS + 1,
+                key_heads: 1,
+                value_heads: 2,
+                key_dim: 128,
+                value_dim: 128,
+                scale: 1.0,
+                output_dtype: f32,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_preview_tokens",
+                value: CLOVER_MAX_PREVIEW_TOKENS + 1,
+                maximum: CLOVER_MAX_PREVIEW_TOKENS,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopKClover {
+                rows: 16,
+                experts: CLOVER_MAX_EXPERTS,
+                top_k: CLOVER_MAX_TOP_K,
+                batch_size: 8,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopKClover {
+                rows: 16,
+                experts: CLOVER_MAX_EXPERTS + 1,
+                top_k: 8,
+                batch_size: 8,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_experts",
+                value: CLOVER_MAX_EXPERTS + 1,
+                maximum: CLOVER_MAX_EXPERTS,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::RouterTopKClover {
+                rows: 16,
+                experts: 256,
+                top_k: CLOVER_MAX_TOP_K + 1,
+                batch_size: 8,
+                tokens_per_batch: 2,
+                coreset: true,
+                coreset_top_p: 0.9,
+                preview: true,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "clover_top_k",
+                value: CLOVER_MAX_TOP_K + 1,
+                maximum: CLOVER_MAX_TOP_K,
+            })
+        );
+        // Hardware axis rules stay active alongside the constraints: `Linear`
+        // puts tokens on grid.y, which is capped at 65_535.
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::Linear {
+                tokens: 65_536,
+                in_features: 8,
+                out_features: 8,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: 65_536,
+                maximum: CUDA_GRID_Y_MAX,
+            })
         );
         // Validation rules: bad dimensions and a degenerate conv history are
         // typed contract errors before any backend is consulted.
@@ -2765,6 +3311,134 @@ mod tests {
             dispatcher().0.plan(&request).unwrap_err(),
             DispatchError::Contract(OpError::ShapeMismatch)
         );
+    }
+
+    fn bf16_host_tensor(device: &CpuDevice, shape: Vec<usize>, values: &[u16]) -> Tensor {
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        let mut storage = device
+            .allocate(MemoryTier::Host, bytes.len() as u64)
+            .unwrap();
+        device.write(storage.as_mut(), 0, &bytes).unwrap();
+        Tensor::new(storage, shape, DType::BF16).unwrap()
+    }
+
+    #[test]
+    fn clover_router_requires_fp32_logits_and_valid_flags() {
+        let device = CpuDevice::new();
+        let logits = host_tensor(&device, vec![1, 2], &[0.25, 0.75]);
+        let valid = host_tensor(&device, vec![1], &[1.0]);
+        let f32_op = TensorOp::RouterTopKClover {
+            logits: &logits,
+            valid: &valid,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k: 1,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        };
+        assert!(f32_op.validate().is_ok());
+
+        let bf16_logits = bf16_host_tensor(&device, vec![1, 2], &[0x3e80, 0x3f40]);
+        let bf16_logits_op = TensorOp::RouterTopKClover {
+            logits: &bf16_logits,
+            valid: &valid,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k: 1,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        };
+        assert_eq!(bf16_logits_op.validate(), Err(OpError::UnsupportedDType));
+
+        let bf16_valid = bf16_host_tensor(&device, vec![1], &[0x3f80]);
+        let bf16_valid_op = TensorOp::RouterTopKClover {
+            logits: &logits,
+            valid: &bf16_valid,
+            batch_size: 1,
+            tokens_per_batch: 1,
+            top_k: 1,
+            coreset_enabled: false,
+            coreset_top_p: 1.0,
+            preview: false,
+        };
+        assert_eq!(bf16_valid_op.validate(), Err(OpError::IndexDTypeMismatch));
+    }
+
+    #[test]
+    fn clover_gdn_contract_requires_fp32_storage_for_every_primitive() {
+        let device = CpuDevice::new();
+        let matrix = bf16_host_tensor(&device, vec![1, 1], &[0x3f80]);
+        let vector = bf16_host_tensor(&device, vec![1], &[0x3f80]);
+        let history = bf16_host_tensor(&device, vec![1], &[0x3f80]);
+        let weights = bf16_host_tensor(&device, vec![1, 1], &[0x3f80]);
+        let state = bf16_host_tensor(&device, vec![1, 1, 1], &[0x3f80]);
+        let dims = GdnDimensions {
+            key_heads: 1,
+            value_heads: 1,
+            key_dim: 1,
+            value_dim: 1,
+        };
+
+        let ops = [
+            TensorOp::GdnGates {
+                a: &matrix,
+                b: &matrix,
+                a_log: &vector,
+                dt_bias: &vector,
+                output_dtype: GdnOutputDType::BF16,
+            },
+            TensorOp::CausalConvSilu {
+                input: &matrix,
+                history: &history,
+                weights: &weights,
+                kernel_width: 1,
+                valid: &vector,
+                output_dtype: GdnOutputDType::BF16,
+            },
+            TensorOp::BlockConvSilu {
+                input: &matrix,
+                clean_history: &history,
+                causal_weights: &weights,
+                right_weights: &history,
+                kernel_width: 1,
+                valid: &vector,
+                output_dtype: GdnOutputDType::BF16,
+            },
+            TensorOp::RecurrentCommit {
+                dims,
+                q: &state,
+                k: &state,
+                v: &state,
+                g: &matrix,
+                beta: &matrix,
+                valid: &vector,
+                output_dtype: GdnOutputDType::BF16,
+                state: &state,
+            },
+            TensorOp::BlockPreview {
+                dims,
+                q: &state,
+                k: &state,
+                v: &state,
+                g: &matrix,
+                valid: &vector,
+                clean_state: &state,
+                scale: 1.0,
+                output_dtype: GdnOutputDType::BF16,
+                logit_scale: &vector,
+                history_bias: &vector,
+                history_c: &vector,
+            },
+        ];
+
+        for op in &ops {
+            assert_eq!(op.validate(), Err(OpError::UnsupportedDType), "{op:?}");
+        }
     }
 
     #[test]

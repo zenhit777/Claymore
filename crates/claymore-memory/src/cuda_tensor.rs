@@ -28,6 +28,64 @@ use crate::{CudaMemoryError, CudaMemoryManager, EvictionPolicy, MemoryBudgets, M
 /// Dtype-neutral backend identifier used in dispatch plans and error messages.
 pub const CUDA_BACKEND_NAME: &str = "cuda-native";
 
+fn validate_tensor_owner<T>(
+    buffer_owner: &Rc<T>,
+    expected_owner: &Rc<T>,
+) -> Result<(), CudaTensorError> {
+    if Rc::ptr_eq(buffer_owner, expected_owner) {
+        Ok(())
+    } else {
+        Err(CudaTensorError::ForeignOwner)
+    }
+}
+
+fn validate_contiguous_transfer_layout(layout: &TensorLayout) -> Result<(), CudaTensorError> {
+    if layout.is_contiguous() {
+        Ok(())
+    } else {
+        Err(CudaTensorError::NonContiguousLayout)
+    }
+}
+
+fn checked_tensor_window(
+    offset_bytes: usize,
+    span_bytes: usize,
+    allocation_len: usize,
+) -> Result<(usize, usize), CudaMemoryError> {
+    let end = offset_bytes
+        .checked_add(span_bytes)
+        .ok_or(CudaMemoryError::Cuda(
+            claymore_cuda::CudaError::SizeOverflow,
+        ))?;
+    if end > allocation_len {
+        return Err(CudaMemoryError::Cuda(
+            claymore_cuda::CudaError::BufferTooSmall {
+                requested: end,
+                capacity: allocation_len,
+            },
+        ));
+    }
+    Ok((offset_bytes, end))
+}
+
+/// Release temporary pinned staging when an operation fails. The cleanup
+/// attempt is deliberately best-effort: if the manager cannot prove that a
+/// transfer is quiescent, its release path retains the allocation and guards.
+fn cleanup_staging_on_error<T>(
+    result: Result<T, CudaTensorError>,
+    cleanup: impl FnOnce() -> Result<(), CudaMemoryError>,
+) -> Result<T, CudaTensorError> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(operation_error) => match cleanup() {
+            Ok(()) => Err(operation_error),
+            // A failed cleanup can mean CUDA work is still in flight. Surface
+            // that error rather than hiding the manager's safety state.
+            Err(cleanup_error) => Err(cleanup_error.into()),
+        },
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum CudaTensorError {
     #[error(transparent)]
@@ -44,8 +102,25 @@ pub enum CudaTensorError {
     ForeignBuffer,
     #[error("tensor inputs belong to a different CUDA memory owner")]
     ForeignOwner,
+    #[error("CUDA tensor transfers require a contiguous layout")]
+    NonContiguousLayout,
     #[error("float byte count does not match the tensor layout")]
     ValueCountMismatch,
+}
+
+fn map_backend_error(error: CudaTensorError) -> OpError {
+    match error {
+        // Preserve operation/data-contract errors produced before the kernel
+        // launch. Wrapping these as generic backend failures would make the
+        // CUDA path observably diverge from the CPU reference.
+        CudaTensorError::Op(error) | CudaTensorError::Memory(CudaMemoryError::Tensor(error)) => {
+            error
+        }
+        other => OpError::Backend {
+            backend: CUDA_BACKEND_NAME,
+            reason: other.to_string(),
+        },
+    }
 }
 
 struct CudaTensorInner {
@@ -138,7 +213,9 @@ impl CudaTensorMemory {
 
     /// Identity of the policy/backend allocation backing a managed tensor.
     pub fn buffer_id(&self, tensor: &Tensor) -> Result<String, CudaTensorError> {
-        Ok(managed(tensor)?.id.clone())
+        let buffer = managed(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
+        Ok(buffer.id.clone())
     }
 
     pub fn usage_bytes(&self, tier: MemoryTier) -> u64 {
@@ -255,22 +332,57 @@ impl CudaTensorMemory {
     }
 
     fn upload_bytes(&self, tensor: &Tensor, bytes: &[u8]) -> Result<(), CudaTensorError> {
+        validate_contiguous_transfer_layout(tensor.layout())?;
+        let buffer = managed(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
+        let (offset, end) = checked_tensor_window(
+            tensor.offset_bytes(),
+            tensor.layout().span_bytes(),
+            buffer.len(),
+        )?;
+        let byte_len = end - offset;
+        if bytes.len() != byte_len {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        let device_id = buffer.id.clone();
         let host_id = self.inner.id("h2d");
-        let byte_len =
-            u64::try_from(bytes.len()).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
+        let pinned_bytes =
+            u64::try_from(byte_len).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
         let mut manager = self.inner.manager.borrow_mut();
-        manager.allocate_pinned(host_id.clone(), byte_len, self.inner.tick())?;
-        manager.write_pinned(&host_id, 0, bytes, self.inner.tick())?;
-        let device_id = managed(tensor)?.id.clone();
-        let token = manager.copy_h2d(&host_id, &device_id, bytes.len(), self.inner.tick())?;
-        manager.wait_for_transfer(&token, self.inner.tick())?;
+        manager.allocate_pinned(host_id.clone(), pinned_bytes, self.inner.tick())?;
+        let operation = (|| {
+            manager.write_pinned(&host_id, 0, bytes, self.inner.tick())?;
+            let token = manager.copy_h2d_range(
+                &host_id,
+                &device_id,
+                offset,
+                byte_len,
+                self.inner.tick(),
+            )?;
+            manager.wait_for_transfer(&token, self.inner.tick())?;
+            Ok::<(), CudaTensorError>(())
+        })();
+        cleanup_staging_on_error(operation, || {
+            // If a transfer is still in flight or the manager is poisoned,
+            // release refuses to free the staging allocation and keeps it
+            // tracked for safe manager shutdown.
+            manager.release(&host_id, self.inner.tick()).map(|_| ())
+        })?;
         manager.release(&host_id, self.inner.tick())?;
         Ok(())
     }
 
     fn download_bytes(&self, tensor: &Tensor) -> Result<Vec<u8>, CudaTensorError> {
+        validate_contiguous_transfer_layout(tensor.layout())?;
         let buffer = managed(tensor)?;
-        let byte_len = tensor.layout().span_bytes();
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
+        let (offset, end) = checked_tensor_window(
+            tensor.offset_bytes(),
+            tensor.layout().span_bytes(),
+            buffer.len(),
+        )?;
+        let byte_len = end - offset;
+        let device_id = buffer.id.clone();
         let host_id = self.inner.id("d2h");
         let mut manager = self.inner.manager.borrow_mut();
         manager.allocate_pinned(
@@ -278,9 +390,27 @@ impl CudaTensorMemory {
             u64::try_from(byte_len).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?,
             self.inner.tick(),
         )?;
-        let token = manager.copy_d2h(&buffer.id, &host_id, byte_len, self.inner.tick())?;
-        manager.wait_for_transfer(&token, self.inner.tick())?;
-        let bytes = manager.read_pinned(&host_id, 0, byte_len, self.inner.tick())?;
+        let operation = (|| {
+            let token = manager.copy_d2h_range(
+                &device_id,
+                &host_id,
+                offset,
+                byte_len,
+                self.inner.tick(),
+            )?;
+            manager.wait_for_transfer(&token, self.inner.tick())?;
+            Ok::<Vec<u8>, CudaTensorError>(manager.read_pinned(
+                &host_id,
+                0,
+                byte_len,
+                self.inner.tick(),
+            )?)
+        })();
+        let bytes = cleanup_staging_on_error(operation, || {
+            // A failed wait may mean DMA is still active. The manager's
+            // release path waits for tracked work and refuses unsafe frees.
+            manager.release(&host_id, self.inner.tick()).map(|_| ())
+        })?;
         manager.release(&host_id, self.inner.tick())?;
         Ok(bytes)
     }
@@ -355,7 +485,7 @@ fn managed(tensor: &Tensor) -> Result<&ManagedCudaBuffer, CudaTensorError> {
         .ok_or(CudaTensorError::ForeignBuffer)
 }
 
-const CUDA_OPS: [OpSupport; 34] = {
+const CUDA_OPS: [OpSupport; 44] = {
     const fn entry(kind: OpKind, dtype: DType) -> OpSupport {
         OpSupport {
             kind,
@@ -401,6 +531,20 @@ const CUDA_OPS: [OpSupport; 34] = {
         entry(OpKind::RowMask, DType::BF16),
         entry(OpKind::ScaleBias, DType::F32),
         entry(OpKind::ScaleBias, DType::BF16),
+        // M11.5 Clover primitives. The GDN slots and the Clover router are
+        // FP32 in storage by contract (the activation rounding precision is a
+        // separate `GdnOutputDType` argument, never the tensor dtype), so no
+        // BF16 entry exists for them.
+        entry(OpKind::GdnGates, DType::F32),
+        entry(OpKind::CausalConvSilu, DType::F32),
+        entry(OpKind::BlockConvSilu, DType::F32),
+        entry(OpKind::RecurrentCommit, DType::F32),
+        entry(OpKind::BlockPreview, DType::F32),
+        entry(OpKind::RmsNormSiluGate, DType::F32),
+        entry(OpKind::RmsNormSiluGate, DType::BF16),
+        entry(OpKind::SiluMulUp, DType::F32),
+        entry(OpKind::SiluMulUp, DType::BF16),
+        entry(OpKind::RouterTopKClover, DType::F32),
     ]
 };
 
@@ -431,10 +575,7 @@ impl TensorComputeBackend for CudaTensorBackend {
 
     fn execute(&self, op: &TensorOp<'_>) -> Result<Tensor, OpError> {
         let validated = op.validate()?;
-        let backend_error = |error: CudaTensorError| OpError::Backend {
-            backend: CUDA_BACKEND_NAME,
-            reason: error.to_string(),
-        };
+        let backend_error = map_backend_error;
         let mut input_ids = Vec::with_capacity(op.inputs().len());
         for input in op.inputs() {
             let buffer = managed(input).map_err(backend_error)?;
@@ -628,19 +769,126 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tensor_memory_rejects_buffers_from_another_owner() {
+        let owner = Rc::new(());
+        let same_owner = Rc::clone(&owner);
+        let other_owner = Rc::new(());
+
+        assert!(matches!(validate_tensor_owner(&owner, &same_owner), Ok(())));
+        assert!(matches!(
+            validate_tensor_owner(&owner, &other_owner),
+            Err(CudaTensorError::ForeignOwner)
+        ));
+    }
+
+    #[test]
+    fn tensor_transfer_rejects_non_contiguous_layouts() {
+        let contiguous = TensorLayout::contiguous(vec![2, 2], DType::F32).unwrap();
+        assert!(matches!(
+            validate_contiguous_transfer_layout(&contiguous),
+            Ok(())
+        ));
+
+        let strided = TensorLayout::strided(vec![2, 2], vec![3, 1], DType::F32).unwrap();
+        assert!(matches!(
+            validate_contiguous_transfer_layout(&strided),
+            Err(CudaTensorError::NonContiguousLayout)
+        ));
+    }
+
+    #[test]
+    fn tensor_transfer_window_honors_offset_and_checks_capacity() {
+        assert_eq!(checked_tensor_window(4, 8, 16).unwrap(), (4, 12));
+        assert!(matches!(
+            checked_tensor_window(12, 8, 16),
+            Err(CudaMemoryError::Cuda(
+                claymore_cuda::CudaError::BufferTooSmall {
+                    requested: 20,
+                    capacity: 16,
+                }
+            ))
+        ));
+        assert!(matches!(
+            checked_tensor_window(usize::MAX, 1, usize::MAX),
+            Err(CudaMemoryError::Cuda(
+                claymore_cuda::CudaError::SizeOverflow
+            ))
+        ));
+    }
+
+    #[test]
+    fn staging_cleanup_runs_only_on_failure_and_surfaces_cleanup_errors() {
+        let mut cleanup_count = 0;
+        let success: Result<u8, CudaTensorError> = Ok(7);
+        assert!(matches!(
+            cleanup_staging_on_error(success, || {
+                cleanup_count += 1;
+                Ok(())
+            }),
+            Ok(7)
+        ));
+        assert_eq!(cleanup_count, 0);
+
+        let failure: Result<(), CudaTensorError> = Err(CudaTensorError::ValueCountMismatch);
+        assert!(matches!(
+            cleanup_staging_on_error(failure, || {
+                cleanup_count += 1;
+                Ok(())
+            }),
+            Err(CudaTensorError::ValueCountMismatch)
+        ));
+        assert_eq!(cleanup_count, 1);
+
+        let failure: Result<(), CudaTensorError> = Err(CudaTensorError::ValueCountMismatch);
+        assert!(matches!(
+            cleanup_staging_on_error(failure, || {
+                cleanup_count += 1;
+                Err(CudaMemoryError::UnknownAllocation("staging".to_owned()))
+            }),
+            Err(CudaTensorError::Memory(CudaMemoryError::UnknownAllocation(id)))
+                if id == "staging"
+        ));
+        assert_eq!(cleanup_count, 2);
+    }
+
+    #[test]
+    fn backend_preserves_typed_tensor_validation_errors_from_memory_manager() {
+        let error = map_backend_error(CudaTensorError::Memory(CudaMemoryError::Tensor(
+            OpError::InvalidRouterLogit {
+                token: 7,
+                expert: 3,
+            },
+        )));
+        assert!(matches!(
+            error,
+            OpError::InvalidRouterLogit {
+                token: 7,
+                expert: 3
+            }
+        ));
+    }
+
+    #[test]
     fn cuda_capabilities_declare_only_implemented_f32_and_bf16_vram_ops() {
         // Typed single-dtype exceptions fixed by the contract: `widen` is
-        // BF16 -> F32 only, and the router operates on FP32 scores only.
+        // BF16 -> F32 only, the routers operate on FP32 scores only, and the
+        // GDN slots are FP32 in storage (their activation rounding precision
+        // is a separate `GdnOutputDType`, never the tensor dtype).
         let single_dtype_ops = [
             (OpKind::Widen, DType::BF16),
             (OpKind::RouterTopK, DType::F32),
+            (OpKind::GdnGates, DType::F32),
+            (OpKind::CausalConvSilu, DType::F32),
+            (OpKind::BlockConvSilu, DType::F32),
+            (OpKind::RecurrentCommit, DType::F32),
+            (OpKind::BlockPreview, DType::F32),
+            (OpKind::RouterTopKClover, DType::F32),
         ];
-        // The kinds with implemented CUDA kernels. The Clover primitives
-        // registered for M11.5 WP0 (GDN stages, SiLU activations, the Clover
-        // router) have CPU references only: they must never appear in this
-        // table, and dispatch refuses them for this backend by exact
-        // capability lookup.
-        const CUDA_KINDS: [OpKind; 18] = [
+        // The kinds with implemented CUDA kernels. Since M11.5 the Clover
+        // primitives (GDN stages, SiLU activations, the Clover router) have
+        // dedicated kernels; every OpKind in the registry is now dispatchable
+        // on this backend.
+        const CUDA_KINDS: [OpKind; 26] = [
             OpKind::Add,
             OpKind::MatMul,
             OpKind::SoftmaxLastDim,
@@ -659,8 +907,6 @@ mod tests {
             OpKind::EmbedGather,
             OpKind::RowMask,
             OpKind::ScaleBias,
-        ];
-        const CPU_ONLY_KINDS: [OpKind; 8] = [
             OpKind::GdnGates,
             OpKind::CausalConvSilu,
             OpKind::BlockConvSilu,
@@ -671,9 +917,9 @@ mod tests {
             OpKind::RouterTopKClover,
         ];
         assert_eq!(
-            CUDA_KINDS.len() + CPU_ONLY_KINDS.len(),
+            CUDA_KINDS.len(),
             claymore_tensor::OpKind::ALL.len(),
-            "every OpKind must be classified as CUDA-implemented or CPU-reference-only"
+            "every OpKind must be classified as CUDA-implemented"
         );
         assert_eq!(
             CUDA_OPS.len(),
@@ -707,13 +953,15 @@ mod tests {
                     );
                 }
             }
-            for kind in CPU_ONLY_KINDS {
-                assert!(
-                    !CUDA_OPS
-                        .iter()
-                        .any(|support| support.kind == kind && support.dtype == dtype),
-                    "CUDA backend must not declare the CPU-reference-only kind {kind}"
-                );
+            for (kind, supported) in single_dtype_ops {
+                if dtype != supported {
+                    assert!(
+                        !CUDA_OPS
+                            .iter()
+                            .any(|support| support.kind == kind && support.dtype == dtype),
+                        "the CUDA backend must not declare {kind} / {dtype:?}"
+                    );
+                }
             }
         }
         assert!(!CUDA_OPS.iter().any(|support| support.dtype == DType::F16));
@@ -723,5 +971,37 @@ mod tests {
     fn cuda_backend_uses_the_dtype_neutral_name() {
         assert_eq!(CUDA_BACKEND_NAME, "cuda-native");
         assert!(!CUDA_BACKEND_NAME.contains("f32"));
+    }
+
+    #[test]
+    fn dispatch_and_launch_kernel_constraints_are_the_same_constants() {
+        // The dispatch capability check (claymore-tensor) and the CUDA engine
+        // launchers (claymore-cuda) enforce identical Clover kernel
+        // constraints. If either moves without the other, dispatch could plan
+        // a launch the kernels refuse (or the reverse).
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_KERNEL_WIDTH,
+            claymore_cuda::CLOVER_MAX_KERNEL_WIDTH
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_HEAD_DIM,
+            claymore_cuda::CLOVER_MAX_HEAD_DIM
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_PREVIEW_TOKENS,
+            claymore_cuda::CLOVER_MAX_PREVIEW_TOKENS
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_EXPERTS,
+            claymore_cuda::CLOVER_MAX_EXPERTS
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_TOP_K,
+            claymore_cuda::CLOVER_MAX_TOP_K
+        );
+        assert_eq!(
+            claymore_tensor::CLOVER_MAX_ATTENTION_KEYS,
+            claymore_cuda::CLOVER_MAX_ATTENTION_KEYS
+        );
     }
 }

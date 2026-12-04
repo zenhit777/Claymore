@@ -132,8 +132,23 @@ pub enum CudaMemoryError {
     Tensor(#[from] claymore_tensor::OpError),
     #[error("tensor launch inputs do not match the operation descriptor")]
     TensorInputMismatch,
+    #[error("compute output allocation {0} aliases a read-only input")]
+    OutputAliasesInput(String),
     #[error("compute output allocation is missing from the VRAM map")]
     ComputeOutputMissing,
+}
+
+/// Enforces the tensor contract that inputs are read-only and the output
+/// belongs to a fresh allocation. Input/input aliasing remains valid because
+/// every input is read-only; only output/input aliasing is forbidden.
+fn validate_fresh_output_allocation(
+    input_ids: &[&str],
+    output_id: &str,
+) -> Result<(), CudaMemoryError> {
+    if input_ids.contains(&output_id) {
+        return Err(CudaMemoryError::OutputAliasesInput(output_id.to_owned()));
+    }
+    Ok(())
 }
 
 /// Private operation boundary for event lifecycle. Production delegates to
@@ -200,6 +215,13 @@ impl<E: CudaEventOps> CudaTransferTracker<E> {
 
     fn wait_for_allocation(&mut self, id: &str, tick: u64) -> Result<(), CudaMemoryError> {
         wait_for_pending_allocation(&mut self.policy, &mut self.pending, id, tick)
+    }
+
+    fn wait_for_allocations(&mut self, ids: &[&str], tick: u64) -> Result<(), CudaMemoryError> {
+        for id in ids {
+            self.wait_for_allocation(id, tick)?;
+        }
+        Ok(())
     }
 
     fn plan_admission(
@@ -294,6 +316,115 @@ fn synchronize_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
     stream.synchronize()
 }
 
+/// Attempt both stream synchronizations during shutdown. Do not short-circuit:
+/// a failure on the transfer stream says nothing about whether compute work
+/// can be drained, and vice versa.
+fn synchronize_shutdown_streams<T: CudaStreamOps, C: CudaStreamOps>(
+    transfer_stream: &T,
+    compute_stream: &C,
+) -> bool {
+    let transfer_result = synchronize_stream(transfer_stream);
+    let compute_result = synchronize_stream(compute_stream);
+    transfer_result.is_ok() && compute_result.is_ok()
+}
+
+/// Recover a failed synchronous router preflight without freeing pinned memory
+/// while a possibly-enqueued D2H copy can still reference it.
+///
+/// If stream quiescence cannot be proven, fail closed: poison the manager,
+/// retain the source allocation's in-flight guard, and intentionally leak the
+/// temporary pinned buffer rather than risk a DMA use-after-free.
+struct RouterPreflightRecovery<'a> {
+    staging_id: &'a str,
+    logits_id: &'a str,
+    policy: &'a mut MemoryOrchestrator,
+    poisoned: &'a mut bool,
+    tick: u64,
+}
+
+fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
+    stream: &S,
+    mut staging: B,
+    recovery: RouterPreflightRecovery<'_>,
+    original_error: CudaError,
+) -> CudaMemoryError {
+    match synchronize_stream(stream) {
+        Ok(()) => match release_and_confirm(
+            &mut staging,
+            recovery.policy,
+            recovery.staging_id,
+            recovery.tick,
+        ) {
+            Ok(_) => original_error.into(),
+            Err(error) => error,
+        },
+        Err(sync_error) => {
+            *recovery.poisoned = true;
+            if recovery.policy.allocation(recovery.logits_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.logits_id, IN_FLIGHT);
+            }
+            if recovery.policy.allocation(recovery.staging_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.staging_id, IN_FLIGHT);
+            }
+            std::mem::forget(staging);
+            sync_error.into()
+        }
+    }
+}
+
+/// Recover the temporary D2H staging allocation used by GatherRows preflight.
+///
+/// The copy may have been enqueued even when submission, event creation,
+/// recording, or synchronization reports an error. Never drop the pinned
+/// buffer until the transfer stream is known to be quiescent.
+struct GatherPreflightRecovery<'a> {
+    staging_id: &'a str,
+    indices_id: &'a str,
+    policy: &'a mut MemoryOrchestrator,
+    poisoned: &'a mut bool,
+    tick: u64,
+}
+
+fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
+    stream: &S,
+    mut staging: B,
+    recovery: GatherPreflightRecovery<'_>,
+    original_error: CudaError,
+) -> CudaMemoryError {
+    match synchronize_stream(stream) {
+        Ok(()) => match release_and_confirm(
+            &mut staging,
+            recovery.policy,
+            recovery.staging_id,
+            recovery.tick,
+        ) {
+            Ok(_) => original_error.into(),
+            Err(error) => error,
+        },
+        Err(sync_error) => {
+            *recovery.poisoned = true;
+            if recovery.policy.allocation(recovery.indices_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.indices_id, IN_FLIGHT);
+            }
+            if recovery.policy.allocation(recovery.staging_id).is_some() {
+                let _ = recovery
+                    .policy
+                    .mark_in_flight_until(recovery.staging_id, IN_FLIGHT);
+            }
+            // The DMA may still reference this host allocation. Leaking it is
+            // intentional: freeing it would permit a DMA use-after-free.
+            std::mem::forget(staging);
+            sync_error.into()
+        }
+    }
+}
+
 /// The compute-stream synchronization used by tensor-launch recovery. The
 /// injected failure simulates a driver that cannot confirm stream quiescence.
 fn synchronize_compute_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaError> {
@@ -302,6 +433,17 @@ fn synchronize_compute_stream<S: CudaStreamOps>(stream: &S) -> Result<(), CudaEr
         return Err(injected_driver_error("cuStreamSynchronize", code));
     }
     synchronize_stream(stream)
+}
+
+/// Encodes the explicit activation rounding precision for the Clover GDN
+/// kernels: 0 = FP32, 1 = BF16. The tensor storage dtype of every GDN slot is
+/// FP32; this code is the only carrier of the rounding contract, so it can
+/// never be inferred (or defaulted) from the tensors themselves.
+fn gdn_output_dtype_code(dtype: &claymore_tensor::GdnOutputDType) -> i32 {
+    match dtype {
+        claymore_tensor::GdnOutputDType::F32 => 0,
+        claymore_tensor::GdnOutputDType::BF16 => 1,
+    }
 }
 
 /// Install one in-flight guard. `index` allows fault injection to fail partway
@@ -355,8 +497,7 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
                     continue;
                 }
                 if let Err(error) = policy.mark_in_flight_until(id, tick) {
-                    // Lifting a guard failed; fail closed instead of allowing
-                    // an uncertain allocation to become evictable.
+                    // Lifting a guard failed; fail closed instead of allowing                    // an uncertain allocation to become evictable.
                     *poisoned = true;
                     for id in allocation_ids {
                         let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
@@ -374,6 +515,88 @@ fn recover_launch_failure<S: CudaStreamOps, E>(
             sync_error.into()
         }
     }
+}
+
+/// Recover an asynchronous copy submission error before returning ownership.
+fn recover_transfer_submission_failure<S: CudaStreamOps>(
+    stream: &S,
+    allocation_ids: &[String],
+    policy: &mut MemoryOrchestrator,
+    poisoned: &mut bool,
+    original_error: CudaError,
+) -> CudaMemoryError {
+    match synchronize_stream(stream) {
+        Ok(()) => original_error.into(),
+        Err(sync_error) => {
+            *poisoned = true;
+            for id in allocation_ids {
+                let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
+            }
+            sync_error.into()
+        }
+    }
+}
+
+/// Register a submitted transfer before installing its allocation guards.
+///
+/// If guard installation fails partway through, the pending event is already
+/// owned by the manager. A successful stream synchronization retires that
+/// event and lifts only guards not shared with other pending work. If
+/// synchronization fails, the event remains tracked and every touched
+/// allocation is pinned while the manager is poisoned.
+fn register_transfer_with_guards<S: CudaStreamOps, E>(
+    pending: &mut Vec<PendingTransfer<E>>,
+    transfer: PendingTransfer<E>,
+    stream: &S,
+    policy: &mut MemoryOrchestrator,
+    tick: u64,
+    poisoned: &mut bool,
+) -> Result<(), CudaMemoryError> {
+    let transfer_id = transfer.id;
+    let allocation_ids = transfer.allocation_ids.clone();
+    pending.push(transfer);
+
+    for (index, id) in allocation_ids.iter().enumerate() {
+        if let Err(original_error) = mark_launch_guard(policy, id, IN_FLIGHT, index) {
+            match synchronize_stream(stream) {
+                Ok(()) => {
+                    let position = pending
+                        .iter()
+                        .position(|item| item.id == transfer_id)
+                        .expect("newly registered transfer remains pending");
+                    let retired = pending.remove(position);
+                    retired.completed.store(true, Ordering::Release);
+
+                    for completed_id in &allocation_ids {
+                        let still_in_flight = pending.iter().any(|other| {
+                            other
+                                .allocation_ids
+                                .iter()
+                                .any(|pending_id| pending_id == completed_id)
+                        });
+                        if !still_in_flight {
+                            if let Err(error) = policy.mark_in_flight_until(completed_id, tick) {
+                                *poisoned = true;
+                                for id in &allocation_ids {
+                                    let _ = policy.mark_in_flight_until(id, IN_FLIGHT);
+                                }
+                                return Err(error.into());
+                            }
+                        }
+                    }
+                    return Err(original_error.into());
+                }
+                Err(sync_error) => {
+                    *poisoned = true;
+                    for touched_id in &allocation_ids {
+                        let _ = policy.mark_in_flight_until(touched_id, IN_FLIGHT);
+                    }
+                    return Err(sync_error.into());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn release_and_confirm<B: CudaBufferRelease>(
@@ -417,6 +640,57 @@ pub struct CudaMemoryManager {
     pinned: HashMap<String, PinnedHostBuffer>,
     last_tick: Option<u64>,
     poisoned: bool,
+}
+
+fn rowwise_launch_dimensions(shape: &[usize], numel: usize) -> Result<(usize, usize), OpError> {
+    let width = shape.last().copied().ok_or(OpError::InvalidRank)?;
+    if width == 0 || numel % width != 0 {
+        return Err(OpError::ShapeMismatch);
+    }
+    Ok((numel / width, width))
+}
+fn router_logits_window_len(
+    allocation_len: usize,
+    offset_bytes: usize,
+    rows: usize,
+    experts: usize,
+) -> Result<usize, OpError> {
+    let elements = rows.checked_mul(experts).ok_or(OpError::ShapeMismatch)?;
+    let byte_len = elements
+        .checked_mul(std::mem::size_of::<f32>())
+        .ok_or(OpError::ShapeMismatch)?;
+    let end = offset_bytes
+        .checked_add(byte_len)
+        .ok_or(OpError::ShapeMismatch)?;
+    if offset_bytes % std::mem::align_of::<f32>() != 0 || end > allocation_len {
+        return Err(OpError::ShapeMismatch);
+    }
+    Ok(byte_len)
+}
+
+fn validate_router_logits_bytes(
+    bytes: &[u8],
+    offset_bytes: usize,
+    rows: usize,
+    experts: usize,
+) -> Result<(), OpError> {
+    router_logits_window_len(bytes.len(), offset_bytes, rows, experts)?;
+
+    for token in 0..rows {
+        for expert in 0..experts {
+            let index = token * experts + expert;
+            let start = offset_bytes + index * std::mem::size_of::<f32>();
+            let value = f32::from_ne_bytes(
+                bytes[start..start + 4]
+                    .try_into()
+                    .expect("validated four-byte router logit"),
+            );
+            if !value.is_finite() {
+                return Err(OpError::InvalidRouterLogit { token, expert });
+            }
+        }
+    }
+    Ok(())
 }
 
 impl CudaMemoryManager {
@@ -661,8 +935,13 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<TransferToken, CudaMemoryError> {
         self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the pinned source and device destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[pinned_id, device_id], tick)?;
         let transfer_id = allocate_transfer_id()?;
         let event = self.driver.create_event()?;
+        let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
         let source = self
             .pinned
             .get(pinned_id)
@@ -672,8 +951,16 @@ impl CudaMemoryManager {
             .get_mut(device_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
         // SAFETY: both allocations stay owned by this manager until the event completes.
-        unsafe {
-            destination.copy_from_pinned_async(source, bytes, &self.transfer_stream)?;
+        let copy_result =
+            unsafe { destination.copy_from_pinned_async(source, bytes, &self.transfer_stream) };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
         }
         if let Err(error) = event.record(&self.transfer_stream) {
             if let Err(sync_error) = self.transfer_stream.synchronize() {
@@ -691,20 +978,104 @@ impl CudaMemoryManager {
             }
             return Err(error.into());
         }
-        self.transfers
-            .policy
-            .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
-        self.transfers
-            .policy
-            .mark_in_flight_until(device_id, IN_FLIGHT)?;
         let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
         let completed = Arc::new(AtomicBool::new(false));
-        self.transfers.pending.push(PendingTransfer {
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
+        self.transfers.policy.touch(pinned_id, tick)?;
+        self.transfers.policy.touch(device_id, tick)?;
+        Ok(TransferToken {
+            manager_id: self.manager_id,
             id: transfer_id,
-            allocation_ids: allocation_ids.clone(),
-            event,
-            completed: Arc::clone(&completed),
-        });
+            allocation_ids,
+            completed,
+        })
+    }
+
+    pub fn copy_h2d_range(
+        &mut self,
+        pinned_id: &str,
+        device_id: &str,
+        device_offset: usize,
+        bytes: usize,
+        tick: u64,
+    ) -> Result<TransferToken, CudaMemoryError> {
+        self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the pinned source and device destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[pinned_id, device_id], tick)?;
+        let transfer_id = allocate_transfer_id()?;
+        let event = self.driver.create_event()?;
+        let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
+        let source = self
+            .pinned
+            .get(pinned_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
+        let destination = self
+            .device
+            .get_mut(device_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
+        // SAFETY: both allocations stay owned by this manager until the event completes.
+        let copy_result = unsafe {
+            destination.copy_from_pinned_range_async(
+                source,
+                device_offset,
+                bytes,
+                &self.transfer_stream,
+            )
+        };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
+        }
+        if let Err(error) = event.record(&self.transfer_stream) {
+            if let Err(sync_error) = self.transfer_stream.synchronize() {
+                // The copy may still be using either allocation. Fail closed:
+                // prevent every subsequent operation and keep both allocations
+                // non-evictable until manager destruction can synchronize again.
+                self.poisoned = true;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(device_id, IN_FLIGHT)?;
+                return Err(sync_error.into());
+            }
+            return Err(error.into());
+        }
+        let allocation_ids = vec![pinned_id.to_owned(), device_id.to_owned()];
+        let completed = Arc::new(AtomicBool::new(false));
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
         self.transfers.policy.touch(pinned_id, tick)?;
         self.transfers.policy.touch(device_id, tick)?;
         Ok(TransferToken {
@@ -723,8 +1094,13 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<TransferToken, CudaMemoryError> {
         self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the device source and pinned destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[device_id, pinned_id], tick)?;
         let transfer_id = allocate_transfer_id()?;
         let event = self.driver.create_event()?;
+        let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
         let source = self
             .device
             .get(device_id)
@@ -734,8 +1110,16 @@ impl CudaMemoryManager {
             .get_mut(pinned_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
         // SAFETY: both allocations stay owned by this manager until the event completes.
-        unsafe {
-            source.copy_to_pinned_async(destination, bytes, &self.transfer_stream)?;
+        let copy_result =
+            unsafe { source.copy_to_pinned_async(destination, bytes, &self.transfer_stream) };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
         }
         if let Err(error) = event.record(&self.transfer_stream) {
             if let Err(sync_error) = self.transfer_stream.synchronize() {
@@ -753,20 +1137,21 @@ impl CudaMemoryManager {
             }
             return Err(error.into());
         }
-        self.transfers
-            .policy
-            .mark_in_flight_until(device_id, IN_FLIGHT)?;
-        self.transfers
-            .policy
-            .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
         let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
         let completed = Arc::new(AtomicBool::new(false));
-        self.transfers.pending.push(PendingTransfer {
-            id: transfer_id,
-            allocation_ids: allocation_ids.clone(),
-            event,
-            completed: Arc::clone(&completed),
-        });
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
         self.transfers.policy.touch(device_id, tick)?;
         self.transfers.policy.touch(pinned_id, tick)?;
         Ok(TransferToken {
@@ -775,6 +1160,207 @@ impl CudaMemoryManager {
             allocation_ids,
             completed,
         })
+    }
+
+    pub fn copy_d2h_range(
+        &mut self,
+        device_id: &str,
+        pinned_id: &str,
+        device_offset: usize,
+        bytes: usize,
+        tick: u64,
+    ) -> Result<TransferToken, CudaMemoryError> {
+        self.advance_tick(tick)?;
+        // The DMA stream is independent from compute and any prior transfers.
+        // Wait for both the device source and pinned destination before reuse.
+        self.transfers
+            .wait_for_allocations(&[device_id, pinned_id], tick)?;
+        let transfer_id = allocate_transfer_id()?;
+        let event = self.driver.create_event()?;
+        let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
+        let source = self
+            .device
+            .get(device_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(device_id.to_owned()))?;
+        let destination = self
+            .pinned
+            .get_mut(pinned_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(pinned_id.to_owned()))?;
+        // SAFETY: both allocations stay owned by this manager until the event completes.
+        let copy_result = unsafe {
+            source.copy_to_pinned_range_async(
+                destination,
+                device_offset,
+                bytes,
+                &self.transfer_stream,
+            )
+        };
+        if let Err(error) = copy_result {
+            return Err(recover_transfer_submission_failure(
+                &self.transfer_stream,
+                &allocation_ids,
+                &mut self.transfers.policy,
+                &mut self.poisoned,
+                error,
+            ));
+        }
+        if let Err(error) = event.record(&self.transfer_stream) {
+            if let Err(sync_error) = self.transfer_stream.synchronize() {
+                // The copy may still be using either allocation. Fail closed:
+                // prevent every subsequent operation and keep both allocations
+                // non-evictable until manager destruction can synchronize again.
+                self.poisoned = true;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(device_id, IN_FLIGHT)?;
+                self.transfers
+                    .policy
+                    .mark_in_flight_until(pinned_id, IN_FLIGHT)?;
+                return Err(sync_error.into());
+            }
+            return Err(error.into());
+        }
+        let allocation_ids = vec![device_id.to_owned(), pinned_id.to_owned()];
+        let completed = Arc::new(AtomicBool::new(false));
+        register_transfer_with_guards(
+            &mut self.transfers.pending,
+            PendingTransfer {
+                id: transfer_id,
+                allocation_ids: allocation_ids.clone(),
+                event,
+                completed: Arc::clone(&completed),
+            },
+            &self.transfer_stream,
+            &mut self.transfers.policy,
+            tick,
+            &mut self.poisoned,
+        )?;
+        self.transfers.policy.touch(device_id, tick)?;
+        self.transfers.policy.touch(pinned_id, tick)?;
+        Ok(TransferToken {
+            manager_id: self.manager_id,
+            id: transfer_id,
+            allocation_ids,
+            completed,
+        })
+    }
+
+    /// Validate Clover router logits against the CPU contract before launch.
+    ///
+    /// The reference rejects every NaN and infinity with the exact token/expert
+    /// coordinates. A device kernel cannot return that typed error, so the
+    /// manager waits for prior writes and performs a bounded D2H preflight.
+    /// This is deliberately correctness-first; a future device-side status
+    /// protocol may remove the synchronization without changing the contract.
+    fn validate_router_logits(
+        &mut self,
+        logits_id: &str,
+        offset_bytes: usize,
+        rows: usize,
+        experts: usize,
+        tick: u64,
+    ) -> Result<(), CudaMemoryError> {
+        self.wait_for_allocation(logits_id, tick)?;
+        let allocation_len = self
+            .device
+            .get(logits_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?
+            .len();
+        let staging_len = router_logits_window_len(allocation_len, offset_bytes, rows, experts)
+            .map_err(CudaMemoryError::Tensor)?;
+        let staging_bytes = u64::try_from(staging_len).map_err(|_| CudaError::SizeOverflow)?;
+        let staging_id = format!(
+            "__router_preflight_{}_{}",
+            self.manager_id,
+            allocate_transfer_id()?
+        );
+        // Temporary readback participates in the same pinned-host admission
+        // budget as every other managed pinned allocation.
+        self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
+        let mut staging = self
+            .pinned
+            .remove(&staging_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
+        {
+            let buffer = self
+                .device
+                .get(logits_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(logits_id.to_owned()))?;
+            // SAFETY: the input allocation and staging buffer remain owned for
+            // the entire asynchronous transfer. Recovery synchronizes before
+            // either allocation can be released.
+            if let Err(error) = unsafe {
+                buffer.copy_to_pinned_range_async(
+                    &mut staging,
+                    offset_bytes,
+                    staging_len,
+                    &self.transfer_stream,
+                )
+            } {
+                return Err(recover_router_preflight_failure(
+                    &self.transfer_stream,
+                    staging,
+                    RouterPreflightRecovery {
+                        staging_id: &staging_id,
+                        logits_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
+                    error,
+                ));
+            }
+        }
+        let event = match self.driver.create_event() {
+            Ok(event) => event,
+            Err(error) => {
+                return Err(recover_router_preflight_failure(
+                    &self.transfer_stream,
+                    staging,
+                    RouterPreflightRecovery {
+                        staging_id: &staging_id,
+                        logits_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
+                    error,
+                ));
+            }
+        };
+        if let Err(error) = event.record(&self.transfer_stream) {
+            return Err(recover_router_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                RouterPreflightRecovery {
+                    staging_id: &staging_id,
+                    logits_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
+            ));
+        }
+        if let Err(error) = event.synchronize() {
+            return Err(recover_router_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                RouterPreflightRecovery {
+                    staging_id: &staging_id,
+                    logits_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
+            ));
+        }
+        // SAFETY: the event above completed the bounded D2H transfer.
+        let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), staging_len) };
+        let validation = validate_router_logits_bytes(bytes, 0, rows, experts);
+        release_and_confirm(&mut staging, &mut self.transfers.policy, &staging_id, tick)?;
+        validation.map_err(CudaMemoryError::Tensor)
     }
 
     /// Host-side validation of `GatherRows` indices, mirroring the CPU
@@ -793,11 +1379,15 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<(), CudaMemoryError> {
         self.advance_tick(tick)?;
-        let indices = self
+        // The transfer stream is independent from the compute stream. A prior
+        // kernel may still be producing this indices allocation, so wait for
+        // every tracked use before issuing the D2H preflight copy.
+        self.wait_for_allocation(indices_id, tick)?;
+        let bytes = self
             .device
             .get(indices_id)
-            .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?;
-        let bytes = indices.len();
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?
+            .len();
         if bytes == 0 {
             return Ok(());
         }
@@ -809,27 +1399,113 @@ impl CudaMemoryManager {
                 capacity: bytes,
             }));
         }
-        let mut staging = self.driver.allocate_pinned(bytes as u64)?;
-        // SAFETY: both allocations are owned by this manager; the transfer
-        // stream is synchronized before the staging pointer is read.
-        unsafe {
-            indices.copy_to_pinned_async(&mut staging, bytes, &self.transfer_stream)?;
+        if window == 0 {
+            return Ok(());
         }
-        let event = self.driver.create_event()?;
-        event.record(&self.transfer_stream)?;
-        event.synchronize()?;
-        let raw = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), bytes) };
-        for chunk in raw[offset..end].chunks_exact(4) {
+        let staging_bytes = u64::try_from(window).map_err(|_| CudaError::SizeOverflow)?;
+        let staging_id = format!(
+            "__gather_preflight_{}_{}",
+            self.manager_id,
+            allocate_transfer_id()?
+        );
+        // Temporary readback participates in the pinned-host admission budget.
+        self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
+        let mut staging = self
+            .pinned
+            .remove(&staging_id)
+            .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
+        // SAFETY: both allocations are owned by this manager. Every failure
+        // after submission passes through recovery, which synchronizes the
+        // transfer stream before staging can be released or forgotten.
+        let copy_result = {
+            let indices = self
+                .device
+                .get(indices_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?;
+            unsafe {
+                indices.copy_to_pinned_range_async(
+                    &mut staging,
+                    offset,
+                    window,
+                    &self.transfer_stream,
+                )
+            }
+        };
+        if let Err(error) = copy_result {
+            return Err(recover_gather_indices_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                GatherPreflightRecovery {
+                    staging_id: &staging_id,
+                    indices_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
+            ));
+        }
+        let event = match self.driver.create_event() {
+            Ok(event) => event,
+            Err(error) => {
+                return Err(recover_gather_indices_preflight_failure(
+                    &self.transfer_stream,
+                    staging,
+                    GatherPreflightRecovery {
+                        staging_id: &staging_id,
+                        indices_id,
+                        policy: &mut self.transfers.policy,
+                        poisoned: &mut self.poisoned,
+                        tick,
+                    },
+                    error,
+                ));
+            }
+        };
+        if let Err(error) = event.record(&self.transfer_stream) {
+            return Err(recover_gather_indices_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                GatherPreflightRecovery {
+                    staging_id: &staging_id,
+                    indices_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
+            ));
+        }
+        if let Err(error) = event.synchronize() {
+            return Err(recover_gather_indices_preflight_failure(
+                &self.transfer_stream,
+                staging,
+                GatherPreflightRecovery {
+                    staging_id: &staging_id,
+                    indices_id,
+                    policy: &mut self.transfers.policy,
+                    poisoned: &mut self.poisoned,
+                    tick,
+                },
+                error,
+            ));
+        }
+        // SAFETY: the event above completed the bounded D2H transfer.
+        let raw = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), window) };
+        let validation = raw.chunks_exact(4).try_for_each(|chunk| {
             let value = f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             if !value.is_finite()
                 || value < 0.0
                 || value >= input_rows as f32
                 || (value as usize) as f32 != value
             {
-                return Err(CudaMemoryError::Tensor(OpError::InvalidIndex));
+                Err(CudaMemoryError::Tensor(OpError::InvalidIndex))
+            } else {
+                Ok(())
             }
-        }
-        Ok(())
+        });
+        release_and_confirm(&mut staging, &mut self.transfers.policy, &staging_id, tick)?;
+        validation
     }
 
     /// Enqueue one native CUDA kernel for a validated M8 tensor operation.
@@ -857,12 +1533,21 @@ impl CudaMemoryManager {
         output_id: &str,
         tick: u64,
     ) -> Result<TransferToken, CudaMemoryError> {
-        self.advance_tick(tick)?;
-        let validated = op.validate()?;
         let inputs = op.inputs();
         if input_ids.len() != inputs.len() {
             return Err(CudaMemoryError::TensorInputMismatch);
         }
+        // Enforce ReadOnlyInputsFreshOutput before advancing manager state,
+        // preflighting inputs, creating events, or submitting any device work.
+        validate_fresh_output_allocation(input_ids, output_id)?;
+        self.advance_tick(tick)?;
+        let validated = op.validate()?;
+        // Compute and DMA use independent CUDA streams. Before a kernel reads
+        // any input or writes its output, retire all tracked work that could
+        // still access those allocations on the other stream.
+        let mut accessed_ids = input_ids.to_vec();
+        accessed_ids.push(output_id);
+        self.transfers.wait_for_allocations(&accessed_ids, tick)?;
         // `GatherRows` indices are data, not descriptors: refuse an
         // out-of-range index on the host, exactly like the CPU primitive,
         // before any kernel can read outside the input allocation.
@@ -871,6 +1556,16 @@ impl CudaMemoryManager {
             let offset = indices.offset_bytes();
             let count = indices.layout().numel();
             self.validate_gather_indices(input_ids[1], offset, count, input_rows, tick)?;
+        }
+        if let TensorOp::RouterTopKClover { logits, .. } = op {
+            let shape = logits.layout().shape();
+            self.validate_router_logits(
+                input_ids[0],
+                logits.offset_bytes(),
+                shape[0],
+                shape[1],
+                tick,
+            )?;
         }
         if !self.device.contains_key(output_id) {
             return Err(CudaMemoryError::ComputeOutputMissing);
@@ -907,8 +1602,8 @@ impl CudaMemoryManager {
             .device
             .get(output_id)
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(output_id.to_owned()))?;
-        let output_elements = op.output_shape().into_iter().try_fold(1usize, |n, d| {
-            n.checked_mul(d).ok_or(CudaError::SizeOverflow)
+        let output_elements = validated.shape.iter().try_fold(1usize, |n, d| {
+            n.checked_mul(*d).ok_or(CudaError::SizeOverflow)
         })?;
         let output_bytes = output_elements
             .checked_mul(validated.output_dtype.element_size_bytes())
@@ -1587,6 +2282,212 @@ impl CudaMemoryManager {
                 self.honor_launch_fault(launch)?;
                 true
             }
+            // ---------------------------------------------------------------
+            // M11.5 Clover primitives. The pointer slots follow each
+            // `TensorOp::inputs()` order with the output last; dimensions come
+            // from the op itself, never re-derived from the memory manager.
+            // Every GDN slot is FP32 in storage; the explicit activation
+            // rounding precision travels as `GdnOutputDType`, so no implicit
+            // BF16 cast can appear on the device path.
+            // ---------------------------------------------------------------
+            TensorOp::GdnGates {
+                a, output_dtype, ..
+            } => {
+                let shape = a.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.gdn_gates(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        shape[0],
+                        shape[1],
+                        gdn_output_dtype_code(output_dtype),
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::CausalConvSilu {
+                input,
+                kernel_width,
+                output_dtype,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.causal_conv_silu(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        shape[0],
+                        shape[1],
+                        *kernel_width,
+                        gdn_output_dtype_code(output_dtype),
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::BlockConvSilu {
+                input,
+                kernel_width,
+                output_dtype,
+                ..
+            } => {
+                let shape = input.layout().shape();
+                let launch = unsafe {
+                    self.compute_engine.block_conv_silu(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        pointers[5],
+                        shape[0],
+                        shape[1],
+                        *kernel_width,
+                        gdn_output_dtype_code(output_dtype),
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RecurrentCommit {
+                dims,
+                q,
+                output_dtype,
+                ..
+            } => {
+                // The reference computes the query scale on the host as
+                // `(key_dim as f32).sqrt().recip()`; the kernel receives the
+                // exact same FP32 value instead of re-deriving it.
+                let query_scale = (dims.key_dim as f32).sqrt().recip();
+                let tokens = q.layout().shape()[0];
+                let launch = unsafe {
+                    self.compute_engine.recurrent_commit(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        pointers[5],
+                        pointers[6],
+                        pointers[7],
+                        tokens,
+                        dims.key_heads,
+                        dims.value_heads,
+                        dims.key_dim,
+                        dims.value_dim,
+                        gdn_output_dtype_code(output_dtype),
+                        query_scale,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::BlockPreview {
+                dims,
+                q,
+                scale,
+                output_dtype,
+                ..
+            } => {
+                let tokens = q.layout().shape()[0];
+                let launch = unsafe {
+                    self.compute_engine.block_preview(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        pointers[4],
+                        pointers[5],
+                        pointers[6],
+                        pointers[7],
+                        pointers[8],
+                        pointers[9],
+                        tokens,
+                        dims.key_heads,
+                        dims.value_heads,
+                        dims.key_dim,
+                        dims.value_dim,
+                        gdn_output_dtype_code(output_dtype),
+                        *scale,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RmsNormSiluGate { input, epsilon, .. } => {
+                let (rows, width) =
+                    rowwise_launch_dimensions(input.layout().shape(), input.layout().numel())?;
+                let launch = unsafe {
+                    self.compute_engine.rms_norm_silu_gate(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[3],
+                        rows,
+                        width,
+                        *epsilon,
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::SiluMulUp { gate, .. } => {
+                let launch = unsafe {
+                    self.compute_engine.silu_mul_up(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        gate.layout().numel(),
+                        gate.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RouterTopKClover {
+                logits,
+                valid: _,
+                batch_size,
+                tokens_per_batch,
+                top_k,
+                coreset_enabled,
+                coreset_top_p,
+                preview,
+            } => {
+                let experts = logits.layout().shape()[1];
+                let launch = unsafe {
+                    self.compute_engine.router_top_k_clover(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        *batch_size,
+                        *tokens_per_batch,
+                        experts,
+                        *top_k,
+                        *coreset_enabled,
+                        *coreset_top_p,
+                        *preview,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
             _ => false,
         };
         Ok(if handled { Some(()) } else { None })
@@ -1753,16 +2654,24 @@ impl Drop for CudaMemoryManager {
         // every operation enqueued on it has completed. Older events in
         // `pending` cannot prove completion of a later copy whose event record
         // failed, so never use them as a fallback.
-        let safe_to_drop = synchronize_stream(&self.transfer_stream).is_ok()
-            && synchronize_stream(&self.compute_stream).is_ok();
+        let safe_to_drop =
+            synchronize_shutdown_streams(&self.transfer_stream, &self.compute_stream);
         if safe_to_drop {
             for transfer in self.transfers.pending.drain(..) {
                 transfer.completed.store(true, Ordering::Release);
                 drop(transfer.event);
             }
         } else {
-            // A failed driver synchronization leaves buffer lifetime uncertain.
-            // Leak these CUDA owners rather than risk freeing memory still in use.
+            // A failed driver synchronization leaves device work uncertain.
+            // Keep the loaded PTX modules alive as well: unloading a module
+            // while one of its kernels may still be executing is unsafe.
+            // CudaComputeEngine is Rc-backed, so leaking one clone preserves
+            // every module and its retained context without changing the
+            // manager's public ownership model.
+            std::mem::forget(self.compute_engine.clone());
+
+            // Leak buffers and event handles rather than risk freeing or
+            // destroying resources that queued device work may still use.
             for (_, buffer) in self.device.drain() {
                 std::mem::forget(buffer);
             }
@@ -1781,6 +2690,33 @@ mod tests {
     use super::*;
     use crate::CudaTensorMemory;
     use claymore_tensor::Tensor;
+    #[test]
+    fn fresh_output_rejects_alias_with_first_input() {
+        assert!(matches!(
+            validate_fresh_output_allocation(&["input-a", "input-b"], "input-a"),
+            Err(CudaMemoryError::OutputAliasesInput(id)) if id == "input-a"
+        ));
+    }
+
+    #[test]
+    fn fresh_output_rejects_alias_with_any_other_input() {
+        assert!(matches!(
+            validate_fresh_output_allocation(&["input-a", "input-b", "input-c"], "input-c"),
+            Err(CudaMemoryError::OutputAliasesInput(id)) if id == "input-c"
+        ));
+    }
+
+    #[test]
+    fn fresh_output_accepts_distinct_allocation() {
+        assert!(validate_fresh_output_allocation(&["input-a", "input-b"], "output").is_ok());
+    }
+
+    #[test]
+    fn fresh_output_accepts_duplicate_read_only_inputs() {
+        assert!(
+            validate_fresh_output_allocation(&["shared-input", "shared-input"], "output").is_ok()
+        );
+    }
 
     /// Resets injected faults even when a test panics, so worker-thread state
     /// cannot leak into another test.
@@ -1795,6 +2731,267 @@ mod tests {
         fn drop(&mut self) {
             launch_faults::reset();
         }
+    }
+
+    struct DropObserved(Arc<AtomicBool>);
+    impl Drop for DropObserved {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+    impl CudaBufferRelease for DropObserved {
+        fn release(&mut self) -> Result<(), CudaError> {
+            Ok(())
+        }
+    }
+
+    fn tracked_staging(policy: &mut MemoryOrchestrator, id: &str) {
+        policy
+            .record_allocation(Allocation {
+                id: id.to_owned(),
+                tier: MemoryTier::PinnedHost,
+                bytes: 4,
+                last_used_tick: 0,
+                hit_count: 0,
+                safe_after_tick: 0,
+                expert: false,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn gather_preflight_recovery_drops_staging_after_stream_quiescence() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        tracked_staging(&mut policy, "staging");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+
+        let error = recover_gather_indices_preflight_failure(
+            &FakeStream(None),
+            DropObserved(Arc::clone(&dropped)),
+            GatherPreflightRecovery {
+                staging_id: "staging",
+                indices_id: "indices",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 10,
+            },
+            CudaError::Driver {
+                operation: "cuEventCreate",
+                code: 719,
+            },
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuEventCreate",
+                code: 719
+            })
+        ));
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(!poisoned);
+        assert_eq!(
+            policy.allocation("indices").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+        assert!(policy.allocation("staging").is_none());
+    }
+
+    #[test]
+    fn gather_preflight_recovery_leaks_staging_and_pins_indices_when_stream_is_uncertain() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        tracked_staging(&mut policy, "staging");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+
+        let error = recover_gather_indices_preflight_failure(
+            &FakeStream(Some(901)),
+            DropObserved(Arc::clone(&dropped)),
+            GatherPreflightRecovery {
+                staging_id: "staging",
+                indices_id: "indices",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 10,
+            },
+            CudaError::Driver {
+                operation: "cuEventSynchronize",
+                code: 722,
+            },
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 901
+            })
+        ));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(poisoned);
+        assert_eq!(
+            policy.allocation("indices").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+        assert_eq!(
+            policy.allocation("staging").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+    }
+
+    #[test]
+    fn router_preflight_recovery_drops_staging_only_after_stream_quiescence() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "logits");
+        policy.mark_in_flight_until("logits", 0).unwrap();
+        tracked_staging(&mut policy, "staging");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+        let error = recover_router_preflight_failure(
+            &FakeStream(None),
+            DropObserved(Arc::clone(&dropped)),
+            RouterPreflightRecovery {
+                staging_id: "staging",
+                logits_id: "logits",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 0,
+            },
+            CudaError::Driver {
+                operation: "cuEventRecord",
+                code: 700,
+            },
+        );
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuEventRecord",
+                code: 700
+            })
+        ));
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(!poisoned);
+        assert_eq!(policy.allocation("logits").unwrap().safe_after_tick, 0);
+        assert!(policy.allocation("staging").is_none());
+    }
+
+    #[test]
+    fn router_preflight_recovery_poison_retains_staging_when_stream_is_uncertain() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "logits");
+        tracked_staging(&mut policy, "staging");
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut poisoned = false;
+        let error = recover_router_preflight_failure(
+            &FakeStream(Some(719)),
+            DropObserved(Arc::clone(&dropped)),
+            RouterPreflightRecovery {
+                staging_id: "staging",
+                logits_id: "logits",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 0,
+            },
+            CudaError::Driver {
+                operation: "cuEventSynchronize",
+                code: 722,
+            },
+        );
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 719
+            })
+        ));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(poisoned);
+        assert_eq!(
+            policy.allocation("logits").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+        assert_eq!(
+            policy.allocation("staging").unwrap().safe_after_tick,
+            IN_FLIGHT
+        );
+    }
+
+    #[test]
+    fn rms_norm_silu_gate_launch_dimensions_flatten_all_leading_axes() {
+        assert_eq!(rowwise_launch_dimensions(&[8], 8).unwrap(), (1, 8));
+        assert_eq!(rowwise_launch_dimensions(&[2, 3, 4], 24).unwrap(), (6, 4));
+        assert_eq!(
+            rowwise_launch_dimensions(&[2, 3, 4, 5], 120).unwrap(),
+            (24, 5)
+        );
+        assert!(rowwise_launch_dimensions(&[2, 0], 0).is_err());
+    }
+    #[test]
+    fn router_logits_preflight_stages_only_the_tensor_window() {
+        assert_eq!(
+            router_logits_window_len(64 * 1024 * 1024, 4096, 2, 2).unwrap(),
+            16
+        );
+        assert!(matches!(
+            router_logits_window_len(64, 60, 2, 2),
+            Err(OpError::ShapeMismatch)
+        ));
+        assert!(matches!(
+            router_logits_window_len(64, 2, 2, 2),
+            Err(OpError::ShapeMismatch)
+        ));
+        assert!(matches!(
+            router_logits_window_len(usize::MAX, usize::MAX - 3, 1, 1),
+            Err(OpError::ShapeMismatch)
+        ));
+    }
+
+    #[test]
+    fn router_logits_validation_rejects_non_finite_values_and_reports_coordinates() {
+        for (bits, expected_token, expected_expert) in [
+            (f32::NAN.to_bits(), 0usize, 1usize),
+            (f32::INFINITY.to_bits(), 1usize, 0usize),
+            (f32::NEG_INFINITY.to_bits(), 1usize, 1usize),
+        ] {
+            let mut values = [1.0f32, 2.0, 3.0, 4.0];
+            values[expected_token * 2 + expected_expert] = f32::from_bits(bits);
+            let bytes: Vec<u8> = values
+                .iter()
+                .flat_map(|value| value.to_ne_bytes())
+                .collect();
+            assert!(matches!(
+                validate_router_logits_bytes(&bytes, 0, 2, 2),
+                Err(OpError::InvalidRouterLogit { token, expert })
+                    if token == expected_token && expert == expected_expert
+            ));
+        }
+    }
+
+    #[test]
+    fn router_logits_validation_respects_tensor_offset_and_accepts_finite_values() {
+        let values = [99.0f32, 1.0, -2.0, 3.5, 4.0, 88.0];
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        assert!(validate_router_logits_bytes(&bytes, 4, 2, 2).is_ok());
+
+        let mut invalid = values;
+        invalid[3] = f32::NAN;
+        let invalid: Vec<u8> = invalid
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        assert!(matches!(
+            validate_router_logits_bytes(&invalid, 4, 2, 2),
+            Err(OpError::InvalidRouterLogit {
+                token: 1,
+                expert: 0
+            })
+        ));
     }
 
     fn tensor_memory() -> CudaTensorMemory {
@@ -1958,6 +3155,59 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
+    struct CountingStream {
+        calls: Arc<AtomicU64>,
+        error: Option<i32>,
+    }
+
+    impl CudaStreamOps for CountingStream {
+        fn synchronize(&self) -> Result<(), CudaError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            match self.error {
+                Some(code) => Err(CudaError::Driver {
+                    operation: "cuStreamSynchronize",
+                    code,
+                }),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn shutdown_attempts_compute_sync_even_when_transfer_sync_fails() {
+        let transfer_calls = Arc::new(AtomicU64::new(0));
+        let compute_calls = Arc::new(AtomicU64::new(0));
+        let transfer = CountingStream {
+            calls: Arc::clone(&transfer_calls),
+            error: Some(901),
+        };
+        let compute = CountingStream {
+            calls: Arc::clone(&compute_calls),
+            error: None,
+        };
+
+        assert!(!synchronize_shutdown_streams(&transfer, &compute));
+        assert_eq!(transfer_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(compute_calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn shutdown_succeeds_only_when_both_streams_synchronize() {
+        let calls = Arc::new(AtomicU64::new(0));
+        let transfer = CountingStream {
+            calls: Arc::clone(&calls),
+            error: None,
+        };
+        let compute = CountingStream {
+            calls: Arc::clone(&calls),
+            error: None,
+        };
+
+        assert!(synchronize_shutdown_streams(&transfer, &compute));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
     struct FakeBufferRelease(Option<i32>);
     impl CudaBufferRelease for FakeBufferRelease {
         fn release(&mut self) -> Result<(), CudaError> {
@@ -1968,6 +3218,162 @@ mod tests {
                 }),
                 None => Ok(()),
             }
+        }
+    }
+
+    #[test]
+    fn transfer_submission_failure_syncs_before_returning_original_error() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        policy.mark_in_flight_until("pinned", 0).unwrap();
+        policy.mark_in_flight_until("device", 0).unwrap();
+        let ids = vec!["pinned".to_owned(), "device".to_owned()];
+        let mut poisoned = false;
+        let original = CudaError::Driver {
+            operation: "cuMemcpyAsync",
+            code: 700,
+        };
+
+        let error = recover_transfer_submission_failure(
+            &FakeStream(None),
+            &ids,
+            &mut policy,
+            &mut poisoned,
+            original,
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuMemcpyAsync",
+                code: 700
+            })
+        ));
+        assert!(!poisoned);
+        for id in &ids {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 0);
+        }
+    }
+
+    #[test]
+    fn transfer_submission_failure_poisons_and_pins_when_sync_is_uncertain() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let ids = vec!["pinned".to_owned(), "device".to_owned()];
+        let mut poisoned = false;
+
+        let error = recover_transfer_submission_failure(
+            &FakeStream(Some(901)),
+            &ids,
+            &mut policy,
+            &mut poisoned,
+            CudaError::Driver {
+                operation: "cuMemcpyAsync",
+                code: 700,
+            },
+        );
+
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 901
+            })
+        ));
+        assert!(poisoned);
+        for id in &ids {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, IN_FLIGHT);
+        }
+    }
+
+    #[test]
+    fn transfer_guard_failure_synchronizes_and_retires_registered_event() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut pending = Vec::new();
+        let mut poisoned = false;
+        let _faults = FaultGuard::set(launch_faults::Faults {
+            fail_guard_at: Some(1),
+            ..Default::default()
+        });
+
+        let result = register_transfer_with_guards(
+            &mut pending,
+            PendingTransfer {
+                id: 700,
+                allocation_ids: vec!["pinned".to_owned(), "device".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            },
+            &FakeStream(None),
+            &mut policy,
+            12,
+            &mut poisoned,
+        );
+
+        assert!(matches!(
+            result,
+            Err(CudaMemoryError::Policy(MemoryError::AllocationNotFound(id))) if id == "device"
+        ));
+        assert!(pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        assert!(!poisoned);
+        for id in ["pinned", "device"] {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, 12);
+        }
+    }
+
+    #[test]
+    fn transfer_guard_failure_keeps_event_and_pins_allocations_when_sync_fails() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut pending = Vec::new();
+        let mut poisoned = false;
+        let _faults = FaultGuard::set(launch_faults::Faults {
+            fail_guard_at: Some(1),
+            ..Default::default()
+        });
+
+        let result = register_transfer_with_guards(
+            &mut pending,
+            PendingTransfer {
+                id: 701,
+                allocation_ids: vec!["pinned".to_owned(), "device".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            },
+            &FakeStream(Some(901)),
+            &mut policy,
+            12,
+            &mut poisoned,
+        );
+
+        assert!(matches!(
+            result,
+            Err(CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuStreamSynchronize",
+                code: 901
+            }))
+        ));
+        assert_eq!(pending.len(), 1);
+        assert!(!completed.load(Ordering::Acquire));
+        assert!(poisoned);
+        for id in ["pinned", "device"] {
+            assert_eq!(policy.allocation(id).unwrap().safe_after_tick, IN_FLIGHT);
         }
     }
 
@@ -2381,6 +3787,116 @@ mod tests {
         assert_eq!(
             tracker.policy.allocation("shared").unwrap().safe_after_tick,
             11
+        );
+    }
+
+    #[test]
+    fn gather_indices_readback_waits_for_prior_compute_write_event() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        guarded_allocation(&mut policy, "other");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut tracker = CudaTransferTracker {
+            policy,
+            pending: vec![PendingTransfer {
+                id: 45,
+                allocation_ids: vec!["indices".to_owned(), "other".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            }],
+        };
+
+        tracker.wait_for_allocation("indices", 10).unwrap();
+
+        assert!(tracker.pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        assert_eq!(
+            tracker
+                .policy
+                .allocation("indices")
+                .unwrap()
+                .safe_after_tick,
+            10
+        );
+        assert_eq!(
+            tracker.policy.allocation("other").unwrap().safe_after_tick,
+            10
+        );
+    }
+
+    #[test]
+    fn manager_tracker_waits_for_compute_inputs_and_output_from_transfer_stream() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "input");
+        guarded_allocation(&mut policy, "output");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut tracker = CudaTransferTracker {
+            policy,
+            pending: vec![PendingTransfer {
+                id: 47,
+                allocation_ids: vec!["input".to_owned(), "output".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            }],
+        };
+
+        tracker
+            .wait_for_allocations(&["input", "output"], 13)
+            .unwrap();
+
+        assert!(tracker.pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        for id in ["input", "output"] {
+            assert_eq!(tracker.policy.allocation(id).unwrap().safe_after_tick, 13);
+        }
+    }
+
+    #[test]
+    fn manager_tracker_waits_for_every_allocation_before_cross_stream_copy() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "pinned");
+        guarded_allocation(&mut policy, "device");
+        let completed = Arc::new(AtomicBool::new(false));
+        let mut tracker = CudaTransferTracker {
+            policy,
+            pending: vec![PendingTransfer {
+                id: 46,
+                allocation_ids: vec!["device".to_owned(), "other".to_owned()],
+                event: FakeEvent {
+                    complete: false,
+                    query_error: None,
+                    sync_error: None,
+                },
+                completed: Arc::clone(&completed),
+            }],
+        };
+        guarded_allocation(&mut tracker.policy, "other");
+
+        tracker
+            .wait_for_allocations(&["pinned", "device"], 10)
+            .unwrap();
+
+        assert!(tracker.pending.is_empty());
+        assert!(completed.load(Ordering::Acquire));
+        assert_eq!(
+            tracker.policy.allocation("device").unwrap().safe_after_tick,
+            10
+        );
+        assert_eq!(
+            tracker.policy.allocation("other").unwrap().safe_after_tick,
+            10
+        );
+        assert_eq!(
+            tracker.policy.allocation("pinned").unwrap().safe_after_tick,
+            IN_FLIGHT
         );
     }
 

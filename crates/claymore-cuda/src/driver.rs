@@ -113,6 +113,23 @@ pub(crate) fn as_size(bytes: u64) -> Result<usize, CudaError> {
     usize::try_from(bytes).map_err(|_| CudaError::SizeOverflow)
 }
 
+fn checked_device_range(
+    base: CuDevicePtr,
+    offset: usize,
+    bytes: usize,
+    capacity: usize,
+) -> Result<CuDevicePtr, CudaError> {
+    let end = offset.checked_add(bytes).ok_or(CudaError::SizeOverflow)?;
+    if end > capacity {
+        return Err(CudaError::BufferTooSmall {
+            requested: end,
+            capacity,
+        });
+    }
+    base.checked_add(u64::try_from(offset).map_err(|_| CudaError::SizeOverflow)?)
+        .ok_or(CudaError::SizeOverflow)
+}
+
 fn event_query_result(result: CuResult) -> Result<bool, CudaError> {
     if result == CUDA_SUCCESS {
         Ok(true)
@@ -405,6 +422,62 @@ impl CudaDeviceBuffer {
         )
     }
 
+    /// Enqueue a bounded pinned-host-to-device transfer into a destination window.
+    ///
+    /// # Safety
+    /// Keep both buffers alive and prevent conflicting access until stream completion.
+    pub unsafe fn copy_from_pinned_range_async(
+        &mut self,
+        source: &PinnedHostBuffer,
+        destination_offset: usize,
+        bytes: usize,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        ensure_same_context(self.context.raw, source.context.raw)?;
+        ensure_same_context(self.context.raw, stream.context.raw)?;
+        let destination = checked_device_range(self.pointer, destination_offset, bytes, self.len)?;
+        if bytes > source.len {
+            return Err(CudaError::BufferTooSmall {
+                requested: bytes,
+                capacity: source.len,
+            });
+        }
+        self.context.activate()?;
+        // SAFETY: caller upholds asynchronous buffer lifetime and access requirements.
+        check(
+            unsafe { cuMemcpyHtoDAsync_v2(destination, source.pointer, bytes, stream.raw) },
+            "cuMemcpyHtoDAsync_v2",
+        )
+    }
+
+    /// Enqueue a bounded device-to-pinned-host transfer from a source window.
+    ///
+    /// # Safety
+    /// Do not read/free the host destination or mutate/free the device source until completion.
+    pub unsafe fn copy_to_pinned_range_async(
+        &self,
+        destination: &mut PinnedHostBuffer,
+        source_offset: usize,
+        bytes: usize,
+        stream: &CudaStream,
+    ) -> Result<(), CudaError> {
+        ensure_same_context(self.context.raw, destination.context.raw)?;
+        ensure_same_context(self.context.raw, stream.context.raw)?;
+        if bytes > destination.len {
+            return Err(CudaError::BufferTooSmall {
+                requested: bytes,
+                capacity: destination.len,
+            });
+        }
+        let source = checked_device_range(self.pointer, source_offset, bytes, self.len)?;
+        self.context.activate()?;
+        // SAFETY: caller upholds asynchronous buffer lifetime and access requirements.
+        check(
+            unsafe { cuMemcpyDtoHAsync_v2(destination.pointer, source, bytes, stream.raw) },
+            "cuMemcpyDtoHAsync_v2",
+        )
+    }
+
     /// Enqueue device-to-pinned-host transfer.
     ///
     /// # Safety
@@ -602,6 +675,26 @@ mod tests {
                 operation: "cuStreamSynchronize",
                 code: 999
             })
+        ));
+    }
+
+    #[test]
+    fn device_range_checks_offset_length_and_pointer_overflow() {
+        assert_eq!(checked_device_range(0x1000, 16, 8, 64).unwrap(), 0x1010);
+        assert!(matches!(
+            checked_device_range(0x1000, 60, 8, 64),
+            Err(CudaError::BufferTooSmall {
+                requested: 68,
+                capacity: 64
+            })
+        ));
+        assert!(matches!(
+            checked_device_range(u64::MAX - 3, 8, 4, 64),
+            Err(CudaError::SizeOverflow)
+        ));
+        assert!(matches!(
+            checked_device_range(0x1000, usize::MAX, 1, usize::MAX),
+            Err(CudaError::SizeOverflow)
         ));
     }
 
