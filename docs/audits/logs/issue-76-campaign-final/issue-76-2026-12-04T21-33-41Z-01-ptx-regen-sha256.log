@@ -1,0 +1,3 @@
+5f5f13b4a9f9a6b15409f45ab047e82a82e82f5c54a3409a92076a2ec9fce60d  docs/audits/logs/issue-76-campaign-final/clover-repro.ptx
+5f5f13b4a9f9a6b15409f45ab047e82a82e82f5c54a3409a92076a2ec9fce60d  /home/sjteb/projets/Claymore/crates/claymore-cuda/src/kernels/clover.ptx
+ptx_reproduit=identique

@@ -6,7 +6,7 @@
 - **SHA autorisé :** `1eeef7560bdd85c1d83d6d669c9589a6c8703d83`
 - **SHA récupéré :** `1eeef7560bdd85c1d83d6d669c9589a6c8703d83` ✅
 - **Verdict du rapport :** **PARTIAL** — les preuves originales sont authentiques, cohérentes et désormais versionnées (20/20 + manifeste) ; certaines pièces brutes restent NOT RECOVERABLE (§7.4).
-- **Révision 2 (2026-12-05, finalisation) :** la révision initiale affirmait à tort que les 20 fichiers de campagne étaient versionnés. En réalité 15 étaient présents dans l'arborescence de travail mais exclus du dépôt par la règle `*.log` de `.gitignore` (ligne 2). Voir §7.
+- **Révision 2 (2026-12-05, finalisation) :** la révision initiale affirmait à tort que les 20 fichiers de campagne étaient versionnés. En réalité 16 étaient présents dans l'arborescence de travail mais exclus du dépôt par la règle `*.log` de `.gitignore` (ligne 2). Voir §7.
 
 ---
 
@@ -41,7 +41,7 @@
 
 **Total : 20 fichiers de campagne + 1 manifeste SHA-256 = 21 fichiers.**
 
-**Statut de versionning (révision initiale, commit `c7a1f83`) :** seuls 5 fichiers (3 journaux JSON, `clover-repro.ptx`, le manifeste) étaient effectivement commités. Les 15 fichiers `.log` étaient présents dans l'arborescence de travail, intacts (mtimes du 4 décembre, empreintes conformes au manifeste), mais ignorés par la règle `*.log` de `.gitignore`. Ils ont été versionnés lors de la finalisation (§7.2).
+**Statut de versionning (révision initiale, commit `c7a1f83`) :** seuls 5 fichiers (3 journaux JSON, `clover-repro.ptx`, le manifeste) étaient effectivement commités. Les 16 fichiers `.log` étaient présents dans l'arborescence de travail, intacts (mtimes du 4 décembre, empreintes conformes au manifeste), mais ignorés par la règle `*.log` de `.gitignore`. Ils ont été versionnés lors de la finalisation (§7.2).
 
 ### 1.2 Catégories couvertes et pièces non récupérables
 
@@ -239,7 +239,7 @@ Le fichier de manifeste généré lors de la restitution utilise un nom différe
 **PARTIAL** — les preuves originales sont authentiques et cohérentes ; les 20 fichiers de campagne sont versionnés depuis la finalisation (§7.2), mais :
 
 - L'emplacement initial des journaux G8.4 était incorrect (chemin relatif résolu depuis le crate, pas la racine). **Corrigé** par le commit `8c01733`.
-- La première restitution ne couvrait que 5 des 20 fichiers côté dépôt (règle `*.log`). **Corrigé** en finalisation (negation `.gitignore` + 15 fichiers versionnés).
+- La première restitution ne couvrait que 4 des 20 fichiers de campagne (+ le manifeste) côté dépôt (règle `*.log`). **Corrigé** en finalisation (negation `.gitignore` + 16 fichiers versionnés).
 - Le fichier manifeste SHA-256 natif du script n'a jamais été généré (arrêt avant l'étape 8 à cause du test G8.5). **Non récupérable** ; remplacé par un manifeste de restitution dont les 20 empreintes sont vérifiées conformes aux octets d'origine.
 - Postflight de succès (`06-*-post`), Xid/NVRM (`07-xid-nvrm.log`) et enregistrement brut du code de retour : **NOT RECOVERABLE** — jamais produits ou jamais écrits ; non reconstructibles sans relancer la campagne, ce qui est interdit.
 
@@ -251,13 +251,13 @@ Le fichier de manifeste généré lors de la restitution utilise un nom différe
 
 ### 7.1 Cause racine du gap de versionning
 
-`.gitignore` racine, ligne 2 : `*.log`. Les 5 fichiers commités par `8c01733` (`.json`, `.ptx`, `.sha256`) ne matchaient pas cette règle ; les 15 journaux texte si. `git status` masquant les fichiers ignorés, la restitution initiale a conclu à tort que tout était versionné. Constat confirmé par l'audit indépendant (`b31fca9`, §2 : 404 GitHub sur les chemins texte).
+`.gitignore` racine, ligne 2 : `*.log`. Les 5 fichiers commités par `8c01733` (`.json`, `.ptx`, `.sha256`) ne matchaient pas cette règle ; les 16 journaux texte si. `git status` masquant les fichiers ignorés, la restitution initiale a conclu à tort que tout était versionné. Constat confirmé par l'audit indépendant (`b31fca9`, §2 : 404 GitHub sur les chemins texte).
 
 **Correctif :** `.gitignore` directionnel dans `docs/audits/logs/issue-76-campaign-final/` (`!*.log`), limitativement au répertoire de preuves.
 
 ### 7.2 Fichiers ajoutés au dépôt (finalisation)
 
-15 originaux versionnés sans altération (aucun octet modifié — mtimes et empreints d'origine) :
+16 originaux versionnés sans altération (aucun octet modifié — mtimes et empreints d'origine) :
 `campaign-output.log`, `00-nvidia-smi{,-query,-compute-apps}.log`, `01-{provenance,checkpoint-sha256,build,ptx-regen,ptx-regen-sha256}.log`, `02-clover-primitives.log`, `03-cuda-memory.log`, `03-cuda-tensor.log`, `04-g8-cuda-replay.log`, `05-g8-cpu-replay.log`, `06-{nvidia-smi,compute-apps}-failure-post.log` (préfixe `issue-76-2026-12-04T21-33-41Z-`).
 Pièces complémentaires : `.gitignore` du répertoire, `docs/audits/issue-76-checkpoint-30-sha256-recomputed-2026-12-05.txt` (30 empreintes recalculées 2026-12-05), le présent rapport et l'addendum d'audit.
 

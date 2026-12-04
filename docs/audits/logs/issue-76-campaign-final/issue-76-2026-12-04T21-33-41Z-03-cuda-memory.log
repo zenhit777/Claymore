@@ -1,0 +1,46 @@
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+    Finished `release` profile [optimized] target(s) in 0.59s
+     Running tests/hardware_cuda_memory.rs (target/release/build/claymore-memory/1b4d75e23929ba5a/out/hardware_cuda_memory-1b4d75e23929ba5a)
+
+running 17 tests
+test hw_c2_03_manager_release_semantics ... HW-C2-03 explicit release, accounting and post-release errors verified
+ok
+test hw_c3_01_transfer_sizes_are_byte_exact ... HW-C3-01 size=1 byte_exact=yes
+HW-C3-01 size=37 byte_exact=yes
+HW-C3-01 size=4096 byte_exact=yes
+HW-C3-01 size=1048576 byte_exact=yes
+HW-C3-01 size=67108864 byte_exact=yes
+ok
+test hw_c3_02_multiple_allocations_and_successive_transfers ... HW-C3-02 two allocation pairs transferred successively and verified
+ok
+test hw_c4_01_nonblocking_polling_and_completion ... HW-C4-01 retired=0/8 before wait; pending and complete states coherent
+ok
+test hw_c4_02_wait_for_allocation_is_scoped ... HW-C4-02 wait_for_allocation retired only transfers touching its target
+ok
+test hw_c4_03_tokens_are_manager_scoped ... HW-C4-03 foreign transfer token rejected by another manager
+ok
+test hw_c5_01_in_flight_allocation_cannot_be_evicted ... HW-C5-01 protected during 0/8 completed polls; evicted after confirmed completion
+ok
+test hw_c5_02_shared_allocation_stays_protected_by_remaining_transfer ... HW-C5-02 shared allocation stayed protected until its last event completed
+ok
+test hw_c5_03_eviction_skips_protected_candidate ... HW-C5-03 eviction skipped the protected allocation and freed the idle candidate
+ok
+test hw_c6_01_polling_precedes_eviction_planning ... HW-C6-01 completed event polled before eviction after 57 queries
+ok
+test hw_c6_02_equal_priority_eviction_is_deterministic ... HW-C6-02 equal-priority eviction selected alpha in 12/12 rounds
+ok
+test hw_c6_03_accounting_and_admission_errors ... HW-C6-03 accounting stayed consistent across release and admission errors
+ok
+test hw_c7_01_repeated_allocate_transfer_free_cycles ... HW-C7-01 128 H2D/D2H cycles verified in 20.467335ms
+ok
+test hw_c7_02_tight_polling_is_idempotent ... HW-C7-02 1000 polls, retired_total=1/8, state stayed coherent
+ok
+test hw_c7_03_transfer_and_eviction_alternation ... HW-C7-03 16 transfer/eviction alternations verified
+ok
+test hw_m7_cuda_transfer_executor_runs_scheduler_tasks_after_event_completion ... M7 CUDA executor: H2D=1048576 bytes in 125512 ns; D2H=1048576 bytes in 81851 ns; event_wait=141203 ns
+ok
+test hw_m7_expert_cache_max_is_enforced_before_device_allocation ... M7 expert cache maximum enforced with deterministic idle eviction
+ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.36s
+

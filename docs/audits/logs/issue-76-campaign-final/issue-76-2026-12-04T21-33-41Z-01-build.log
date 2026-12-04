@@ -1,0 +1,23 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling thiserror v2.0.21
+   Compiling serde v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.154
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling syn v3.0.10
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.229
+   Compiling claymore-scheduler v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-scheduler)
+   Compiling claymore-core v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-core)
+   Compiling claymore-checkpoint v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-checkpoint)
+   Compiling claymore-device v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-device)
+   Compiling claymore-cuda v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-cuda)
+   Compiling claymore-tensor v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-tensor)
+   Compiling claymore-memory v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-memory)
+   Compiling claymore-runtime v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-runtime)
+   Compiling claymore-model-clover v0.5.0 (/home/sjteb/projets/Claymore/crates/claymore-model-clover)
+    Finished `release` profile [optimized] target(s) in 9.90s
