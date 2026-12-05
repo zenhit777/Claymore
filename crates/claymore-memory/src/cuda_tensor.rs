@@ -288,6 +288,12 @@ impl CudaTensorMemory {
         let id = self.inner.id("vram");
         let mut manager = self.inner.manager.borrow_mut();
         manager.allocate_device(id.clone(), bytes, self.inner.tick(), false)?;
+        // A live Tensor owns its VRAM allocation. Admission eviction must not
+        // invalidate that handle while it is still used by a later operation.
+        if let Err(error) = manager.pin_allocation(&id) {
+            let _ = manager.release(&id, self.inner.tick());
+            return Err(error.into());
+        }
         let storage = ManagedCudaBuffer {
             inner: Rc::clone(&self.inner),
             id,
@@ -1007,6 +1013,33 @@ mod tests {
             validate_tensor_owner(&owner, &other_owner),
             Err(CudaTensorError::ForeignOwner)
         ));
+    }
+
+    #[test]
+    fn live_tensor_allocation_stays_pinned_until_physical_release() {
+        let memory = CudaTensorMemory::new(
+            0,
+            MemoryBudgets {
+                vram_soft_bytes: 1024,
+                vram_hard_bytes: 2048,
+                host_bytes: 1024,
+                pinned_host_bytes: 1024,
+                expert_cache_target_bytes: 512,
+                expert_cache_max_bytes: 1024,
+            },
+            EvictionPolicy::Lru,
+        )
+        .unwrap();
+        let mut tensor = memory.allocate_tensor(vec![4], DType::BF16).unwrap();
+        let id = memory.buffer_id(&tensor).unwrap();
+
+        assert!(memory.manager().is_pinned(&id));
+        assert!(memory.manager().allocation(&id).is_some());
+
+        memory.release_tensor(&mut tensor).unwrap();
+
+        assert!(!memory.manager().is_pinned(&id));
+        assert!(memory.manager().allocation(&id).is_none());
     }
 
     #[test]

@@ -766,6 +766,11 @@ impl CudaMemoryManager {
         self.transfers.policy.allocation(id)
     }
 
+    /// Whether an allocation is protected from automatic admission eviction.
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.transfers.policy.is_pinned(id)
+    }
+
     /// Pin an allocation while a live tensor/cache owner retains its handle.
     pub fn pin_allocation(&mut self, id: &str) -> Result<(), CudaMemoryError> {
         self.transfers.policy.pin_allocation(id)?;

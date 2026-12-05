@@ -808,6 +808,36 @@ impl CloverCudaBackend {
         self.download_bf16(&result)
     }
 
+    /// Execute a BF16-input/BF16-weight projection with an FP32 result.
+    ///
+    /// The routed MoE down projection must remain FP32 until its route weight
+    /// has been applied. Widening is exact for BF16 values; the F32 Linear
+    /// contract therefore preserves the CPU reference's FP32 dot result.
+    fn linear_resident_bf16_f32(
+        &self,
+        weight: &Tensor,
+        input: &[Bf16],
+        tokens: usize,
+        in_features: usize,
+    ) -> Result<Vec<f32>, String> {
+        let expected = tokens
+            .checked_mul(in_features)
+            .ok_or("resident FP32 projection input size overflow")?;
+        if input.len() != expected {
+            return Err("resident FP32 projection input shape mismatch".to_owned());
+        }
+        let input_tensor = self.upload_bf16(vec![tokens, in_features], input)?;
+        let input_f32 = self.exec(TensorOp::Widen {
+            input: &input_tensor,
+        })?;
+        let weight_f32 = self.exec(TensorOp::Widen { input: weight })?;
+        let result = self.exec(TensorOp::Linear {
+            input: &input_f32,
+            weight: &weight_f32,
+        })?;
+        self.download_f32(&result)
+    }
+
     /// The shared CUDA memory owner used by this backend.
     pub fn memory(&self) -> &CudaTensorMemory {
         &self.memory
@@ -1563,9 +1593,9 @@ impl CloverCudaBackend {
             up: &up_tensor,
         })?;
         let hidden_values = self.download_bf16(&hidden_values)?;
-        let output =
-            self.linear_resident_bf16(&resident.down, &hidden_values, tokens.len(), intermediate)?;
-        Ok(widen(&output))
+        // Keep the routed down projection in FP32: CPU applies route_weight
+        // before its single BF16 rounding, so narrowing here would double-round.
+        self.linear_resident_bf16_f32(&resident.down, &hidden_values, tokens.len(), intermediate)
     }
 
     /// Execute the shared expert for the selected tokens.
@@ -1634,6 +1664,10 @@ impl CloverCudaBackend {
         })?;
         Ok(widen(&self.download_bf16(&gated)?))
     }
+}
+
+fn route_weighted_down_projection(down_f32: f32, route_weight: f32) -> Bf16 {
+    Bf16::from_f32(down_f32 * route_weight)
 }
 
 fn widen(values: &[Bf16]) -> Vec<f32> {
@@ -1769,7 +1803,7 @@ impl CloverGraphBackend for CloverCudaBackend {
                 let token = token_ids[row_index];
                 let weight = assignments[row_index].1;
                 for column in 0..hidden {
-                    let routed = Bf16::from_f32(row[column] * weight);
+                    let routed = route_weighted_down_projection(row[column], weight);
                     output[token * hidden + column] += routed.to_f32();
                 }
             }
@@ -1877,13 +1911,14 @@ mod tests {
         apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
         checked_gdn_state_geometry, checked_projection_output_len, commit_gdn_state,
         commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
-        scatter_projection_tile, validate_routing_plan, CloverRoutingPlan, GdnState, KvState,
+        scatter_projection_tile, validate_routing_plan, route_weighted_down_projection,
+        CloverRoutingPlan, GdnState, KvState,
         CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
     use claymore_core::MemoryTier;
     use claymore_device::{CpuDevice, DType, Device};
-    use claymore_tensor::Tensor;
+    use claymore_tensor::{Bf16, Tensor};
 
     use super::{release_resident_expert_with, ResidentExpertWeights};
 
@@ -1903,6 +1938,26 @@ mod tests {
             last_used: 1,
             release_pending: false,
         }
+    }
+
+    #[test]
+    fn routed_down_projection_rounds_only_after_route_weighting() {
+        // A one-term BF16 dot product: 8.0625 * 8.125 = 65.5078125.
+        // Rounding the dot before applying 0.75 produces 49.0, while the
+        // CPU contract applies the route weight in FP32 and rounds once to 49.25.
+        let lhs = Bf16::from_f32(8.0625);
+        let rhs = Bf16::from_f32(8.125);
+        let dot_f32 = lhs.to_f32() * rhs.to_f32();
+        assert_eq!(dot_f32, 65.5078125);
+
+        let expected = Bf16::from_f32(dot_f32 * 0.75);
+        assert_eq!(expected.to_f32(), 49.25);
+        assert_eq!(route_weighted_down_projection(dot_f32, 0.75), expected);
+
+        let double_rounded =
+            Bf16::from_f32(Bf16::from_f32(dot_f32).to_f32() * 0.75);
+        assert_eq!(double_rounded.to_f32(), 49.0);
+        assert_ne!(route_weighted_down_projection(dot_f32, 0.75), double_rounded);
     }
 
     #[test]

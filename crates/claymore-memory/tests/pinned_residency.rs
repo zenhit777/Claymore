@@ -33,6 +33,8 @@ fn pinned_resident_is_never_selected_for_general_vram_eviction() {
     memory
         .record_allocation(allocation("activation", 4, false))
         .unwrap();
+    memory.touch("expert", 1).unwrap();
+    memory.touch("activation", 2).unwrap();
     memory.pin_allocation("expert").unwrap();
 
     let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
@@ -48,6 +50,8 @@ fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
     memory
         .record_allocation(allocation("expert-b", 4, true))
         .unwrap();
+    memory.touch("expert-a", 1).unwrap();
+    memory.touch("expert-b", 2).unwrap();
     memory.pin_allocation("expert-a").unwrap();
 
     let plan = memory.plan_expert_vram_admission(4, 10).unwrap();
