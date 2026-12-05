@@ -302,6 +302,14 @@ impl CudaTensorMemory {
         Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
     }
 
+    /// Allocate a BF16 expert matrix in the shared, pinned VRAM cache.
+    pub fn allocate_expert_bf16_tensor(
+        &self,
+        shape: Vec<usize>,
+    ) -> Result<Tensor, CudaTensorError> {
+        self.allocate_expert_tensor(shape, DType::BF16)
+    }
+
     /// Upload resident BF16 expert weights. The returned tensor owns a pinned
     /// expert allocation and must be retained by the CUDA expert cache.
     pub fn upload_expert_bf16(
