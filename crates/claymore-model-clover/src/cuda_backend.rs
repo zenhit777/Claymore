@@ -412,6 +412,29 @@ fn release_resident_expert_with(
     Ok(())
 }
 
+/// Release an expert entry while decrementing its byte accounting after each
+/// successful physical release, even if a later tensor fails.
+fn release_resident_expert_accounted_with(
+    entry: &mut ResidentExpertWeights,
+    mut release: impl FnMut(&mut Tensor) -> Result<(), String>,
+) -> (Result<(), String>, u64) {
+    let mut released_bytes = 0u64;
+    let result = release_resident_expert_with(entry, |tensor| {
+        let bytes = tensor.layout().span_bytes() as u64;
+        release(tensor)?;
+        released_bytes = released_bytes.saturating_add(bytes);
+        Ok(())
+    });
+    entry.bytes = entry.bytes.saturating_sub(released_bytes);
+    (result, released_bytes)
+}
+
+fn tensor_owner_bytes(owners: &[Tensor]) -> u64 {
+    owners.iter().fold(0u64, |total, tensor| {
+        total.saturating_add(tensor.layout().span_bytes() as u64)
+    })
+}
+
 /// Observable counters for the CUDA expert-residency cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CloverCudaExpertCacheMetrics {
@@ -607,8 +630,14 @@ impl CloverCudaBackend {
     /// Current expert-cache hit/miss and residency counters.
     pub fn expert_cache_metrics(&self) -> CloverCudaExpertCacheMetrics {
         let mut metrics = self.expert_cache_metrics;
-        metrics.resident_bytes = self.expert_cache_bytes;
-        metrics.resident_experts = self.expert_cache.len();
+        metrics.resident_bytes = self
+            .expert_cache_bytes
+            .saturating_add(tensor_owner_bytes(&self.orphaned_expert_tensors));
+        metrics.resident_experts = self
+            .expert_cache
+            .values()
+            .filter(|entry| !entry.release_pending)
+            .count();
         metrics
     }
 
@@ -629,16 +658,18 @@ impl CloverCudaBackend {
         // Release each allocation explicitly while its Tensor owner remains in
         // the cache. If one release fails, the entry stays present and marked
         // release_pending; retry skips allocations already released.
-        release_resident_expert_with(entry, |tensor| {
-            memory
-                .release_tensor(tensor)
-                .map_err(|error| error.to_string())
-        })?;
+        let (release_result, released_bytes) =
+            release_resident_expert_accounted_with(entry, |tensor| {
+                memory
+                    .release_tensor(tensor)
+                    .map_err(|error| error.to_string())
+            });
+        self.expert_cache_bytes = self.expert_cache_bytes.saturating_sub(released_bytes);
+        release_result?;
         let entry = self
             .expert_cache
             .remove(key)
             .ok_or("expert cache entry disappeared after successful release")?;
-        self.expert_cache_bytes = self.expert_cache_bytes.saturating_sub(entry.bytes);
         if count_eviction {
             self.expert_cache_metrics.evictions =
                 self.expert_cache_metrics.evictions.saturating_add(1);
@@ -2046,6 +2077,7 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
+        release_resident_expert_accounted_with, tensor_owner_bytes,
         checked_attention_key_count, checked_gdn_state_geometry, checked_projection_output_len,
         commit_gdn_state,
         commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
@@ -2138,6 +2170,39 @@ mod tests {
             route_weighted_down_projection(dot_f32, 0.75),
             double_rounded
         );
+    }
+
+    #[test]
+    fn partial_expert_release_decrements_only_physically_released_bytes() {
+        let mut entry = test_resident_expert();
+        assert_eq!(entry.bytes, 8);
+
+        let mut calls = 0;
+        let (first, released) = release_resident_expert_accounted_with(&mut entry, |_tensor| {
+            calls += 1;
+            if calls == 2 {
+                Err("injected second-tensor release failure".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(first, Err("injected second-tensor release failure".to_owned()));
+        assert_eq!(released, 2);
+        assert_eq!(entry.bytes, 6);
+        assert!(entry.release_pending);
+
+        let (retry, released) =
+            release_resident_expert_accounted_with(&mut entry, |_tensor| Ok(()));
+        retry.unwrap();
+        assert_eq!(released, 6);
+        assert_eq!(entry.bytes, 0);
+        assert!(!entry.release_pending);
+    }
+
+    #[test]
+    fn orphaned_expert_bytes_remain_visible_in_residency_metrics() {
+        let owners = vec![test_resident_tensor(), test_resident_tensor()];
+        assert_eq!(tensor_owner_bytes(&owners), 4);
     }
 
     #[test]
