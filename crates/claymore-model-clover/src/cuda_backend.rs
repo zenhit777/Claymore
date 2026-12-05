@@ -782,10 +782,8 @@ impl CloverCudaBackend {
                 let gate_rows = intermediate
                     .checked_mul(2)
                     .ok_or("expert gate/up row count overflow")?;
-                let gate_name =
-                    format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
-                let down_name =
-                    format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
+                let gate_name = format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
+                let down_name = format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
                 let gate_offset = checked_expert_weight_offset(expert, gate_rows, hidden)?;
                 let down_offset = checked_expert_weight_offset(expert, hidden, intermediate)?;
                 owners.push(self.load_resident_matrix(
@@ -868,9 +866,15 @@ impl CloverCudaBackend {
                 release_pending: false,
             })
         } else {
-            let gate = owners.next().ok_or("shared expert load lost its gate owner")?;
-            let up = owners.next().ok_or("shared expert load lost its up owner")?;
-            let down = owners.next().ok_or("shared expert load lost its down owner")?;
+            let gate = owners
+                .next()
+                .ok_or("shared expert load lost its gate owner")?;
+            let up = owners
+                .next()
+                .ok_or("shared expert load lost its up owner")?;
+            let down = owners
+                .next()
+                .ok_or("shared expert load lost its down owner")?;
             let shared_gate = owners
                 .next()
                 .ok_or("shared expert load lost its scalar gate owner")?;
@@ -1637,12 +1641,8 @@ impl CloverCudaBackend {
             CloverAttentionDtype::F32 => {
                 let q_tensor =
                     self.upload_f32(vec![tokens, query_heads, head_dim], &query_f32(&query))?;
-                let k_tensor =
-                    self.upload_f32(vec![key_tokens, kv_heads, head_dim], &keys)?;
-                let v_tensor = self.upload_f32(
-                    vec![key_tokens, kv_heads, head_dim],
-                    &values,
-                )?;
+                let k_tensor = self.upload_f32(vec![key_tokens, kv_heads, head_dim], &keys)?;
+                let v_tensor = self.upload_f32(vec![key_tokens, kv_heads, head_dim], &values)?;
                 let attended = self.exec(TensorOp::AttentionFp32Scores {
                     query: &q_tensor,
                     key: &k_tensor,
@@ -1674,12 +1674,8 @@ impl CloverCudaBackend {
                     .collect();
                 let q_tensor =
                     self.upload_f32(vec![tokens, query_heads, head_dim], &query_f32(&query))?;
-                let k_tensor =
-                    self.upload_f32(vec![key_tokens, kv_heads, head_dim], &keys)?;
-                let v_tensor = self.upload_f32(
-                    vec![key_tokens, kv_heads, head_dim],
-                    &values,
-                )?;
+                let k_tensor = self.upload_f32(vec![key_tokens, kv_heads, head_dim], &keys)?;
+                let v_tensor = self.upload_f32(vec![key_tokens, kv_heads, head_dim], &values)?;
                 let attended = self.exec(TensorOp::AttentionFp32Scores {
                     query: &q_tensor,
                     key: &k_tensor,
@@ -2092,14 +2088,13 @@ impl CloverGraphBackend for CloverCudaBackend {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
-        release_resident_expert_accounted_with, tensor_owner_bytes,
-        checked_attention_key_count, checked_gdn_state_geometry, checked_projection_output_len,
-        commit_gdn_state,
-        commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
-        cleanup_partial_load_owners, route_weighted_down_projection, scatter_projection_tile,
-        validate_routing_plan,
-        CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
+        apply_gdn_state, apply_kv_state, checked_attention_key_count, checked_expert_cache_bytes,
+        checked_expert_weight_offset, checked_gdn_state_geometry, checked_projection_output_len,
+        cleanup_partial_load_owners, commit_gdn_state, commit_kv_state,
+        linear_projection_tile_rows, lru_victim, projection_tile_rows,
+        release_resident_expert_accounted_with, route_weighted_down_projection,
+        scatter_projection_tile, tensor_owner_bytes, validate_routing_plan, CloverRoutingPlan,
+        GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
     use claymore_core::MemoryTier;
@@ -2163,7 +2158,10 @@ mod tests {
         assert_eq!(owners.len(), 1, "only the failed owner must be retained");
 
         cleanup_partial_load_owners(&mut owners, |_tensor| Ok(())).unwrap();
-        assert!(owners.is_empty(), "successful reset retry releases the owner");
+        assert!(
+            owners.is_empty(),
+            "successful reset retry releases the owner"
+        );
     }
 
     #[test]
