@@ -296,6 +296,9 @@ fn commit_kv_state(
     tokens: usize,
     row_width: usize,
 ) -> Result<(), String> {
+    if row_width == 0 {
+        return Err("KV row width must be non-zero".to_owned());
+    }
     let append_len = tokens
         .checked_mul(row_width)
         .ok_or("KV append length overflow")?;
