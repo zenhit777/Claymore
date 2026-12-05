@@ -1595,7 +1595,8 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
-        commit_gdn_state, commit_kv_state, linear_projection_tile_rows, projection_tile_rows,
+        checked_projection_output_len, commit_gdn_state, commit_kv_state,
+        linear_projection_tile_rows, projection_tile_rows,
         scatter_projection_tile, validate_routing_plan, CloverRoutingPlan, GdnState, KvState,
         CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
@@ -1687,6 +1688,15 @@ mod tests {
         assert_eq!(projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS), Ok(1));
         assert!(projection_tile_rows(1, 0).is_err());
         assert!(projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS + 1).is_err());
+    }
+
+    #[test]
+    fn linear_projection_output_length_rejects_integer_overflow() {
+        assert_eq!(checked_projection_output_len(3, 4), Ok(12));
+        assert_eq!(
+            checked_projection_output_len(usize::MAX, 2),
+            Err("dense projection output size overflow".to_owned())
+        );
     }
 
     #[test]
