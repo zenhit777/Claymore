@@ -65,6 +65,19 @@ fn projection_tile_rows(remaining_rows: usize, in_cols: usize) -> Result<usize, 
     Ok(MATRIX_TILE_ROWS.min(remaining_rows).min(rows_per_chunk))
 }
 
+/// Convert an expert matrix index into a checked BF16 element offset.
+fn checked_expert_weight_offset(
+    expert: usize,
+    rows_per_expert: usize,
+    in_features: usize,
+) -> Result<u64, String> {
+    let offset = expert
+        .checked_mul(rows_per_expert)
+        .and_then(|rows| rows.checked_mul(in_features))
+        .ok_or("expert checkpoint offset overflow")?;
+    u64::try_from(offset).map_err(|_| "expert checkpoint offset exceeds u64".to_owned())
+}
+
 /// Validate routing metadata before it is used to gather input rows or
 /// compute checkpoint offsets. The graph normally supplies a router-produced
 /// plan, but the backend trait is public and must not trust arbitrary plans.
@@ -1130,11 +1143,13 @@ impl CloverCudaBackend {
     ) -> Result<Vec<f32>, String> {
         let hidden = self.config.hidden_size;
         let intermediate = self.config.moe_intermediate_size;
-        let gate_rows = intermediate * 2;
+        let gate_rows = intermediate
+            .checked_mul(2)
+            .ok_or("expert gate/up row count overflow")?;
         let gate_name = format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
         let down_name = format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
-        let gate_offset = (expert * gate_rows * hidden) as u64;
-        let down_offset = (expert * hidden * intermediate) as u64;
+        let gate_offset = checked_expert_weight_offset(expert, gate_rows, hidden)?;
+        let down_offset = checked_expert_weight_offset(expert, hidden, intermediate)?;
 
         let rows: Vec<Bf16> = tokens
             .iter()
