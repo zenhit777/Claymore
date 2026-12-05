@@ -1,4 +1,4 @@
-//! Hardware differential validation of the M11.5 Clover primitives.
+//! Hardware differential validation of the M11.5 and M11.6 Clover operations.
 //!
 //! These tests require a real NVIDIA driver and device. They are ignored by
 //! default so CI stays hardware-independent. Run them with:
@@ -10,7 +10,7 @@
 //!   --test hardware_m11_5_clover_primitives -- --ignored --test-threads=1 --nocapture
 //! ```
 //!
-//! M11.5 declares the differential tolerance BEFORE the campaign: every Clover
+//! M11.5 and M11.6 declare the differential tolerance BEFORE the campaign: every Clover
 //! op must match the CPU reference bit-exact (0 ULP) for every FP32 output
 //! word that is not NaN; where both sides are NaN the comparison requires
 //! NaN-on-both-sides and discloses the count (payload/sign not compared —
@@ -33,8 +33,10 @@
 //! `common::assert_bits_eq` (strict word equality except NaN-on-both-sides,
 //! with the count disclosed on stdout per comparison); BF16-dtype output
 //! regions go through `common::assert_bf16_words_eq`, which is strict with no
-//! exception. Only `RmsNormSiluGate` and `SiluMulUp` carry a BF16 tensor
-//! dtype; the GDN and router outputs are FP32 tensors by contract (a GDN
+//! exception. Storage-dtype-preserving operations (`RmsNormSiluGate`, `SiluMulUp`, partial
+//! RoPE, FP32-score attention, zero-centered RMSNorm, attention output gate,
+//! sigmoid and multiplication) support BF16 as well as F32 where declared;
+//! the GDN and router outputs are FP32 tensors by contract (a GDN
 //! `GdnOutputDType::BF16` rounding is materialized as an exact-widened FP32
 //! word) and are compared as 32-bit words.
 //!

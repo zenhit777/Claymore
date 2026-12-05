@@ -19,7 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The complete `.visible .entry` surface of `clover.ptx` (M11.5).
+/// The complete `.visible .entry` surface of `clover.ptx` (M11.5 + M11.6).
 const CLOVER_ENTRIES: [&str; 22] = [
     "claymore_gdn_gates_f32",
     "claymore_causal_conv_silu_f32",

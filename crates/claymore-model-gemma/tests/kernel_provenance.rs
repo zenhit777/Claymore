@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use claymore_model_gemma::{sha256, sha256_hex};
 
 /// `(path relative to crates/claymore-cuda, SHA-256)`.
-const MANIFEST: [(&str, &str); 11] = [
+const MANIFEST: [(&str, &str); 10] = [
     (
         "kernels/claymore_math.cuh",
         "15efcd8a159db1a240355712bee4ee7ade61a1c435360dbde5af9ad40c2471f7",
@@ -58,10 +58,6 @@ const MANIFEST: [(&str, &str); 11] = [
         "331d770f3d76acdba9b299a5f5fe20677251cc2fdb8ea018b0d64eee94da6655",
     ),
     (
-        "kernels/claymore_math.cuh",
-        "15efcd8a159db1a240355712bee4ee7ade61a1c435360dbde5af9ad40c2471f7",
-    ),
-    (
         "kernels/clover_math.cuh",
         "762ced7c4c7c714ff9a938a3ce32bc1303ebed15af4c3eb1cad455b3c1d84c70",
     ),
@@ -77,6 +73,13 @@ fn cuda_crate_root() -> PathBuf {
 
 #[test]
 fn cuda_sources_and_ptx_match_the_committed_provenance_manifest() {
+    let unique_paths: std::collections::BTreeSet<_> =
+        MANIFEST.iter().map(|(relative, _)| *relative).collect();
+    assert_eq!(
+        unique_paths.len(),
+        MANIFEST.len(),
+        "CUDA kernel provenance manifest contains duplicate paths"
+    );
     let root = cuda_crate_root();
     let mut mismatches = Vec::new();
     for (relative, expected) in MANIFEST {
