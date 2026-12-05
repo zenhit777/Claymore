@@ -1678,7 +1678,7 @@ mod tests {
             for (slot, &expert) in expert_ids.iter().enumerate() {
                 dispatch
                     .entry(expert)
-                    .or_insert_with(Vec::new)
+                    .or_default()
                     .push((0, slot));
             }
             CloverRoutingPlan {
