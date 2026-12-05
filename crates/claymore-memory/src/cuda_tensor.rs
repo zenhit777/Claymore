@@ -100,6 +100,8 @@ pub enum CudaTensorError {
     UnsupportedDType,
     #[error("tensor storage is not a CUDA-managed buffer")]
     ForeignBuffer,
+    #[error("CUDA tensor release failed: {0}")]
+    ReleaseFailed(String),
     #[error("tensor inputs belong to a different CUDA memory owner")]
     ForeignOwner,
     #[error("CUDA tensor transfers require a contiguous layout")]
@@ -209,6 +211,21 @@ impl CudaTensorMemory {
 
     pub fn device_info(&self) -> &CudaDeviceInfo {
         &self.inner.device_info
+    }
+
+    /// Explicitly release a managed tensor while retaining its owner handle.
+    ///
+    /// Unlike relying on Drop, this method reports CUDA release failures and
+    /// leaves the tensor storage available for a later retry.
+    pub fn release_tensor(&self, tensor: &mut Tensor) -> Result<(), CudaTensorError> {
+        let buffer = managed_mut(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
+        if buffer.released {
+            return Ok(());
+        }
+        buffer
+            .release()
+            .map_err(|error| CudaTensorError::ReleaseFailed(error.to_string()))
     }
 
     /// Identity of the policy/backend allocation backing a managed tensor.
@@ -565,11 +582,21 @@ impl DeviceBuffer for ManagedCudaBuffer {
 
 impl Drop for ManagedCudaBuffer {
     fn drop(&mut self) {
-        // Best effort only. If the manager reports the allocation still busy,
-        // it keeps ownership and the guard; the manager's own Drop path handles
-        // final synchronization without ever freeing in-flight memory.
-        let _ = self.release();
+        // Explicit owners (notably the expert cache) release fallibly before
+        // dropping. Keep this best-effort fallback for ordinary temporary
+        // tensors, but never issue a second release after success.
+        if !self.released {
+            let _ = self.release();
+        }
     }
+}
+
+fn managed_mut(tensor: &mut Tensor) -> Result<&mut ManagedCudaBuffer, CudaTensorError> {
+    tensor
+        .storage_mut()
+        .as_any_mut()
+        .downcast_mut::<ManagedCudaBuffer>()
+        .ok_or(CudaTensorError::ForeignBuffer)
 }
 
 fn managed(tensor: &Tensor) -> Result<&ManagedCudaBuffer, CudaTensorError> {
