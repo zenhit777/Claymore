@@ -1911,9 +1911,8 @@ mod tests {
         apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
         checked_gdn_state_geometry, checked_projection_output_len, commit_gdn_state,
         commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
-        scatter_projection_tile, validate_routing_plan, route_weighted_down_projection,
-        CloverRoutingPlan, GdnState, KvState,
-        CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
+        route_weighted_down_projection, scatter_projection_tile, validate_routing_plan,
+        CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
     use claymore_core::MemoryTier;
@@ -1948,16 +1947,18 @@ mod tests {
         let lhs = Bf16::from_f32(8.0625);
         let rhs = Bf16::from_f32(8.125);
         let dot_f32 = lhs.to_f32() * rhs.to_f32();
-        assert_eq!(dot_f32, 65.5078125);
+        assert_eq!(dot_f32, 65.507_81);
 
         let expected = Bf16::from_f32(dot_f32 * 0.75);
         assert_eq!(expected.to_f32(), 49.25);
         assert_eq!(route_weighted_down_projection(dot_f32, 0.75), expected);
 
-        let double_rounded =
-            Bf16::from_f32(Bf16::from_f32(dot_f32).to_f32() * 0.75);
+        let double_rounded = Bf16::from_f32(Bf16::from_f32(dot_f32).to_f32() * 0.75);
         assert_eq!(double_rounded.to_f32(), 49.0);
-        assert_ne!(route_weighted_down_projection(dot_f32, 0.75), double_rounded);
+        assert_ne!(
+            route_weighted_down_projection(dot_f32, 0.75),
+            double_rounded
+        );
     }
 
     #[test]
