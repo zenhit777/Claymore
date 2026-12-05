@@ -1460,9 +1460,36 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile,
-        GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
+        validate_routing_plan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
+
+
+    #[test]
+    fn routing_plan_validation_rejects_malformed_routes_before_moe_indexing() {
+        use crate::moe::TokenRoute;
+        use std::collections::BTreeMap;
+
+        let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| CloverRoutingPlan {
+            routes: vec![TokenRoute { expert_ids, weights }],
+            coreset: None,
+            dispatch: BTreeMap::new(),
+        };
+
+        assert!(validate_routing_plan(&plan(vec![0, 1], vec![1.0]), 1, 2, 2).is_err());
+        assert!(validate_routing_plan(&plan(vec![2], vec![1.0]), 1, 2, 2).is_err());
+        assert!(validate_routing_plan(&plan(vec![0], vec![f32::NAN]), 1, 2, 2).is_err());
+        assert!(validate_routing_plan(&plan(vec![0], vec![-0.1]), 1, 2, 2).is_err());
+        assert!(validate_routing_plan(&plan(vec![0, 1, 0], vec![0.3, 0.3, 0.4]), 1, 2, 2).is_err());
+        assert!(validate_routing_plan(&plan(vec![0, 1], vec![0.4, 0.6]), 1, 2, 2).is_ok());
+
+        let wrong_token_count = CloverRoutingPlan {
+            routes: Vec::new(),
+            coreset: None,
+            dispatch: BTreeMap::new(),
+        };
+        assert!(validate_routing_plan(&wrong_token_count, 1, 2, 2).is_err());
+    }
 
     #[test]
     fn projection_tile_rows_never_returns_zero_for_nonempty_work() {
