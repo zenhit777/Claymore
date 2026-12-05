@@ -65,6 +65,44 @@ fn projection_tile_rows(remaining_rows: usize, in_cols: usize) -> Result<usize, 
     Ok(MATRIX_TILE_ROWS.min(remaining_rows).min(rows_per_chunk))
 }
 
+/// Calculate every GDN state buffer width with checked arithmetic before
+/// creating a CUDA context or allocating host state.
+fn checked_gdn_state_geometry(
+    key_heads: usize,
+    key_dim: usize,
+    value_heads: usize,
+    value_dim: usize,
+    kernel_width: usize,
+) -> Result<(usize, usize, usize, usize, usize), String> {
+    if kernel_width < 2 {
+        return Err("GDN convolution kernel width must be at least two".to_owned());
+    }
+    let key_width = key_heads
+        .checked_mul(key_dim)
+        .ok_or("GDN key geometry overflow")?;
+    let value_width = value_heads
+        .checked_mul(value_dim)
+        .ok_or("GDN value geometry overflow")?;
+    let channels = key_width
+        .checked_mul(2)
+        .and_then(|width| width.checked_add(value_width))
+        .ok_or("GDN channel geometry overflow")?;
+    let conv_history_width = channels
+        .checked_mul(kernel_width - 1)
+        .ok_or("GDN convolution history geometry overflow")?;
+    let ssm_state_width = value_heads
+        .checked_mul(value_dim)
+        .and_then(|width| width.checked_mul(key_dim))
+        .ok_or("GDN recurrent state geometry overflow")?;
+    Ok((
+        key_width,
+        value_width,
+        channels,
+        conv_history_width,
+        ssm_state_width,
+    ))
+}
+
 /// Convert an expert matrix index into a checked BF16 element offset.
 fn checked_expert_weight_offset(
     expert: usize,
@@ -339,27 +377,26 @@ impl CloverCudaBackend {
         inventory: CloverCheckpointInventory,
         options: CloverCudaBackendOptions,
     ) -> Result<Self, String> {
+        config.validate().map_err(|error| error.to_string())?;
         let gdn_dims = GdnDimensions {
             key_heads: config.linear_num_key_heads,
             value_heads: config.linear_num_value_heads,
             key_dim: config.linear_key_head_dim,
             value_dim: config.linear_value_head_dim,
         };
-        let gdn_key_width = config
-            .linear_num_key_heads
-            .checked_mul(config.linear_key_head_dim)
-            .ok_or("GDN key geometry overflow")?;
-        let gdn_value_width = config
-            .linear_num_value_heads
-            .checked_mul(config.linear_value_head_dim)
-            .ok_or("GDN value geometry overflow")?;
-        let gdn_channels = gdn_key_width
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(gdn_value_width))
-            .ok_or("GDN channel geometry overflow")?;
-        if config.linear_conv_kernel_dim < 2 {
-            return Err("GDN convolution kernel width must be at least two".to_owned());
-        }
+        let (
+            gdn_key_width,
+            gdn_value_width,
+            gdn_channels,
+            gdn_conv_history_width,
+            gdn_ssm_state_width,
+        ) = checked_gdn_state_geometry(
+            gdn_dims.key_heads,
+            gdn_dims.key_dim,
+            gdn_dims.value_heads,
+            gdn_dims.value_dim,
+            config.linear_conv_kernel_dim,
+        )?;
         let memory =
             CudaTensorMemory::new(options.device_ordinal, options.budgets, options.eviction)
                 .map_err(|error| error.to_string())?;
@@ -370,11 +407,8 @@ impl CloverCudaBackend {
             match layer_type {
                 LayerType::LinearAttention => {
                     gdn.push(Some(GdnState {
-                        conv_history: vec![0.0; gdn_channels * (config.linear_conv_kernel_dim - 1)],
-                        ssm_state: vec![
-                            0.0;
-                            gdn_dims.value_heads * gdn_dims.value_dim * gdn_dims.key_dim
-                        ],
+                        conv_history: vec![0.0; gdn_conv_history_width],
+                        ssm_state: vec![0.0; gdn_ssm_state_width],
                         committed_tokens: 0,
                     }));
                     kv.push(None);
