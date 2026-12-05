@@ -41,7 +41,7 @@ use claymore_memory::{
 };
 use claymore_tensor::{
     full_attention_mask, rope_tables_partial, Bf16, ExecutionRequest, GdnDimensions,
-    GdnOutputDType, Tensor, TensorDispatcher, TensorOp,
+    GdnOutputDType, Tensor, TensorDispatcher, TensorOp, CLOVER_MAX_ATTENTION_KEYS,
 };
 
 use crate::cpu_backend::{CloverAttentionDtype, EMBED_TENSOR, FINAL_NORM_TENSOR, LM_HEAD_TENSOR};
@@ -55,6 +55,20 @@ const CHECKPOINT_CHUNK_ELEMENTS: usize = MAX_CHUNK_BYTES / 2;
 
 /// Maximum number of rows of one dense matrix resident in VRAM at once.
 const MATRIX_TILE_ROWS: usize = 1024;
+
+/// Reject attention contexts unsupported by the current single-launch CUDA
+/// kernel before projections or the quadratic host-side mask are allocated.
+fn checked_attention_key_count(prefix_tokens: usize, query_tokens: usize) -> Result<usize, String> {
+    let key_tokens = prefix_tokens
+        .checked_add(query_tokens)
+        .ok_or_else(|| "attention key count overflow".to_owned())?;
+    if key_tokens > CLOVER_MAX_ATTENTION_KEYS {
+        return Err(format!(
+            "attention key count {key_tokens} exceeds CUDA kernel maximum {CLOVER_MAX_ATTENTION_KEYS}"
+        ));
+    }
+    Ok(key_tokens)
+}
 
 /// Select a positive row tile whose BF16 weights fit in one bounded
 /// checkpoint read. Returning an error is preferable to a zero-row tile,
@@ -1507,6 +1521,9 @@ impl CloverCudaBackend {
         positions: &[usize],
         preview: bool,
     ) -> Result<Vec<Bf16>, String> {
+        // Fail before Q/K/V projections and, critically, before allocating the
+        // dense [query_tokens, key_tokens] host mask.
+        let key_tokens = checked_attention_key_count(prefix_valid.len(), tokens)?;
         let prefix = format!("{}.self_attn", Self::layer_prefix(layer));
         let query_heads = self.config.num_attention_heads;
         let kv_heads = self.config.num_key_value_heads;
@@ -1559,7 +1576,7 @@ impl CloverCudaBackend {
         }
         let mask =
             full_attention_mask(prefix_valid, valid, preview).map_err(|error| error.to_string())?;
-        let mask_tensor = self.upload_f32(vec![tokens, prefix_valid.len() + tokens], &mask)?;
+        let mask_tensor = self.upload_f32(vec![tokens, key_tokens], &mask)?;
         let scale = (head_dim as f32).sqrt().recip();
 
         let current_keys: Vec<f32> = key.iter().map(|value| value.to_f32()).collect();
@@ -1574,9 +1591,9 @@ impl CloverCudaBackend {
                 let q_tensor =
                     self.upload_f32(vec![tokens, query_heads, head_dim], &query_f32(&query))?;
                 let k_tensor =
-                    self.upload_f32(vec![prefix_valid.len() + tokens, kv_heads, head_dim], &keys)?;
+                    self.upload_f32(vec![key_tokens, kv_heads, head_dim], &keys)?;
                 let v_tensor = self.upload_f32(
-                    vec![prefix_valid.len() + tokens, kv_heads, head_dim],
+                    vec![key_tokens, kv_heads, head_dim],
                     &values,
                 )?;
                 let attended = self.exec(TensorOp::AttentionFp32Scores {
@@ -1611,9 +1628,9 @@ impl CloverCudaBackend {
                 let q_tensor =
                     self.upload_f32(vec![tokens, query_heads, head_dim], &query_f32(&query))?;
                 let k_tensor =
-                    self.upload_f32(vec![prefix_valid.len() + tokens, kv_heads, head_dim], &keys)?;
+                    self.upload_f32(vec![key_tokens, kv_heads, head_dim], &keys)?;
                 let v_tensor = self.upload_f32(
-                    vec![prefix_valid.len() + tokens, kv_heads, head_dim],
+                    vec![key_tokens, kv_heads, head_dim],
                     &values,
                 )?;
                 let attended = self.exec(TensorOp::AttentionFp32Scores {
@@ -2029,7 +2046,8 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
-        checked_gdn_state_geometry, checked_projection_output_len, commit_gdn_state,
+        checked_attention_key_count, checked_gdn_state_geometry, checked_projection_output_len,
+        commit_gdn_state,
         commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
         cleanup_partial_load_owners, route_weighted_down_projection, scatter_projection_tile,
         validate_routing_plan,
@@ -2058,6 +2076,19 @@ mod tests {
             last_used: 1,
             release_pending: false,
         }
+    }
+
+    #[test]
+    fn attention_key_count_rejects_oversized_context_before_mask_construction() {
+        assert_eq!(checked_attention_key_count(6_112, 32), Ok(6_144));
+        assert_eq!(
+            checked_attention_key_count(6_113, 32),
+            Err("attention key count 6145 exceeds CUDA kernel maximum 6144".to_owned())
+        );
+        assert_eq!(
+            checked_attention_key_count(usize::MAX, 1),
+            Err("attention key count overflow".to_owned())
+        );
     }
 
     #[test]
