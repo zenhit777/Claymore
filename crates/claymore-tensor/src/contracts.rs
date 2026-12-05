@@ -1945,11 +1945,7 @@ impl TensorOp<'_> {
             TensorOp::RmsNormZeroCentered { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::RmsNormZeroCentered {
-                    rows: if width == 0 {
-                        0
-                    } else {
-                        input.layout().numel() / width
-                    },
+                    rows: input.layout().numel().checked_div(width).unwrap_or(0),
                     width,
                     epsilon: *epsilon,
                 }
