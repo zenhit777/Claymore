@@ -1500,7 +1500,7 @@ impl CloverCudaBackend {
     /// Execute one routed expert for the selected tokens, returning FP32
     /// down-projection rows.
     fn routed_expert_rows(
-        &self,
+        &mut self,
         layer: usize,
         expert: usize,
         input: &[Bf16],
@@ -1511,27 +1511,27 @@ impl CloverCudaBackend {
         let gate_rows = intermediate
             .checked_mul(2)
             .ok_or("expert gate/up row count overflow")?;
-        let gate_name = format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
-        let down_name = format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
-        let gate_offset = checked_expert_weight_offset(expert, gate_rows, hidden)?;
-        let down_offset = checked_expert_weight_offset(expert, hidden, intermediate)?;
+        self.ensure_expert_resident(layer, Some(expert))?;
 
         let rows: Vec<Bf16> = tokens
             .iter()
             .flat_map(|token| input[token * hidden..(token + 1) * hidden].to_vec())
             .collect();
-        let rows_f32: Vec<f32> = rows.iter().map(|value| value.to_f32()).collect();
-        // The gate/up dot products are rounded to BF16 once, exactly like the
-        // pinned CPU reference, before the SwiGLU activation.
-        let gate_up = self.linear_offset_f32(
-            &gate_name,
-            gate_offset,
-            gate_rows,
-            hidden,
-            &rows_f32,
+        let resident = self
+            .expert_cache
+            .get(&(layer, Some(expert)))
+            .ok_or("expert cache entry disappeared after admission")?;
+        // BF16 Linear accumulates in FP32 and rounds once to BF16, matching
+        // the pinned CPU dot-product contract while reusing resident weights.
+        let gate_up = self.linear_resident_bf16(
+            &resident.gate_up,
+            &rows,
             tokens.len(),
+            hidden,
         )?;
-        let gate_up: Vec<Bf16> = gate_up.iter().map(|value| Bf16::from_f32(*value)).collect();
+        if gate_up.len() != tokens.len() * gate_rows {
+            return Err("resident gate/up projection returned an invalid shape".to_owned());
+        }
         let mut gate = Vec::with_capacity(tokens.len() * intermediate);
         let mut up = Vec::with_capacity(tokens.len() * intermediate);
         for row in gate_up.chunks_exact(gate_rows) {
@@ -1545,52 +1545,50 @@ impl CloverCudaBackend {
             up: &up_tensor,
         })?;
         let hidden_values = self.download_bf16(&hidden_values)?;
-        let hidden_f32: Vec<f32> = hidden_values.iter().map(|value| value.to_f32()).collect();
-        let output = self.linear_offset_f32(
-            &down_name,
-            down_offset,
-            hidden,
-            intermediate,
-            &hidden_f32,
+        let output = self.linear_resident_bf16(
+            &resident.down,
+            &hidden_values,
             tokens.len(),
+            intermediate,
         )?;
-        Ok(output)
+        Ok(widen(&output))
     }
 
     /// Execute the shared expert for the selected tokens.
     fn shared_expert_rows(
-        &self,
+        &mut self,
         layer: usize,
         input: &[Bf16],
         tokens: &[usize],
     ) -> Result<Vec<f32>, String> {
         let hidden = self.config.hidden_size;
         let intermediate = self.config.shared_expert_intermediate_size;
-        let prefix = format!("{}.mlp.shared_expert", Self::layer_prefix(layer));
+        self.ensure_expert_resident(layer, None)?;
 
         let rows: Vec<Bf16> = tokens
             .iter()
             .flat_map(|token| input[token * hidden..(token + 1) * hidden].to_vec())
             .collect();
-        let rows_f32: Vec<f32> = rows.iter().map(|value| value.to_f32()).collect();
-        let gate = self.linear_offset_f32(
-            &format!("{prefix}.gate_proj.weight"),
-            0,
-            intermediate,
-            hidden,
-            &rows_f32,
+        let resident = self
+            .expert_cache
+            .get(&(layer, None))
+            .ok_or("shared expert cache entry disappeared after admission")?;
+        let up_weight = resident
+            .up
+            .as_ref()
+            .ok_or("shared expert cache is missing its up projection")?;
+        let shared_gate_weight = resident
+            .shared_gate
+            .as_ref()
+            .ok_or("shared expert cache is missing its scalar gate")?;
+
+        let gate = self.linear_resident_bf16(
+            &resident.gate_up,
+            &rows,
             tokens.len(),
-        )?;
-        let up = self.linear_offset_f32(
-            &format!("{prefix}.up_proj.weight"),
-            0,
-            intermediate,
             hidden,
-            &rows_f32,
-            tokens.len(),
         )?;
-        let gate: Vec<Bf16> = gate.iter().map(|value| Bf16::from_f32(*value)).collect();
-        let up: Vec<Bf16> = up.iter().map(|value| Bf16::from_f32(*value)).collect();
+        let up = self.linear_resident_bf16(up_weight, &rows, tokens.len(), hidden)?;
         let gate_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &gate)?;
         let up_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &up)?;
         let hidden_values = self.exec(TensorOp::SiluMulUp {
@@ -1598,41 +1596,24 @@ impl CloverCudaBackend {
             up: &up_tensor,
         })?;
         let hidden_values = self.download_bf16(&hidden_values)?;
-        let hidden_f32: Vec<f32> = hidden_values.iter().map(|value| value.to_f32()).collect();
-        let output = self.linear_offset_f32(
-            &format!("{prefix}.down_proj.weight"),
-            0,
-            hidden,
-            intermediate,
-            &hidden_f32,
+        let output = self.linear_resident_bf16(
+            &resident.down,
+            &hidden_values,
             tokens.len(),
+            intermediate,
         )?;
-        // The pinned shared-expert down projection rounds each dot product to
-        // BF16 exactly once.
-        let output: Vec<Bf16> = output.iter().map(|value| Bf16::from_f32(*value)).collect();
 
-        // The shared gate is a learned sigmoid gate. The pinned CPU reference
-        // (`moe.rs::execute_moe_cpu`) computes the dot product with
-        // `dot_bf16`: a plain FP32 accumulation of the widened products,
-        // rounded to BF16 once, then the sigmoid in FP32, then one more BF16
-        // rounding. The device path reproduces it exactly: the BF16 `Linear`
-        // operator returns the dot product already rounded to BF16 (both
-        // sides accumulate the same exact BF16 products in FP32), the
-        // `Sigmoid` operator evaluates the canonical FP32 logistic, and the
-        // result is rounded to BF16 once, like the reference.
-        let gate_dot = self.linear(
-            &format!(
-                "{}.mlp.shared_expert_gate.weight",
-                Self::layer_prefix(layer)
-            ),
+        // Preserve the CPU shared-expert scalar gate contract: BF16 dot,
+        // FP32 sigmoid, then BF16 multiplication of each output element.
+        let gate_dot = self.linear_resident_bf16(
+            shared_gate_weight,
             &rows,
             tokens.len(),
+            hidden,
         )?;
         let gate_f32: Vec<f32> = gate_dot.iter().map(|value| value.to_f32()).collect();
         let gate_tensor = self.upload_f32(vec![tokens.len(), 1], &gate_f32)?;
-        let gate_tensor = self.exec(TensorOp::Sigmoid {
-            input: &gate_tensor,
-        })?;
+        let gate_tensor = self.exec(TensorOp::Sigmoid { input: &gate_tensor })?;
         let gate_tensor = self.download_f32(&gate_tensor)?;
         let gate_values: Vec<Bf16> = gate_tensor
             .iter()
@@ -1642,10 +1623,6 @@ impl CloverCudaBackend {
         for &gate in &gate_values {
             expanded_gate.extend(std::iter::repeat_n(gate, hidden));
         }
-
-        // Keep the shared-expert scalar gate multiplication on the selected
-        // device. The explicit expansion matches the no-broadcast Mul
-        // contract and preserves one BF16 rounding after each product.
         let output_tensor = self.upload_bf16(vec![tokens.len(), hidden], &output)?;
         let gate_tensor = self.upload_bf16(vec![tokens.len(), hidden], &expanded_gate)?;
         let gated = self.exec(TensorOp::Mul {
@@ -1654,6 +1631,7 @@ impl CloverCudaBackend {
         })?;
         Ok(widen(&self.download_bf16(&gated)?))
     }
+
 }
 
 fn widen(values: &[Bf16]) -> Vec<f32> {
