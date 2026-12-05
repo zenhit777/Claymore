@@ -395,6 +395,7 @@ struct ResidentExpertWeights {
     release_pending: bool,
 }
 
+#[cfg(test)]
 fn release_resident_expert_with(
     entry: &mut ResidentExpertWeights,
     mut release: impl FnMut(&mut Tensor) -> Result<(), String>,
