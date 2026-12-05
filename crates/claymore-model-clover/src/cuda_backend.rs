@@ -1590,11 +1590,10 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
-        commit_gdn_state,
-        commit_kv_state, projection_tile_rows, scatter_projection_tile, validate_routing_plan,
-        CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
+        commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile,
+        validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
+        MATRIX_TILE_ROWS,
     };
-
 
     #[test]
     fn gdn_state_geometry_uses_checked_products_for_all_buffers() {
