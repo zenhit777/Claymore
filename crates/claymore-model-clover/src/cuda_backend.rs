@@ -7,25 +7,30 @@
 //!
 //! Residency and transfer rules:
 //!
-//! * checkpoint matrices are read through
+//! * dense checkpoint matrices are read through
 //!   `CloverCheckpointInventory::read_bf16_range` in at most 8 MiB chunks;
 //! * a dense projection materializes only one bounded row tile of its matrix
-//!   at a time, so neither the complete checkpoint nor the complete vocabulary
-//!   matrix is ever resident;
-//! * the same rule applies to routed/shared expert matrices, one expert at a
-//!   time;
+//!   at a time, so neither the complete checkpoint nor the vocabulary matrix
+//!   is ever resident;
+//! * routed and shared expert projections are different: their BF16 payloads
+//!   are streamed in bounded chunks directly into pinned expert allocations
+//!   owned by the shared CUDA memory manager, then reused by subsequent MoE
+//!   invocations while resident;
+//! * expert admission observes both general VRAM and expert-cache budgets. The
+//!   backend applies deterministic LRU eviction by dropping its tensor owners;
+//!   live owners remain pinned against policy eviction;
 //! * the host is used for input/output/state injection, for mask/table and
 //!   interleaved-projection composition that has no tensor-operation contract,
-//!   and for the MoE accumulator. The MoE accumulator is deliberately a host
+//!   and for the MoE accumulator. The accumulator is deliberately a host
 //!   transfer because the pinned contract requires a per-pair BF16 rounding
 //!   of the route-weighted down projection before FP32 accumulation;
 //! * clean GDN and KV state is injected/inspected on the host and uploaded
-//!   through the shared CUDA memory owner for each operation.
+//!   through the shared CUDA memory owner for each operation;
 //!
 //! The VRAM budget is the admission budget supplied in
-//! [`CloverCudaBackendOptions`]. Temporary tensors are dropped at the end of
-//! each operation, so the backend keeps at most one bounded weight tile plus
-//! the current layer's activations resident.
+//! [`CloverCudaBackendOptions`]. Temporary activation tensors are dropped at
+//! the end of each operation; resident expert weights remain cached until LRU
+//! pressure or session reset releases their shared-manager allocations.
 
 use std::collections::BTreeMap;
 
