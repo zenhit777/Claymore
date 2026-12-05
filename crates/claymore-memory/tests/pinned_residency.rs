@@ -63,6 +63,18 @@ fn pinned_resident_cannot_be_confirmed_as_evicted() {
 }
 
 #[test]
+fn explicit_owner_release_clears_pin_only_after_release_confirmation() {
+    let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
+    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory.pin_allocation("expert").unwrap();
+
+    let released = memory.confirm_owner_release("expert", 10).unwrap();
+    assert_eq!(released.id, "expert");
+    assert!(memory.allocation("expert").is_none());
+    assert!(!memory.is_pinned("expert"));
+}
+
+#[test]
 fn unpin_makes_a_resident_eligible_for_eviction_again() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
     memory.record_allocation(allocation("expert", 6, true)).unwrap();
