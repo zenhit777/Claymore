@@ -2207,13 +2207,12 @@ mod tests {
         assert!(entry.release_pending);
 
         let mut retry_calls = 0;
-        let (retry, released) =
-            release_resident_expert_accounted_with(&mut entry, |_tensor| {
-                retry_calls += 1;
-                // The first tensor was already physically released before the
-                // previous attempt failed; the owner release is idempotent.
-                Ok(if retry_calls == 1 { 0 } else { 2 })
-            });
+        let (retry, released) = release_resident_expert_accounted_with(&mut entry, |_tensor| {
+            retry_calls += 1;
+            // The first tensor was already physically released before the
+            // previous attempt failed; the owner release is idempotent.
+            Ok(if retry_calls == 1 { 0 } else { 2 })
+        });
         retry.unwrap();
         assert_eq!(released, 6);
         assert_eq!(entry.bytes, 0);
