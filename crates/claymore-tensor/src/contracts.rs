@@ -858,6 +858,9 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidRank);
                 }
                 let width = input.layout().shape().last().copied().unwrap_or(0);
+                if width == 0 || input.layout().numel() == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
                 if scale.layout().shape() != [width] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -899,10 +902,17 @@ impl<'a> TensorOp<'a> {
                 if query_shape.len() != 3 || key_shape.len() != 3 || value_shape.len() != 3 {
                     return Err(OpError::ShapeMismatch);
                 }
-                if key_shape != value_shape || key_shape[2] != query_shape[2] {
+                if key_shape != value_shape
+                    || query_shape[0] == 0
+                    || key_shape[0] == 0
+                    || query_shape[1] == 0
+                    || key_shape[1] == 0
+                    || query_shape[2] == 0
+                    || key_shape[2] != query_shape[2]
+                {
                     return Err(OpError::ShapeMismatch);
                 }
-                if query_shape[1] == 0 || key_shape[1] == 0 || query_shape[1] % key_shape[1] != 0 {
+                if query_shape[1] % key_shape[1] != 0 {
                     return Err(OpError::InvalidHeadConfiguration(format!(
                         "heads {} must be a non-zero multiple of kv_heads {}",
                         query_shape[1], key_shape[1]
@@ -1252,16 +1262,21 @@ impl<'a> TensorOp<'a> {
                 }
             }
             TensorOp::AttentionOutputGate { attention, gate } => {
-                if attention.layout().shape() != gate.layout().shape() {
+                if attention.layout().shape() != gate.layout().shape()
+                    || attention.layout().numel() == 0
+                {
                     return Err(OpError::ShapeMismatch);
                 }
             }
-            TensorOp::Sigmoid { .. } => {
-                // The elementwise sigmoid accepts any shape, including the
-                // degenerate rank-0 tensor.
+            TensorOp::Sigmoid { input } => {
+                // Rank-0 scalar tensors are valid (numel=1), but empty tensors
+                // cannot be launched by the CUDA kernel.
+                if input.layout().numel() == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
             }
             TensorOp::Mul { lhs, rhs } => {
-                if lhs.layout().shape() != rhs.layout().shape() {
+                if lhs.layout().shape() != rhs.layout().shape() || lhs.layout().numel() == 0 {
                     return Err(OpError::ShapeMismatch);
                 }
             }
@@ -1930,7 +1945,11 @@ impl TensorOp<'_> {
             TensorOp::RmsNormZeroCentered { input, epsilon, .. } => {
                 let width = input.layout().shape().last().copied().unwrap_or(0);
                 ShapeSignature::RmsNormZeroCentered {
-                    rows: input.layout().numel() / width,
+                    rows: if width == 0 {
+                        0
+                    } else {
+                        input.layout().numel() / width
+                    },
                     width,
                     epsilon: *epsilon,
                 }
@@ -4108,7 +4127,11 @@ mod tests {
             }
         );
 
-        let query_empty = host_tensor(&device, vec![0, 4, 8], &[]);
+        let query_empty = {
+            let mut storage = device.allocate(MemoryTier::Host, 4).unwrap();
+            device.write(storage.as_mut(), 0, &[0; 4]).unwrap();
+            Tensor::new(storage, vec![0, 4, 8], DType::F32).unwrap()
+        };
         let key = host_tensor(&device, vec![1, 2, 8], &[0.0; 16]);
         assert_eq!(
             TensorOp::AttentionFp32Scores {
