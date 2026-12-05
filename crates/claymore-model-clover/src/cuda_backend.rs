@@ -1676,10 +1676,7 @@ mod tests {
         let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| {
             let mut dispatch = BTreeMap::new();
             for (slot, &expert) in expert_ids.iter().enumerate() {
-                dispatch
-                    .entry(expert)
-                    .or_default()
-                    .push((0, slot));
+                dispatch.entry(expert).or_default().push((0, slot));
             }
             CloverRoutingPlan {
                 routes: vec![TokenRoute {
