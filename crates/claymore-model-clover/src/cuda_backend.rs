@@ -350,6 +350,26 @@ struct ResidentExpertWeights {
     shared_gate: Option<Tensor>,
     bytes: u64,
     last_used: u64,
+    /// Set before a fallible owner release starts. A partially released entry
+    /// must never be treated as a cache hit; a later release attempt resumes it.
+    release_pending: bool,
+}
+
+fn release_resident_expert_with(
+    entry: &mut ResidentExpertWeights,
+    mut release: impl FnMut(&mut Tensor) -> Result<(), String>,
+) -> Result<(), String> {
+    entry.release_pending = true;
+    release(&mut entry.gate_up)?;
+    if let Some(up) = entry.up.as_mut() {
+        release(up)?;
+    }
+    release(&mut entry.down)?;
+    if let Some(shared_gate) = entry.shared_gate.as_mut() {
+        release(shared_gate)?;
+    }
+    entry.release_pending = false;
+    Ok(())
 }
 
 /// Observable counters for the CUDA expert-residency cache.
@@ -553,26 +573,46 @@ impl CloverCudaBackend {
         self.expert_cache_tick
     }
 
-    fn evict_lru_expert(&mut self) -> bool {
+    fn release_expert_entry(
+        &mut self,
+        key: &(usize, Option<usize>),
+        count_eviction: bool,
+    ) -> Result<bool, String> {
+        let memory = &self.memory;
+        let Some(entry) = self.expert_cache.get_mut(key) else {
+            return Ok(false);
+        };
+        // Release each allocation explicitly while its Tensor owner remains in
+        // the cache. If one release fails, the entry stays present and marked
+        // release_pending; retry skips allocations already released.
+        release_resident_expert_with(entry, |tensor| {
+            memory
+                .release_tensor(tensor)
+                .map_err(|error| error.to_string())
+        })?;
+        let entry = self
+            .expert_cache
+            .remove(key)
+            .ok_or("expert cache entry disappeared after successful release")?;
+        self.expert_cache_bytes = self.expert_cache_bytes.saturating_sub(entry.bytes);
+        if count_eviction {
+            self.expert_cache_metrics.evictions =
+                self.expert_cache_metrics.evictions.saturating_add(1);
+        }
+        drop(entry);
+        Ok(true)
+    }
+
+    fn evict_lru_expert(&mut self) -> Result<bool, String> {
         let key = lru_victim(
             self.expert_cache
                 .iter()
                 .map(|(key, entry)| (*key, entry.last_used)),
         );
         let Some(key) = key else {
-            return false;
+            return Ok(false);
         };
-        if let Some(entry) = self.expert_cache.remove(&key) {
-            self.expert_cache_bytes = self.expert_cache_bytes.saturating_sub(entry.bytes);
-            self.expert_cache_metrics.evictions =
-                self.expert_cache_metrics.evictions.saturating_add(1);
-            // Dropping the final Tensor owners synchronizes pending transfers
-            // and releases the expert allocations through the shared manager.
-            drop(entry);
-            true
-        } else {
-            false
-        }
+        self.release_expert_entry(&key, true)
     }
 
     fn expert_resident_bytes(&self, expert: Option<usize>) -> Result<u64, String> {
@@ -639,6 +679,7 @@ impl CloverCudaBackend {
                 shared_gate: None,
                 bytes,
                 last_used,
+                release_pending: false,
             })
         } else {
             let intermediate = self.config.shared_expert_intermediate_size;
@@ -689,9 +730,17 @@ impl CloverCudaBackend {
         let key = (layer, expert);
         let tick = self.next_expert_cache_tick();
         if let Some(entry) = self.expert_cache.get_mut(&key) {
-            entry.last_used = tick;
-            self.expert_cache_metrics.hits = self.expert_cache_metrics.hits.saturating_add(1);
-            return Ok(());
+            if !entry.release_pending {
+                entry.last_used = tick;
+                self.expert_cache_metrics.hits =
+                    self.expert_cache_metrics.hits.saturating_add(1);
+                return Ok(());
+            }
+        }
+        // A previous release may have failed after releasing only part of an
+        // entry. Finish that release before allowing a reload for the same key.
+        if self.expert_cache.contains_key(&key) {
+            self.release_expert_entry(&key, true)?;
         }
         self.expert_cache_metrics.misses = self.expert_cache_metrics.misses.saturating_add(1);
         let bytes = self.expert_resident_bytes(expert)?;
@@ -703,7 +752,7 @@ impl CloverCudaBackend {
             ));
         }
         while self.expert_cache_bytes.saturating_add(bytes) > budgets.expert_cache_max_bytes {
-            if !self.evict_lru_expert() {
+            if !self.evict_lru_expert()? {
                 return Err("expert cache cannot satisfy its configured VRAM budget".to_owned());
             }
         }
@@ -721,7 +770,7 @@ impl CloverCudaBackend {
             match admission {
                 Ok(_) => break,
                 Err(CudaMemoryError::Policy(MemoryError::InsufficientReclaimable { .. })) => {
-                    if !self.evict_lru_expert() {
+                    if !self.evict_lru_expert()? {
                         return Err(
                             "CUDA expert admission has insufficient reclaimable VRAM".to_owned()
                         );
@@ -1814,7 +1863,9 @@ impl CloverGraphBackend for CloverCudaBackend {
         // Expert weights are session-resident in this backend contract. Drop
         // their Tensor owners so every allocation is released through the
         // shared CUDA manager before the next session starts.
-        self.expert_cache.clear();
+        while let Some(key) = self.expert_cache.keys().next().copied() {
+            self.release_expert_entry(&key, false)?;
+        }
         self.expert_cache_bytes = 0;
         Ok(())
     }
