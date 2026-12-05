@@ -718,6 +718,7 @@ impl CloverCudaBackend {
                 shared_gate: Some(shared_gate),
                 bytes,
                 last_used,
+                release_pending: false,
             })
         }
     }
