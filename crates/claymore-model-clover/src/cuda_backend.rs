@@ -164,6 +164,23 @@ struct KvState {
 /// Commit a completed causal GDN step only after every shape and counter
 /// precondition has been checked. A failed commit leaves the previous state
 /// untouched.
+/// Apply a GDN state transition. Preview is deliberately a no-op, even
+/// though the candidate activations and next-state tensors were computed.
+fn apply_gdn_state(
+    state: &mut GdnState,
+    preview: bool,
+    next_conv_history: Option<Vec<f32>>,
+    next_ssm_state: Option<Vec<f32>>,
+    valid: &[bool],
+) -> Result<(), String> {
+    if preview {
+        return Ok(());
+    }
+    let next_conv_history = next_conv_history.ok_or("GDN causal path lacks history")?;
+    let next_ssm_state = next_ssm_state.ok_or("GDN causal path lacks recurrent state")?;
+    commit_gdn_state(state, next_conv_history, next_ssm_state, valid)
+}
+
 fn commit_gdn_state(
     state: &mut GdnState,
     next_conv_history: Vec<f32>,
@@ -189,6 +206,22 @@ fn commit_gdn_state(
 
 /// Append a KV block atomically. Both key/value geometry and the new token
 /// count are validated before either cache vector is mutated.
+/// Apply a KV cache transition. Preview computes against a temporary
+/// concatenation but never appends it to the resident cache.
+fn apply_kv_state(
+    state: &mut KvState,
+    preview: bool,
+    keys: &[f32],
+    values: &[f32],
+    tokens: usize,
+    row_width: usize,
+) -> Result<(), String> {
+    if preview {
+        return Ok(());
+    }
+    commit_kv_state(state, keys, values, tokens, row_width)
+}
+
 fn commit_kv_state(
     state: &mut KvState,
     keys: &[f32],
@@ -910,16 +943,12 @@ impl CloverCudaBackend {
         let normed = self.download_bf16(&normed)?;
 
         let output = self.linear(&format!("{prefix}.out_proj.weight"), &normed, tokens)?;
-        if !preview {
-            let next_history = next_history.ok_or("GDN causal path lacks history")?;
-            let next_state = next_state.ok_or("GDN causal path lacks recurrent state")?;
-            let state = self
-                .gdn
-                .get_mut(layer)
-                .and_then(Option::as_mut)
-                .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
-            commit_gdn_state(state, next_history, next_state, valid)?;
-        }
+        let state = self
+            .gdn
+            .get_mut(layer)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
+        apply_gdn_state(state, preview, next_history, next_state, valid)?;
         Ok(output)
     }
 
@@ -1067,17 +1096,22 @@ impl CloverCudaBackend {
         };
 
         let output = self.linear(&format!("{prefix}.o_proj.weight"), &gated, tokens)?;
-        if !preview {
-            let state = self
-                .kv
-                .get_mut(layer)
-                .and_then(Option::as_mut)
-                .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
-            let row_width = kv_heads
-                .checked_mul(head_dim)
-                .ok_or("KV row width overflow")?;
-            commit_kv_state(state, &current_keys, &current_values, tokens, row_width)?;
-        }
+        let state = self
+            .kv
+            .get_mut(layer)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
+        let row_width = kv_heads
+            .checked_mul(head_dim)
+            .ok_or("KV row width overflow")?;
+        apply_kv_state(
+            state,
+            preview,
+            &current_keys,
+            &current_values,
+            tokens,
+            row_width,
+        )?;
         Ok(output)
     }
 
