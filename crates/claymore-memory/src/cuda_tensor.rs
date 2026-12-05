@@ -266,7 +266,6 @@ impl CudaTensorMemory {
             device_id: self.inner.device_id.clone(),
             instance_id: self.inner.instance_id,
             released: false,
-            pinned: false,
         };
         Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
     }
@@ -299,7 +298,6 @@ impl CudaTensorMemory {
             device_id: self.inner.device_id.clone(),
             instance_id: self.inner.instance_id,
             released: false,
-            pinned: true,
         };
         Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
     }
@@ -479,7 +477,6 @@ struct ManagedCudaBuffer {
     device_id: String,
     instance_id: DeviceInstanceId,
     released: bool,
-    pinned: bool,
 }
 
 impl DeviceBuffer for ManagedCudaBuffer {
