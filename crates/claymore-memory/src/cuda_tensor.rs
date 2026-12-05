@@ -266,8 +266,61 @@ impl CudaTensorMemory {
             device_id: self.inner.device_id.clone(),
             instance_id: self.inner.instance_id,
             released: false,
+            pinned: false,
         };
         Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
+    }
+
+    /// Allocate an expert-cache tensor through the shared manager. Unlike a
+    /// transient tensor, its allocation is pinned against automatic eviction
+    /// for the entire lifetime of the returned Tensor owner.
+    pub fn allocate_expert_tensor(
+        &self,
+        shape: Vec<usize>,
+        dtype: DType,
+    ) -> Result<Tensor, CudaTensorError> {
+        if !matches!(dtype, DType::F32 | DType::BF16) {
+            return Err(CudaTensorError::UnsupportedDType);
+        }
+        let layout = TensorLayout::contiguous(shape, dtype)?;
+        let bytes = u64::try_from(layout.span_bytes())
+            .map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
+        let id = self.inner.id("expert");
+        let mut manager = self.inner.manager.borrow_mut();
+        manager.allocate_device(id.clone(), bytes, self.inner.tick(), true)?;
+        if let Err(error) = manager.pin_allocation(&id) {
+            let _ = manager.release(&id, self.inner.tick());
+            return Err(error.into());
+        }
+        let storage = ManagedCudaBuffer {
+            inner: Rc::clone(&self.inner),
+            id,
+            len: layout.span_bytes(),
+            device_id: self.inner.device_id.clone(),
+            instance_id: self.inner.instance_id,
+            released: false,
+            pinned: true,
+        };
+        Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
+    }
+
+    /// Upload resident BF16 expert weights. The returned tensor owns a pinned
+    /// expert allocation and must be retained by the CUDA expert cache.
+    pub fn upload_expert_bf16(
+        &self,
+        shape: Vec<usize>,
+        values: &[Bf16],
+    ) -> Result<Tensor, CudaTensorError> {
+        let tensor = self.allocate_expert_tensor(shape, DType::BF16)?;
+        if values.len() != tensor.layout().numel() {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        self.upload_bytes(&tensor, &bytes)?;
+        Ok(tensor)
     }
 
     /// Upload explicit F32 values through pinned staging and a real H2D event.
@@ -426,6 +479,7 @@ struct ManagedCudaBuffer {
     device_id: String,
     instance_id: DeviceInstanceId,
     released: bool,
+    pinned: bool,
 }
 
 impl DeviceBuffer for ManagedCudaBuffer {
@@ -450,9 +504,13 @@ impl DeviceBuffer for ManagedCudaBuffer {
             return Err(DeviceError::BufferReleased);
         }
         let tick = self.inner.tick();
-        self.inner
-            .manager
-            .borrow_mut()
+        let mut manager = self.inner.manager.borrow_mut();
+        if self.pinned {
+            manager
+                .unpin_allocation(&self.id)
+                .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))?;
+        }
+        manager
             .release(&self.id, tick)
             .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))?;
         self.released = true;
