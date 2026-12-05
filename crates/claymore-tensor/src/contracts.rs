@@ -4075,4 +4075,74 @@ mod tests {
             .unwrap();
         assert_eq!(f32_values(&device, &product), [6.0, -2.0]);
     }
+
+    #[test]
+    fn m11_6_cuda_ops_reject_empty_launch_shapes_at_contract_boundary() {
+        let device = CpuDevice::new();
+        let empty = || {
+            let mut storage = device.allocate(MemoryTier::Host, 4).unwrap();
+            device.write(storage.as_mut(), 0, &[0; 4]).unwrap();
+            Tensor::new(storage, vec![0], DType::F32).unwrap()
+        };
+        let empty_matrix = || {
+            let mut storage = device.allocate(MemoryTier::Host, 4).unwrap();
+            device.write(storage.as_mut(), 0, &[0; 4]).unwrap();
+            Tensor::new(storage, vec![1, 0], DType::F32).unwrap()
+        };
+
+        let empty_input = empty_matrix();
+        let empty_scale = empty();
+        let rms = TensorOp::RmsNormZeroCentered {
+            input: &empty_input,
+            scale: &empty_scale,
+            epsilon: 1e-6,
+        };
+        assert_eq!(rms.validate(), Err(OpError::ShapeMismatch));
+        // Shape introspection must be total even for an invalid width.
+        assert_eq!(
+            rms.shape_signature(),
+            ShapeSignature::RmsNormZeroCentered {
+                rows: 0,
+                width: 0,
+                epsilon: 1e-6,
+            }
+        );
+
+        let query_empty = host_tensor(&device, vec![0, 4, 8], &[]);
+        let key = host_tensor(&device, vec![1, 2, 8], &[0.0; 16]);
+        assert_eq!(
+            TensorOp::AttentionFp32Scores {
+                query: &query_empty,
+                key: &key,
+                value: &key,
+                mask: None,
+                scale: 0.125,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+
+        let empty_gate = empty();
+        assert_eq!(
+            TensorOp::AttentionOutputGate {
+                attention: &empty_gate,
+                gate: &empty_gate,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+        assert_eq!(
+            TensorOp::Sigmoid { input: &empty_gate }.validate(),
+            Err(OpError::ShapeMismatch)
+        );
+        assert_eq!(
+            TensorOp::Mul {
+                lhs: &empty_gate,
+                rhs: &empty_gate,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+    }
+
 }
