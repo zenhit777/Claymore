@@ -1,0 +1,69 @@
+use claymore_core::MemoryTier;
+use claymore_memory::{
+    Allocation, EvictionPolicy, MemoryBudgets, MemoryError, MemoryOrchestrator,
+};
+
+fn budgets() -> MemoryBudgets {
+    MemoryBudgets {
+        vram_soft_bytes: 8,
+        vram_hard_bytes: 16,
+        host_bytes: 32,
+        pinned_host_bytes: 8,
+        expert_cache_target_bytes: 4,
+        expert_cache_max_bytes: 8,
+    }
+}
+
+fn allocation(id: &str, bytes: u64, expert: bool) -> Allocation {
+    Allocation {
+        id: id.to_owned(),
+        tier: MemoryTier::Vram,
+        bytes,
+        last_used_tick: 1,
+        hit_count: 0,
+        safe_after_tick: 1,
+        expert,
+    }
+}
+
+#[test]
+fn pinned_resident_is_never_selected_for_general_vram_eviction() {
+    let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
+    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory.record_allocation(allocation("activation", 3, false)).unwrap();
+    memory.pin_allocation("expert").unwrap();
+
+    let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
+    assert_eq!(plan.evict_ids, ["activation"]);
+}
+
+#[test]
+fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
+    let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
+    memory.record_allocation(allocation("expert-a", 6, true)).unwrap();
+    memory.record_allocation(allocation("expert-b", 2, true)).unwrap();
+    memory.pin_allocation("expert-a").unwrap();
+
+    let plan = memory.plan_expert_vram_admission(4, 10).unwrap();
+    assert_eq!(plan.evict_ids, ["expert-b"]);
+}
+
+#[test]
+fn unpin_makes_a_resident_eligible_for_eviction_again() {
+    let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
+    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory.pin_allocation("expert").unwrap();
+    memory.unpin_allocation("expert").unwrap();
+
+    let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
+    assert_eq!(plan.evict_ids, ["expert"]);
+}
+
+#[test]
+fn pinning_unknown_allocation_is_a_typed_error() {
+    let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
+    assert_eq!(
+        memory.pin_allocation("missing"),
+        Err(MemoryError::AllocationNotFound("missing".to_owned()))
+    );
+}
