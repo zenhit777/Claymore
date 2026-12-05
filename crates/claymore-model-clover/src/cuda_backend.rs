@@ -416,16 +416,25 @@ fn release_resident_expert_with(
 /// successful physical release, even if a later tensor fails.
 fn release_resident_expert_accounted_with(
     entry: &mut ResidentExpertWeights,
-    mut release: impl FnMut(&mut Tensor) -> Result<(), String>,
+    mut release: impl FnMut(&mut Tensor) -> Result<u64, String>,
 ) -> (Result<(), String>, u64) {
+    entry.release_pending = true;
     let mut released_bytes = 0u64;
-    let result = release_resident_expert_with(entry, |tensor| {
-        let bytes = tensor.layout().span_bytes() as u64;
-        release(tensor)?;
-        released_bytes = released_bytes.saturating_add(bytes);
-        Ok(())
-    });
+    let result = (|| {
+        released_bytes = released_bytes.saturating_add(release(&mut entry.gate_up)?);
+        if let Some(up) = entry.up.as_mut() {
+            released_bytes = released_bytes.saturating_add(release(up)?);
+        }
+        released_bytes = released_bytes.saturating_add(release(&mut entry.down)?);
+        if let Some(shared_gate) = entry.shared_gate.as_mut() {
+            released_bytes = released_bytes.saturating_add(release(shared_gate)?);
+        }
+        Ok::<(), String>(())
+    })();
     entry.bytes = entry.bytes.saturating_sub(released_bytes);
+    if result.is_ok() {
+        entry.release_pending = false;
+    }
     (result, released_bytes)
 }
 
@@ -660,9 +669,15 @@ impl CloverCudaBackend {
         // release_pending; retry skips allocations already released.
         let (release_result, released_bytes) =
             release_resident_expert_accounted_with(entry, |tensor| {
+                let id = memory
+                    .buffer_id(tensor)
+                    .map_err(|error| error.to_string())?;
+                let was_live = memory.manager().allocation(&id).is_some();
+                let bytes = tensor.layout().span_bytes() as u64;
                 memory
                     .release_tensor(tensor)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| error.to_string())?;
+                Ok(if was_live { bytes } else { 0 })
             });
         self.expert_cache_bytes = self.expert_cache_bytes.saturating_sub(released_bytes);
         release_result?;
@@ -2183,7 +2198,7 @@ mod tests {
             if calls == 2 {
                 Err("injected second-tensor release failure".to_owned())
             } else {
-                Ok(())
+                Ok(2)
             }
         });
         assert_eq!(first, Err("injected second-tensor release failure".to_owned()));
@@ -2191,8 +2206,14 @@ mod tests {
         assert_eq!(entry.bytes, 6);
         assert!(entry.release_pending);
 
+        let mut retry_calls = 0;
         let (retry, released) =
-            release_resident_expert_accounted_with(&mut entry, |_tensor| Ok(()));
+            release_resident_expert_accounted_with(&mut entry, |_tensor| {
+                retry_calls += 1;
+                // The first tensor was already physically released before the
+                // previous attempt failed; the owner release is idempotent.
+                Ok(if retry_calls == 1 { 0 } else { 2 })
+            });
         retry.unwrap();
         assert_eq!(released, 6);
         assert_eq!(entry.bytes, 0);
