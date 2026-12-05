@@ -1590,7 +1590,8 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
-        commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile,
+        commit_gdn_state, commit_kv_state, linear_projection_tile_rows, projection_tile_rows,
+        scatter_projection_tile,
         validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
         MATRIX_TILE_ROWS,
     };
@@ -1682,6 +1683,14 @@ mod tests {
         assert_eq!(projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS), Ok(1));
         assert!(projection_tile_rows(1, 0).is_err());
         assert!(projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS + 1).is_err());
+    }
+
+    #[test]
+    fn linear_projection_rejects_a_row_larger_than_the_checkpoint_chunk() {
+        assert_eq!(
+            linear_projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS + 1),
+            Err("one projection row exceeds the checkpoint chunk budget".to_owned())
+        );
     }
 
     #[test]
