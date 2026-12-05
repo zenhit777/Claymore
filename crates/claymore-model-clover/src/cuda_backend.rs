@@ -1501,11 +1501,20 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile,
-        validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
+        validate_routing_plan, checked_expert_weight_offset, CloverRoutingPlan, GdnState, KvState,
+        CHECKPOINT_CHUNK_ELEMENTS,
         MATRIX_TILE_ROWS,
     };
 
 
+
+
+    #[test]
+    fn expert_weight_offsets_reject_overflow_before_checkpoint_reads() {
+        assert_eq!(checked_expert_weight_offset(2, 4, 8), Ok(64));
+        assert!(checked_expert_weight_offset(usize::MAX, 2, 2).is_err());
+        assert!(checked_expert_weight_offset(2, usize::MAX, 2).is_err());
+    }
 
     #[test]
     fn routing_plan_validation_rejects_malformed_routes_before_moe_indexing() {
