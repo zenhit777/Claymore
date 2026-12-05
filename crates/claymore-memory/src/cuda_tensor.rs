@@ -125,6 +125,18 @@ fn map_backend_error(error: CudaTensorError) -> OpError {
     }
 }
 
+fn release_owned_buffer(
+    released: &mut bool,
+    release: impl FnOnce() -> Result<(), DeviceError>,
+) -> Result<(), DeviceError> {
+    if *released {
+        return Ok(());
+    }
+    release()?;
+    *released = true;
+    Ok(())
+}
+
 struct CudaTensorInner {
     manager: RefCell<CudaMemoryManager>,
     next_tick: Cell<u64>,
@@ -556,19 +568,19 @@ impl DeviceBuffer for ManagedCudaBuffer {
     }
 
     fn release(&mut self) -> Result<(), DeviceError> {
-        if self.released {
-            return Err(DeviceError::BufferReleased);
-        }
-        let tick = self.inner.tick();
-        // Keep owner protection installed until physical deallocation is confirmed.
-        // confirm_eviction removes the pin atomically with allocation removal.
-        self.inner
-            .manager
-            .borrow_mut()
-            .release(&self.id, tick)
-            .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))?;
-        self.released = true;
-        Ok(())
+        let inner = &self.inner;
+        let id = &self.id;
+        release_owned_buffer(&mut self.released, || {
+            let tick = inner.tick();
+            // Keep owner protection installed until physical deallocation is confirmed.
+            // confirm_owner_release removes the pin only with allocation removal.
+            inner
+                .manager
+                .borrow_mut()
+                .release(id, tick)
+                .map(|_| ())
+                .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))
+        })
     }
 
     fn as_any(&self) -> &dyn Any {
