@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 
 use claymore_checkpoint::safetensors::MAX_CHUNK_BYTES;
-use claymore_memory::{CudaTensorBackend, CudaTensorMemory, EvictionPolicy, MemoryBudgets};
+use claymore_memory::{CudaMemoryError, CudaTensorBackend, CudaTensorMemory, EvictionPolicy, MemoryBudgets, MemoryError};
 use claymore_tensor::{
     full_attention_mask, rope_tables_partial, Bf16, ExecutionRequest, GdnDimensions,
     GdnOutputDType, Tensor, TensorDispatcher, TensorOp,
@@ -334,6 +334,37 @@ fn commit_kv_state(
     Ok(())
 }
 
+/// CUDA-resident weights for one routed or shared expert.
+struct ResidentExpertWeights {
+    gate_up: Tensor,
+    up: Option<Tensor>,
+    down: Tensor,
+    shared_gate: Option<Tensor>,
+    bytes: u64,
+    last_used: u64,
+}
+
+/// Observable counters for the CUDA expert-residency cache.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CloverCudaExpertCacheMetrics {
+    pub hits: u64,
+    pub misses: u64,
+    pub loads: u64,
+    pub evictions: u64,
+    pub resident_bytes: u64,
+    pub resident_experts: usize,
+}
+
+fn lru_victim<K: Ord + Clone>(
+    entries: impl Iterator<Item = (K, u64)>,
+) -> Option<K> {
+    entries
+        .min_by(|(left_key, left_tick), (right_key, right_tick)| {
+            left_tick.cmp(right_tick).then_with(|| left_key.cmp(right_key))
+        })
+        .map(|(key, _)| key)
+}
+
 /// Integrated CUDA backend for the Clover decoder.
 pub struct CloverCudaBackend {
     config: CloverConfig,
@@ -349,6 +380,10 @@ pub struct CloverCudaBackend {
     kernel_width: usize,
     eps: f32,
     attention_dtype: CloverAttentionDtype,
+    expert_cache: BTreeMap<(usize, Option<usize>), ResidentExpertWeights>,
+    expert_cache_bytes: u64,
+    expert_cache_tick: u64,
+    expert_cache_metrics: CloverCudaExpertCacheMetrics,
 }
 
 /// Scatter one row tile returned by `TensorOp::Linear` into a token-major
@@ -468,7 +503,238 @@ impl CloverCudaBackend {
             kernel_width: config.linear_conv_kernel_dim,
             eps: config.rms_norm_eps as f32,
             attention_dtype: options.attention_dtype,
+            expert_cache: BTreeMap::new(),
+            expert_cache_bytes: 0,
+            expert_cache_tick: 0,
+            expert_cache_metrics: CloverCudaExpertCacheMetrics::default(),
         })
+    }
+
+    /// Current expert-cache hit/miss and residency counters.
+    pub fn expert_cache_metrics(&self) -> CloverCudaExpertCacheMetrics {
+        let mut metrics = self.expert_cache_metrics;
+        metrics.resident_bytes = self.expert_cache_bytes;
+        metrics.resident_experts = self.expert_cache.len();
+        metrics
+    }
+
+    fn next_expert_cache_tick(&mut self) -> u64 {
+        self.expert_cache_tick = self.expert_cache_tick.saturating_add(1);
+        self.expert_cache_tick
+    }
+
+    fn evict_lru_expert(&mut self) -> bool {
+        let key = lru_victim(
+            self.expert_cache
+                .iter()
+                .map(|(key, entry)| (key.clone(), entry.last_used)),
+        );
+        let Some(key) = key else {
+            return false;
+        };
+        if let Some(entry) = self.expert_cache.remove(&key) {
+            self.expert_cache_bytes = self.expert_cache_bytes.saturating_sub(entry.bytes);
+            self.expert_cache_metrics.evictions =
+                self.expert_cache_metrics.evictions.saturating_add(1);
+            // Dropping the final Tensor owners synchronizes pending transfers
+            // and releases the expert allocations through the shared manager.
+            drop(entry);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expert_resident_bytes(&self, expert: Option<usize>) -> Result<u64, String> {
+        let hidden = self.config.hidden_size;
+        let intermediate = if expert.is_some() {
+            self.config.moe_intermediate_size
+        } else {
+            self.config.shared_expert_intermediate_size
+        };
+        let elements = intermediate
+            .checked_mul(hidden)
+            .and_then(|value| value.checked_mul(3))
+            .and_then(|value| {
+                if expert.is_none() {
+                    value.checked_add(hidden)
+                } else {
+                    Some(value)
+                }
+            })
+            .ok_or("expert cache size overflow")?;
+        u64::try_from(elements)
+            .ok()
+            .and_then(|value| value.checked_mul(2))
+            .ok_or_else(|| "expert cache byte size overflow".to_owned())
+    }
+
+    fn load_resident_matrix(
+        &self,
+        name: &str,
+        element_offset: u64,
+        rows: usize,
+        columns: usize,
+    ) -> Result<Tensor, String> {
+        let count = rows
+            .checked_mul(columns)
+            .ok_or("resident expert matrix element count overflow")?;
+        let mut values = Vec::with_capacity(count);
+        let mut loaded = 0usize;
+        while loaded < count {
+            let chunk = CHECKPOINT_CHUNK_ELEMENTS.min(count - loaded);
+            let offset = element_offset
+                .checked_add(u64::try_from(loaded).map_err(|_| "expert offset overflow")?)
+                .ok_or("expert checkpoint offset overflow")?;
+            values.extend(self.read_range(name, offset, chunk)?);
+            loaded += chunk;
+        }
+        self.memory
+            .upload_expert_bf16(vec![rows, columns], &values)
+            .map_err(|error| error.to_string())
+    }
+
+    fn load_resident_expert(
+        &self,
+        layer: usize,
+        expert: Option<usize>,
+        bytes: u64,
+        last_used: u64,
+    ) -> Result<ResidentExpertWeights, String> {
+        let hidden = self.config.hidden_size;
+        if let Some(expert) = expert {
+            let intermediate = self.config.moe_intermediate_size;
+            let gate_rows = intermediate
+                .checked_mul(2)
+                .ok_or("expert gate/up row count overflow")?;
+            let gate_name = format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
+            let down_name = format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
+            let gate_offset = checked_expert_weight_offset(expert, gate_rows, hidden)?;
+            let down_offset = checked_expert_weight_offset(expert, hidden, intermediate)?;
+            let gate_up = self.load_resident_matrix(&gate_name, gate_offset, gate_rows, hidden)?;
+            let down = self.load_resident_matrix(&down_name, down_offset, hidden, intermediate)?;
+            Ok(ResidentExpertWeights {
+                gate_up,
+                up: None,
+                down,
+                shared_gate: None,
+                bytes,
+                last_used,
+            })
+        } else {
+            let intermediate = self.config.shared_expert_intermediate_size;
+            let prefix = format!("{}.mlp.shared_expert", Self::layer_prefix(layer));
+            let gate = self.load_resident_matrix(
+                &format!("{prefix}.gate_proj.weight"),
+                0,
+                intermediate,
+                hidden,
+            )?;
+            let up = self.load_resident_matrix(
+                &format!("{prefix}.up_proj.weight"),
+                0,
+                intermediate,
+                hidden,
+            )?;
+            let down = self.load_resident_matrix(
+                &format!("{prefix}.down_proj.weight"),
+                0,
+                hidden,
+                intermediate,
+            )?;
+            let shared_gate = self.load_resident_matrix(
+                &format!("{}.mlp.shared_expert_gate.weight", Self::layer_prefix(layer)),
+                0,
+                1,
+                hidden,
+            )?;
+            Ok(ResidentExpertWeights {
+                gate_up: gate,
+                up: Some(up),
+                down,
+                shared_gate: Some(shared_gate),
+                bytes,
+                last_used,
+            })
+        }
+    }
+
+    fn ensure_expert_resident(
+        &mut self,
+        layer: usize,
+        expert: Option<usize>,
+    ) -> Result<(), String> {
+        let key = (layer, expert);
+        let tick = self.next_expert_cache_tick();
+        if let Some(entry) = self.expert_cache.get_mut(&key) {
+            entry.last_used = tick;
+            self.expert_cache_metrics.hits =
+                self.expert_cache_metrics.hits.saturating_add(1);
+            return Ok(());
+        }
+        self.expert_cache_metrics.misses =
+            self.expert_cache_metrics.misses.saturating_add(1);
+        let bytes = self.expert_resident_bytes(expert)?;
+        let budgets = self.memory.manager().budgets();
+        if bytes > budgets.expert_cache_max_bytes {
+            return Err(format!(
+                "expert requires {bytes} bytes, exceeding expert-cache maximum {}",
+                budgets.expert_cache_max_bytes
+            ));
+        }
+        while self.expert_cache_bytes.saturating_add(bytes) > budgets.expert_cache_max_bytes {
+            if !self.evict_lru_expert() {
+                return Err("expert cache cannot satisfy its configured VRAM budget".to_owned());
+            }
+        }
+
+        // Ask the shared memory policy first. It will prefer reclaiming
+        // ordinary idle allocations; if all possible victims are protected
+        // resident experts, evict one LRU owner and retry.
+        loop {
+            let admission = {
+                let tick = self.memory.tick();
+                self.memory
+                    .manager_mut()
+                    .plan_expert_vram_admission(bytes, tick)
+            };
+            match admission {
+                Ok(_) => break,
+                Err(CudaMemoryError::Policy(MemoryError::InsufficientReclaimable { .. })) => {
+                    if !self.evict_lru_expert() {
+                        return Err("CUDA expert admission has insufficient reclaimable VRAM".to_owned());
+                    }
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+
+        let entry = self.load_resident_expert(layer, expert, bytes, tick)?;
+        self.expert_cache_bytes = self.expert_cache_bytes.saturating_add(bytes);
+        self.expert_cache.insert(key, entry);
+        self.expert_cache_metrics.loads = self.expert_cache_metrics.loads.saturating_add(1);
+        Ok(())
+    }
+
+    fn linear_resident_bf16(
+        &self,
+        weight: &Tensor,
+        input: &[Bf16],
+        tokens: usize,
+        in_features: usize,
+    ) -> Result<Vec<Bf16>, String> {
+        let expected = tokens
+            .checked_mul(in_features)
+            .ok_or("resident projection input size overflow")?;
+        if input.len() != expected {
+            return Err("resident projection input shape mismatch".to_owned());
+        }
+        let input_tensor = self.upload_bf16(vec![tokens, in_features], input)?;
+        let result = self.exec(TensorOp::Linear {
+            input: &input_tensor,
+            weight,
+        })?;
+        self.download_bf16(&result)
     }
 
     /// The shared CUDA memory owner used by this backend.
