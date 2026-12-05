@@ -1992,6 +1992,14 @@ mod tests {
             assert_eq!(cpu.gdn_committed_tokens(0), 0);
             assert_eq!(cuda.cached_kv_tokens(1), 0);
             assert_eq!(cpu.cached_kv_tokens(1), 0);
+            assert!(cuda.gdn_conv_history(0).iter().all(|value| *value == 0.0));
+            assert!(cuda.gdn_ssm_state(0).iter().all(|value| *value == 0.0));
+            assert!(cpu.gdn_conv_history(0).iter().all(|value| *value == 0.0));
+            assert!(cpu.gdn_ssm_state(0).iter().all(|value| *value == 0.0));
+            let (cuda_preview_keys, cuda_preview_values) = cuda.kv_cache(1);
+            let (cpu_preview_keys, cpu_preview_values) = cpu.kv_cache(1);
+            assert!(cuda_preview_keys.is_empty() && cuda_preview_values.is_empty());
+            assert!(cpu_preview_keys.is_empty() && cpu_preview_values.is_empty());
 
             let first_ids = [1, 2];
             let first_valid = [true, false];
