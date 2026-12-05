@@ -977,7 +977,9 @@ mod tests {
     fn release_owner_state_changes_only_after_physical_release_succeeds() {
         let mut released = false;
         let failure = release_owned_buffer(&mut released, || {
-            Err(DeviceError::ReleaseFailed("injected CUDA free failure".to_owned()))
+            Err(DeviceError::ReleaseFailed(
+                "injected CUDA free failure".to_owned(),
+            ))
         });
         assert!(matches!(failure, Err(DeviceError::ReleaseFailed(_))));
         assert!(!released);
