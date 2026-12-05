@@ -34,7 +34,7 @@ fn pinned_resident_is_never_selected_for_general_vram_eviction() {
     memory.pin_allocation("expert").unwrap();
 
     let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
-    assert_eq!(plan.evict_ids, ["activation"]);
+    assert_eq!(plan.evict_ids, vec!["activation".to_owned()]);
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
     memory.pin_allocation("expert-a").unwrap();
 
     let plan = memory.plan_expert_vram_admission(4, 10).unwrap();
-    assert_eq!(plan.evict_ids, ["expert-b"]);
+    assert_eq!(plan.evict_ids, vec!["expert-b".to_owned()]);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn unpin_makes_a_resident_eligible_for_eviction_again() {
     memory.unpin_allocation("expert").unwrap();
 
     let plan = memory.plan_admission(MemoryTier::Vram, 6, 10).unwrap();
-    assert_eq!(plan.evict_ids, ["expert"]);
+    assert_eq!(plan.evict_ids, vec!["expert".to_owned()]);
 }
 
 #[test]
