@@ -136,15 +136,21 @@ fn validate_routing_plan(
         if route.expert_ids.len() != route.weights.len()
             || route.expert_ids.len() > max_routes_per_token
         {
-            return Err(format!("MoE route {token} has inconsistent expert/weight counts"));
+            return Err(format!(
+                "MoE route {token} has inconsistent expert/weight counts"
+            ));
         }
         let mut seen = BTreeMap::new();
         for (&expert, &weight) in route.expert_ids.iter().zip(&route.weights) {
             if expert >= num_experts {
-                return Err(format!("MoE route {token} references invalid expert {expert}"));
+                return Err(format!(
+                    "MoE route {token} references invalid expert {expert}"
+                ));
             }
             if seen.insert(expert, ()).is_some() {
-                return Err(format!("MoE route {token} contains duplicate expert {expert}"));
+                return Err(format!(
+                    "MoE route {token} contains duplicate expert {expert}"
+                ));
             }
             if !weight.is_finite() || weight < 0.0 {
                 return Err(format!("MoE route {token} contains invalid route weight"));
