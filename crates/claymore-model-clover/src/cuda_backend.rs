@@ -48,6 +48,23 @@ const CHECKPOINT_CHUNK_ELEMENTS: usize = MAX_CHUNK_BYTES / 2;
 /// Maximum number of rows of one dense matrix resident in VRAM at once.
 const MATRIX_TILE_ROWS: usize = 1024;
 
+/// Select a positive row tile whose BF16 weights fit in one bounded
+/// checkpoint read. Returning an error is preferable to a zero-row tile,
+/// which would otherwise leave the caller's projection loop non-terminating.
+fn projection_tile_rows(remaining_rows: usize, in_cols: usize) -> Result<usize, String> {
+    if remaining_rows == 0 {
+        return Ok(0);
+    }
+    if in_cols == 0 {
+        return Err("projection input width must be non-zero".to_owned());
+    }
+    let rows_per_chunk = CHECKPOINT_CHUNK_ELEMENTS / in_cols;
+    if rows_per_chunk == 0 {
+        return Err("one projection row exceeds the checkpoint chunk budget".to_owned());
+    }
+    Ok(MATRIX_TILE_ROWS.min(remaining_rows).min(rows_per_chunk))
+}
+
 /// Options for the CUDA Clover backend.
 #[derive(Debug, Clone)]
 pub struct CloverCudaBackendOptions {
@@ -1040,9 +1057,7 @@ impl CloverCudaBackend {
         let mut output = vec![0.0f32; output_len];
         let mut row = 0usize;
         while row < out_rows {
-            let rows = MATRIX_TILE_ROWS
-                .min(out_rows - row)
-                .min(CHECKPOINT_CHUNK_ELEMENTS / in_cols.max(1));
+            let rows = projection_tile_rows(out_rows - row, in_cols)?;
             let row_offset = row
                 .checked_mul(in_cols)
                 .and_then(|value| u64::try_from(value).ok())
@@ -1401,9 +1416,7 @@ impl CloverGraphBackend for CloverCudaBackend {
         let mut logits = vec![0.0f32; logits_len];
         let mut row = 0usize;
         while row < vocab {
-            let rows = MATRIX_TILE_ROWS
-                .min(vocab - row)
-                .min(CHECKPOINT_CHUNK_ELEMENTS / hidden.max(1));
+            let rows = projection_tile_rows(vocab - row, hidden)?;
             let offset = row
                 .checked_mul(hidden)
                 .and_then(|value| u64::try_from(value).ok())
