@@ -530,6 +530,29 @@ impl MemoryOrchestrator {
             .expect("allocation was checked above"))
     }
 
+    /// Confirm an explicit owner-driven release after the backend has
+    /// physically freed the buffer. Unlike admission eviction, this operation
+    /// is allowed to remove the owner's own pin, but only after device release.
+    pub fn confirm_owner_release(
+        &mut self,
+        id: &str,
+        now_tick: u64,
+    ) -> Result<Allocation, MemoryError> {
+        let allocation = self
+            .allocations
+            .get(id)
+            .ok_or_else(|| MemoryError::AllocationNotFound(id.to_owned()))?;
+        if allocation.safe_after_tick > now_tick {
+            return Err(MemoryError::AllocationBusy(id.to_owned()));
+        }
+        self.reload_costs_ns.remove(id);
+        self.pinned_allocations.remove(id);
+        Ok(self
+            .allocations
+            .remove(id)
+            .expect("allocation was checked above"))
+    }
+
     fn eviction_key(&self, allocation: &Allocation, now_tick: u64) -> (u64, u64, u64, u64) {
         let age = now_tick.saturating_sub(allocation.last_used_tick);
         match self.policy {
