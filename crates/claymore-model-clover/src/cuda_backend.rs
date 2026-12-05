@@ -580,19 +580,23 @@ impl CloverCudaBackend {
         let count = rows
             .checked_mul(columns)
             .ok_or("resident expert matrix element count overflow")?;
-        let mut values = Vec::with_capacity(count);
+        let tensor = self
+            .memory
+            .allocate_expert_bf16_tensor(vec![rows, columns])
+            .map_err(|error| error.to_string())?;
         let mut loaded = 0usize;
         while loaded < count {
             let chunk = CHECKPOINT_CHUNK_ELEMENTS.min(count - loaded);
             let offset = element_offset
                 .checked_add(u64::try_from(loaded).map_err(|_| "expert offset overflow")?)
                 .ok_or("expert checkpoint offset overflow")?;
-            values.extend(self.read_range(name, offset, chunk)?);
+            let values = self.read_range(name, offset, chunk)?;
+            self.memory
+                .upload_expert_bf16_chunk(&tensor, loaded, &values)
+                .map_err(|error| error.to_string())?;
             loaded += chunk;
         }
-        self.memory
-            .upload_expert_bf16(vec![rows, columns], &values)
-            .map_err(|error| error.to_string())
+        Ok(tensor)
     }
 
     fn load_resident_expert(
