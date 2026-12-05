@@ -1442,6 +1442,72 @@ mod tests {
 
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
 
+    #[test]
+    fn gdn_commit_rejects_counter_overflow_without_partial_mutation() {
+        let mut state = GdnLayerState {
+            conv_history: vec![1.0, 2.0],
+            ssm_state: vec![3.0],
+            committed_tokens: usize::MAX,
+        };
+        let before = (
+            state.conv_history.clone(),
+            state.ssm_state.clone(),
+            state.committed_tokens,
+        );
+        let result = commit_gdn_state(&mut state, vec![4.0, 5.0], vec![6.0], &[true]);
+        assert_eq!(
+            result,
+            Err("GDN committed token count overflow".to_owned())
+        );
+        assert_eq!(state.conv_history, before.0);
+        assert_eq!(state.ssm_state, before.1);
+        assert_eq!(state.committed_tokens, before.2);
+    }
+
+    #[test]
+    fn kv_commit_rejects_counter_overflow_before_resident_geometry() {
+        let mut state = KvLayerState {
+            keys: Vec::new(),
+            values: Vec::new(),
+            tokens: usize::MAX,
+        };
+        let result = commit_kv_state(&mut state, &[1.0], &[2.0], 1, 1);
+        assert_eq!(
+            result,
+            Err("attention cache token count overflow".to_owned())
+        );
+        assert!(state.keys.is_empty());
+        assert!(state.values.is_empty());
+        assert_eq!(state.tokens, usize::MAX);
+    }
+
+    #[test]
+    fn gdn_commit_updates_state_only_after_all_preconditions_pass() {
+        let mut state = GdnLayerState {
+            conv_history: vec![1.0, 2.0],
+            ssm_state: vec![3.0],
+            committed_tokens: 4,
+        };
+        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true])
+            .unwrap();
+        assert_eq!(state.conv_history, [5.0, 6.0]);
+        assert_eq!(state.ssm_state, [7.0]);
+        assert_eq!(state.committed_tokens, 6);
+    }
+
+    #[test]
+    fn kv_commit_appends_keys_values_and_token_count_atomically() {
+        let mut state = KvLayerState {
+            keys: vec![1.0, 2.0],
+            values: vec![3.0, 4.0],
+            tokens: 1,
+        };
+        commit_kv_state(&mut state, &[5.0, 6.0], &[7.0, 8.0], 1, 2).unwrap();
+        assert_eq!(state.keys, [1.0, 2.0, 5.0, 6.0]);
+        assert_eq!(state.values, [3.0, 4.0, 7.0, 8.0]);
+        assert_eq!(state.tokens, 2);
+    }
+
     fn temp_dir(label: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
             "claymore-clover-backend-{label}-{}-{}",
