@@ -1016,6 +1016,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
     fn live_tensor_allocation_stays_pinned_until_physical_release() {
         let memory = CudaTensorMemory::new(
             0,
