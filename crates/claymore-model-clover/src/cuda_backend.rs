@@ -1360,7 +1360,7 @@ impl CloverCudaBackend {
             .collect();
         let mut expanded_gate = Vec::with_capacity(output.len());
         for &gate in &gate_values {
-            expanded_gate.extend(std::iter::repeat(gate).take(hidden));
+            expanded_gate.extend(std::iter::repeat_n(gate, hidden));
         }
 
         // Keep the shared-expert scalar gate multiplication on the selected
