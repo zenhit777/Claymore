@@ -766,6 +766,18 @@ impl CudaMemoryManager {
         self.transfers.policy.allocation(id)
     }
 
+    /// Pin an allocation while a live tensor/cache owner retains its handle.
+    pub fn pin_allocation(&mut self, id: &str) -> Result<(), CudaMemoryError> {
+        self.transfers.policy.pin_allocation(id)?;
+        Ok(())
+    }
+
+    /// Unpin an allocation after its final owning tensor/cache handle is gone.
+    pub fn unpin_allocation(&mut self, id: &str) -> Result<(), CudaMemoryError> {
+        self.transfers.policy.unpin_allocation(id)?;
+        Ok(())
+    }
+
     /// Store an observed/estimated reload cost for adaptive eviction.
     pub fn record_reload_cost(
         &mut self,
