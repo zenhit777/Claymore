@@ -1537,7 +1537,10 @@ mod tests {
         use std::collections::BTreeMap;
 
         let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| CloverRoutingPlan {
-            routes: vec![TokenRoute { expert_ids, weights }],
+            routes: vec![TokenRoute {
+                expert_ids,
+                weights,
+            }],
             coreset: None,
             dispatch: BTreeMap::new(),
         };
