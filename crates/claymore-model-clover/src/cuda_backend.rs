@@ -732,8 +732,7 @@ impl CloverCudaBackend {
         if let Some(entry) = self.expert_cache.get_mut(&key) {
             if !entry.release_pending {
                 entry.last_used = tick;
-                self.expert_cache_metrics.hits =
-                    self.expert_cache_metrics.hits.saturating_add(1);
+                self.expert_cache_metrics.hits = self.expert_cache_metrics.hits.saturating_add(1);
                 return Ok(());
             }
         }
