@@ -115,7 +115,7 @@ pub enum MemoryError {
     DuplicateAllocation(String),
     #[error("allocation not found: {0}")]
     AllocationNotFound(String),
-    #[error("allocation is still in flight: {0}")]
+    #[error("allocation is pinned or still in flight: {0}")]
     AllocationBusy(String),
     #[error("request of {requested} bytes exceeds {tier:?} budget ({limit} bytes)")]
     RequestTooLarge {
