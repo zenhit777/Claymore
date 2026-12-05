@@ -2201,7 +2201,10 @@ mod tests {
                 Ok(2)
             }
         });
-        assert_eq!(first, Err("injected second-tensor release failure".to_owned()));
+        assert_eq!(
+            first,
+            Err("injected second-tensor release failure".to_owned())
+        );
         assert_eq!(released, 2);
         assert_eq!(entry.bytes, 6);
         assert!(entry.release_pending);
