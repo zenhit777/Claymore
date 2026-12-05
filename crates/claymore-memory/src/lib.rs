@@ -4,7 +4,7 @@
 //! allocate CUDA memory or initiate transfers; those operations belong to a
 //! backend that must honor the plans and report completed CUDA events.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use claymore_core::MemoryTier;
 use thiserror::Error;
@@ -137,6 +137,8 @@ pub struct MemoryOrchestrator {
     policy: EvictionPolicy,
     allocations: HashMap<String, Allocation>,
     reload_costs_ns: HashMap<String, u64>,
+    /// Allocations with live owners must not be selected by admission eviction.
+    pinned_allocations: HashSet<String>,
 }
 
 impl MemoryOrchestrator {
@@ -147,6 +149,7 @@ impl MemoryOrchestrator {
             policy,
             allocations: HashMap::new(),
             reload_costs_ns: HashMap::new(),
+            pinned_allocations: HashSet::new(),
         })
     }
 
@@ -195,6 +198,30 @@ impl MemoryOrchestrator {
         }
         self.allocations.insert(allocation.id.clone(), allocation);
         Ok(())
+    }
+
+    /// Protect an allocation whose owner retains a live tensor/buffer handle.
+    /// Pinned allocations are excluded from every automatic eviction plan.
+    pub fn pin_allocation(&mut self, id: &str) -> Result<(), MemoryError> {
+        if !self.allocations.contains_key(id) {
+            return Err(MemoryError::AllocationNotFound(id.to_owned()));
+        }
+        self.pinned_allocations.insert(id.to_owned());
+        Ok(())
+    }
+
+    /// Remove the owner protection after the final live tensor/buffer handle
+    /// has been dropped and its CUDA work is known to be complete.
+    pub fn unpin_allocation(&mut self, id: &str) -> Result<(), MemoryError> {
+        if !self.allocations.contains_key(id) {
+            return Err(MemoryError::AllocationNotFound(id.to_owned()));
+        }
+        self.pinned_allocations.remove(id);
+        Ok(())
+    }
+
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.pinned_allocations.contains(id)
     }
 
     /// Record the observed or estimated cost of reloading an allocation.
@@ -276,7 +303,7 @@ impl MemoryOrchestrator {
         let mut candidates: Vec<&Allocation> = self
             .allocations
             .values()
-            .filter(|a| a.tier == tier && a.safe_after_tick <= now_tick)
+            .filter(|a| a.tier == tier && a.safe_after_tick <= now_tick && !self.pinned_allocations.contains(&a.id))
             .collect();
         candidates.sort_by(|a, b| {
             self.eviction_key(a, now_tick)
@@ -353,7 +380,7 @@ impl MemoryOrchestrator {
             .allocations
             .values()
             .filter(|allocation| {
-                allocation.tier == MemoryTier::Vram && allocation.safe_after_tick <= now_tick
+                allocation.tier == MemoryTier::Vram && allocation.safe_after_tick <= now_tick && !self.pinned_allocations.contains(&allocation.id)
             })
             .collect();
         candidates.sort_by(|a, b| {
@@ -452,7 +479,7 @@ impl MemoryOrchestrator {
         let mut candidates: Vec<&Allocation> = self
             .allocations
             .values()
-            .filter(|a| a.expert && a.tier == MemoryTier::Vram && a.safe_after_tick <= now_tick)
+            .filter(|a| a.expert && a.tier == MemoryTier::Vram && a.safe_after_tick <= now_tick && !self.pinned_allocations.contains(&a.id))
             .collect();
         candidates.sort_by(|a, b| {
             self.eviction_key(a, now_tick)
@@ -496,6 +523,7 @@ impl MemoryOrchestrator {
             return Err(MemoryError::AllocationBusy(id.to_owned()));
         }
         self.reload_costs_ns.remove(id);
+        self.pinned_allocations.remove(id);
         Ok(self
             .allocations
             .remove(id)
