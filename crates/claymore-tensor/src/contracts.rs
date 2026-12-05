@@ -4075,5 +4075,4 @@ mod tests {
             .unwrap();
         assert_eq!(f32_values(&device, &product), [6.0, -2.0]);
     }
-
 }
