@@ -26,7 +26,7 @@ pub use config::{
 };
 pub use cpu_backend::{CloverAttentionDtype, CloverCpuBackend, CloverCpuBackendOptions};
 #[cfg(feature = "cuda-driver")]
-pub use cuda_backend::{CloverCudaBackend, CloverCudaBackendOptions};
+pub use cuda_backend::{CloverCudaBackend, CloverCudaBackendOptions, CloverCudaExpertCacheMetrics};
 pub use executor::{CloverDiffusionExecutor, CloverExecutorError, CloverGenerationOutput};
 pub use generation::{
     CloverGenerationError, CloverGenerationOptions, CloverGenerationPlan, CloverInvalidTokenPolicy,
