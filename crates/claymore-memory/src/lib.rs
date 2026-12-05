@@ -519,7 +519,7 @@ impl MemoryOrchestrator {
             .allocations
             .get(id)
             .ok_or_else(|| MemoryError::AllocationNotFound(id.to_owned()))?;
-        if allocation.safe_after_tick > now_tick {
+        if allocation.safe_after_tick > now_tick || self.pinned_allocations.contains(id) {
             return Err(MemoryError::AllocationBusy(id.to_owned()));
         }
         self.reload_costs_ns.remove(id);
