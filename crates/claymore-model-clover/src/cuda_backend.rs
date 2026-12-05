@@ -1911,117 +1911,117 @@ mod tests {
             )
             .unwrap();
 
-        let preview_ids = [1, 2];
-        let preview_valid = [true, false];
-        let preview_positions = [0, 1];
-        let cpu_preview = graph
-            .forward_preview(
-                &mut cpu,
-                &preview_ids,
-                &preview_valid,
-                &[],
-                &preview_positions,
-            )
-            .unwrap();
-        let cuda_preview = graph
-            .forward_preview(
-                &mut cuda,
-                &preview_ids,
-                &preview_valid,
-                &[],
-                &preview_positions,
-            )
-            .unwrap();
-        assert_backend_values_close(
-            &activation_values(&cuda_preview.hidden),
-            &activation_values(&cpu_preview.hidden),
-            2.0e-2,
-            "preview hidden",
-        );
-        assert_backend_values_close(
-            cuda_preview.logits.as_deref().unwrap(),
-            cpu_preview.logits.as_deref().unwrap(),
-            2.0e-2,
-            "preview logits",
-        );
-        assert_eq!(cuda_preview.routing, cpu_preview.routing);
-        assert_eq!(cuda.gdn_committed_tokens(0), 0);
-        assert_eq!(cpu.gdn_committed_tokens(0), 0);
-        assert_eq!(cuda.cached_kv_tokens(1), 0);
-        assert_eq!(cpu.cached_kv_tokens(1), 0);
+            let preview_ids = [1, 2];
+            let preview_valid = [true, false];
+            let preview_positions = [0, 1];
+            let cpu_preview = graph
+                .forward_preview(
+                    &mut cpu,
+                    &preview_ids,
+                    &preview_valid,
+                    &[],
+                    &preview_positions,
+                )
+                .unwrap();
+            let cuda_preview = graph
+                .forward_preview(
+                    &mut cuda,
+                    &preview_ids,
+                    &preview_valid,
+                    &[],
+                    &preview_positions,
+                )
+                .unwrap();
+            assert_backend_values_close(
+                &activation_values(&cuda_preview.hidden),
+                &activation_values(&cpu_preview.hidden),
+                2.0e-2,
+                "preview hidden",
+            );
+            assert_backend_values_close(
+                cuda_preview.logits.as_deref().unwrap(),
+                cpu_preview.logits.as_deref().unwrap(),
+                2.0e-2,
+                "preview logits",
+            );
+            assert_eq!(cuda_preview.routing, cpu_preview.routing);
+            assert_eq!(cuda.gdn_committed_tokens(0), 0);
+            assert_eq!(cpu.gdn_committed_tokens(0), 0);
+            assert_eq!(cuda.cached_kv_tokens(1), 0);
+            assert_eq!(cpu.cached_kv_tokens(1), 0);
 
-        let first_ids = [1, 2];
-        let first_valid = [true, false];
-        let first_positions = [0, 1];
-        let cpu_first = graph
-            .forward_causal(&mut cpu, &first_ids, &first_valid, &[], &first_positions)
-            .unwrap();
-        let cuda_first = graph
-            .forward_causal(&mut cuda, &first_ids, &first_valid, &[], &first_positions)
-            .unwrap();
-        assert_backend_values_close(
-            &activation_values(&cuda_first.hidden),
-            &activation_values(&cpu_first.hidden),
-            2.0e-2,
-            "first causal hidden",
-        );
-        assert_eq!(cuda.gdn_committed_tokens(0), 1);
-        assert_eq!(cuda.gdn_committed_tokens(0), cpu.gdn_committed_tokens(0));
-        assert_eq!(cuda.cached_kv_tokens(1), 2);
-        assert_eq!(cuda.cached_kv_tokens(1), cpu.cached_kv_tokens(1));
-        assert_backend_values_close(
-            cuda.gdn_conv_history(0),
-            cpu.gdn_conv_history(0),
-            2.0e-2,
-            "GDN convolution history",
-        );
-        assert_backend_values_close(
-            cuda.gdn_ssm_state(0),
-            cpu.gdn_ssm_state(0),
-            2.0e-2,
-            "GDN recurrent state",
-        );
-        let (cuda_keys, cuda_values) = cuda.kv_cache(1);
-        let (cpu_keys, cpu_values) = cpu.kv_cache(1);
-        assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "KV keys");
-        assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "KV values");
+            let first_ids = [1, 2];
+            let first_valid = [true, false];
+            let first_positions = [0, 1];
+            let cpu_first = graph
+                .forward_causal(&mut cpu, &first_ids, &first_valid, &[], &first_positions)
+                .unwrap();
+            let cuda_first = graph
+                .forward_causal(&mut cuda, &first_ids, &first_valid, &[], &first_positions)
+                .unwrap();
+            assert_backend_values_close(
+                &activation_values(&cuda_first.hidden),
+                &activation_values(&cpu_first.hidden),
+                2.0e-2,
+                "first causal hidden",
+            );
+            assert_eq!(cuda.gdn_committed_tokens(0), 1);
+            assert_eq!(cuda.gdn_committed_tokens(0), cpu.gdn_committed_tokens(0));
+            assert_eq!(cuda.cached_kv_tokens(1), 2);
+            assert_eq!(cuda.cached_kv_tokens(1), cpu.cached_kv_tokens(1));
+            assert_backend_values_close(
+                cuda.gdn_conv_history(0),
+                cpu.gdn_conv_history(0),
+                2.0e-2,
+                "GDN convolution history",
+            );
+            assert_backend_values_close(
+                cuda.gdn_ssm_state(0),
+                cpu.gdn_ssm_state(0),
+                2.0e-2,
+                "GDN recurrent state",
+            );
+            let (cuda_keys, cuda_values) = cuda.kv_cache(1);
+            let (cpu_keys, cpu_values) = cpu.kv_cache(1);
+            assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "KV keys");
+            assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "KV values");
 
-        let next_ids = [3];
-        let next_valid = [true];
-        let next_prefix_valid = [true, false];
-        let next_positions = [2];
-        let cpu_next = graph
-            .forward_causal(
-                &mut cpu,
-                &next_ids,
-                &next_valid,
-                &next_prefix_valid,
-                &next_positions,
-            )
-            .unwrap();
-        let cuda_next = graph
-            .forward_causal(
-                &mut cuda,
-                &next_ids,
-                &next_valid,
-                &next_prefix_valid,
-                &next_positions,
-            )
-            .unwrap();
-        assert_backend_values_close(
-            &activation_values(&cuda_next.hidden),
-            &activation_values(&cpu_next.hidden),
-            2.0e-2,
-            "continued causal hidden",
-        );
-        assert_eq!(cuda.gdn_committed_tokens(0), 2);
-        assert_eq!(cuda.gdn_committed_tokens(0), cpu.gdn_committed_tokens(0));
-        assert_eq!(cuda.cached_kv_tokens(1), 3);
-        assert_eq!(cuda.cached_kv_tokens(1), cpu.cached_kv_tokens(1));
-        let (cuda_keys, cuda_values) = cuda.kv_cache(1);
-        let (cpu_keys, cpu_values) = cpu.kv_cache(1);
-        assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "continued KV keys");
-        assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "continued KV values");
+            let next_ids = [3];
+            let next_valid = [true];
+            let next_prefix_valid = [true, false];
+            let next_positions = [2];
+            let cpu_next = graph
+                .forward_causal(
+                    &mut cpu,
+                    &next_ids,
+                    &next_valid,
+                    &next_prefix_valid,
+                    &next_positions,
+                )
+                .unwrap();
+            let cuda_next = graph
+                .forward_causal(
+                    &mut cuda,
+                    &next_ids,
+                    &next_valid,
+                    &next_prefix_valid,
+                    &next_positions,
+                )
+                .unwrap();
+            assert_backend_values_close(
+                &activation_values(&cuda_next.hidden),
+                &activation_values(&cpu_next.hidden),
+                2.0e-2,
+                "continued causal hidden",
+            );
+            assert_eq!(cuda.gdn_committed_tokens(0), 2);
+            assert_eq!(cuda.gdn_committed_tokens(0), cpu.gdn_committed_tokens(0));
+            assert_eq!(cuda.cached_kv_tokens(1), 3);
+            assert_eq!(cuda.cached_kv_tokens(1), cpu.cached_kv_tokens(1));
+            let (cuda_keys, cuda_values) = cuda.kv_cache(1);
+            let (cpu_keys, cpu_values) = cpu.kv_cache(1);
+            assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "continued KV keys");
+            assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "continued KV values");
 
             drop(cuda);
             drop(cpu);
