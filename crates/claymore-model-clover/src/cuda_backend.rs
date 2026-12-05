@@ -65,6 +65,16 @@ fn projection_tile_rows(remaining_rows: usize, in_cols: usize) -> Result<usize, 
     Ok(MATRIX_TILE_ROWS.min(remaining_rows).min(rows_per_chunk))
 }
 
+/// Select a positive row tile for the BF16 Linear projection path. Keep this
+/// guard shared with the FP32 offset-projection path so oversized rows fail
+/// instead of producing a zero-row tile and a non-terminating loop.
+fn linear_projection_tile_rows(
+    remaining_rows: usize,
+    in_features: usize,
+) -> Result<usize, String> {
+    projection_tile_rows(remaining_rows, in_features)
+}
+
 /// Calculate every GDN state buffer width with checked arithmetic before
 /// creating a CUDA context or allocating host state.
 fn checked_gdn_state_geometry(
@@ -643,9 +653,7 @@ impl CloverCudaBackend {
         let mut output = vec![Bf16::from_f32(0.0); output_len];
         let mut row = 0usize;
         while row < out_features {
-            let rows = MATRIX_TILE_ROWS
-                .min(out_features - row)
-                .min(CHECKPOINT_CHUNK_ELEMENTS / in_features.max(1));
+            let rows = linear_projection_tile_rows(out_features - row, in_features)?;
             let offset = row
                 .checked_mul(in_features)
                 .and_then(|value| u64::try_from(value).ok())
