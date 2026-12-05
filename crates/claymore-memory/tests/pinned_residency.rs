@@ -5,12 +5,12 @@ use claymore_memory::{
 
 fn budgets() -> MemoryBudgets {
     MemoryBudgets {
-        vram_soft_bytes: 8,
+        vram_soft_bytes: 10,
         vram_hard_bytes: 16,
         host_bytes: 32,
         pinned_host_bytes: 8,
         expert_cache_target_bytes: 4,
-        expert_cache_max_bytes: 8,
+        expert_cache_max_bytes: 10,
     }
 }
 
@@ -30,7 +30,7 @@ fn allocation(id: &str, bytes: u64, expert: bool) -> Allocation {
 fn pinned_resident_is_never_selected_for_general_vram_eviction() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
     memory.record_allocation(allocation("expert", 6, true)).unwrap();
-    memory.record_allocation(allocation("activation", 3, false)).unwrap();
+    memory.record_allocation(allocation("activation", 4, false)).unwrap();
     memory.pin_allocation("expert").unwrap();
 
     let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
@@ -41,7 +41,7 @@ fn pinned_resident_is_never_selected_for_general_vram_eviction() {
 fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
     memory.record_allocation(allocation("expert-a", 6, true)).unwrap();
-    memory.record_allocation(allocation("expert-b", 2, true)).unwrap();
+    memory.record_allocation(allocation("expert-b", 4, true)).unwrap();
     memory.pin_allocation("expert-a").unwrap();
 
     let plan = memory.plan_expert_vram_admission(4, 10).unwrap();
@@ -55,7 +55,7 @@ fn unpin_makes_a_resident_eligible_for_eviction_again() {
     memory.pin_allocation("expert").unwrap();
     memory.unpin_allocation("expert").unwrap();
 
-    let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
+    let plan = memory.plan_admission(MemoryTier::Vram, 6, 10).unwrap();
     assert_eq!(plan.evict_ids, ["expert"]);
 }
 
