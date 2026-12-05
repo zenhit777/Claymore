@@ -321,6 +321,34 @@ impl CudaTensorMemory {
         Ok(tensor)
     }
 
+    /// Upload one BF16 range into an existing expert allocation. This keeps
+    /// checkpoint-to-VRAM transfers bounded instead of materializing an entire
+    /// expert in a second host-side staging vector.
+    pub fn upload_expert_bf16_chunk(
+        &self,
+        tensor: &Tensor,
+        element_offset: usize,
+        values: &[Bf16],
+    ) -> Result<(), CudaTensorError> {
+        if tensor.layout().dtype() != DType::BF16 {
+            return Err(CudaTensorError::UnsupportedDType);
+        }
+        let end = element_offset
+            .checked_add(values.len())
+            .ok_or(CudaTensorError::ValueCountMismatch)?;
+        if end > tensor.layout().numel() {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        let byte_offset = element_offset
+            .checked_mul(2)
+            .ok_or(CudaTensorError::ValueCountMismatch)?;
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        self.upload_bytes_range(tensor, byte_offset, &bytes)
+    }
+
     /// Upload explicit F32 values through pinned staging and a real H2D event.
     pub fn upload_f32(&self, shape: Vec<usize>, values: &[f32]) -> Result<Tensor, CudaTensorError> {
         let tensor = self.allocate_tensor(shape, DType::F32)?;
@@ -383,18 +411,31 @@ impl CudaTensorMemory {
     }
 
     fn upload_bytes(&self, tensor: &Tensor, bytes: &[u8]) -> Result<(), CudaTensorError> {
+        if bytes.len() != tensor.layout().span_bytes() {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        self.upload_bytes_range(tensor, 0, bytes)
+    }
+
+    fn upload_bytes_range(
+        &self,
+        tensor: &Tensor,
+        relative_offset: usize,
+        bytes: &[u8],
+    ) -> Result<(), CudaTensorError> {
         validate_contiguous_transfer_layout(tensor.layout())?;
         let buffer = managed(tensor)?;
         validate_tensor_owner(&buffer.inner, &self.inner)?;
+        let absolute_offset = tensor
+            .offset_bytes()
+            .checked_add(relative_offset)
+            .ok_or(CudaMemoryError::ZeroSizedAllocation)?;
         let (offset, end) = checked_tensor_window(
-            tensor.offset_bytes(),
-            tensor.layout().span_bytes(),
+            absolute_offset,
+            bytes.len(),
             buffer.len(),
         )?;
         let byte_len = end - offset;
-        if bytes.len() != byte_len {
-            return Err(CudaTensorError::ValueCountMismatch);
-        }
         let device_id = buffer.id.clone();
         let host_id = self.inner.id("h2d");
         let pinned_bytes =
@@ -414,9 +455,6 @@ impl CudaTensorMemory {
             Ok::<(), CudaTensorError>(())
         })();
         cleanup_staging_on_error(operation, || {
-            // If a transfer is still in flight or the manager is poisoned,
-            // release refuses to free the staging allocation and keeps it
-            // tracked for safe manager shutdown.
             manager.release(&host_id, self.inner.tick()).map(|_| ())
         })?;
         manager.release(&host_id, self.inner.tick())?;
