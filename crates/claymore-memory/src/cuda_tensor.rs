@@ -504,13 +504,11 @@ impl DeviceBuffer for ManagedCudaBuffer {
             return Err(DeviceError::BufferReleased);
         }
         let tick = self.inner.tick();
-        let mut manager = self.inner.manager.borrow_mut();
-        if self.pinned {
-            manager
-                .unpin_allocation(&self.id)
-                .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))?;
-        }
-        manager
+        // Keep owner protection installed until physical deallocation is confirmed.
+        // confirm_eviction removes the pin atomically with allocation removal.
+        self.inner
+            .manager
+            .borrow_mut()
             .release(&self.id, tick)
             .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))?;
         self.released = true;
