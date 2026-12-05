@@ -147,6 +147,7 @@ fn validate_routing_plan(
     {
         return Err("MoE routing plan dimensions do not match the backend".to_owned());
     }
+    let mut expected_dispatch = BTreeMap::<usize, Vec<(usize, usize)>>::new();
     for (token, route) in routing.routes.iter().enumerate() {
         if route.expert_ids.len() != route.weights.len()
             || route.expert_ids.len() > max_routes_per_token
@@ -156,7 +157,9 @@ fn validate_routing_plan(
             ));
         }
         let mut seen = BTreeMap::new();
-        for (&expert, &weight) in route.expert_ids.iter().zip(&route.weights) {
+        for (slot, (&expert, &weight)) in
+            route.expert_ids.iter().zip(&route.weights).enumerate()
+        {
             if expert >= num_experts {
                 return Err(format!(
                     "MoE route {token} references invalid expert {expert}"
@@ -170,7 +173,14 @@ fn validate_routing_plan(
             if !weight.is_finite() || weight < 0.0 {
                 return Err(format!("MoE route {token} contains invalid route weight"));
             }
+            expected_dispatch
+                .entry(expert)
+                .or_default()
+                .push((token, slot));
         }
+    }
+    if routing.dispatch != expected_dispatch {
+        return Err("MoE dispatch index does not match per-token routes".to_owned());
     }
     Ok(())
 }
