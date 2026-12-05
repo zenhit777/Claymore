@@ -96,6 +96,71 @@ struct KvLayerState {
     tokens: usize,
 }
 
+fn commit_gdn_state(
+    state: &mut GdnLayerState,
+    next_conv_history: Vec<f32>,
+    next_ssm_state: Vec<f32>,
+    valid: &[bool],
+) -> Result<(), String> {
+    if next_conv_history.len() != state.conv_history.len()
+        || next_ssm_state.len() != state.ssm_state.len()
+    {
+        return Err("GDN next-state geometry does not match the resident state".to_owned());
+    }
+    let committed = valid.iter().filter(|&&is_valid| is_valid).count();
+    let next_committed_tokens = state
+        .committed_tokens
+        .checked_add(committed)
+        .ok_or("GDN committed token count overflow")?;
+
+    state.conv_history = next_conv_history;
+    state.ssm_state = next_ssm_state;
+    state.committed_tokens = next_committed_tokens;
+    Ok(())
+}
+
+fn commit_kv_state(
+    state: &mut KvLayerState,
+    keys: &[f32],
+    values: &[f32],
+    tokens: usize,
+    row_width: usize,
+) -> Result<(), String> {
+    if row_width == 0 {
+        return Err("KV row width must be non-zero".to_owned());
+    }
+    let append_len = tokens
+        .checked_mul(row_width)
+        .ok_or("KV append length overflow")?;
+    if keys.len() != append_len || values.len() != append_len {
+        return Err("KV append geometry does not match token count".to_owned());
+    }
+    let next_tokens = state
+        .tokens
+        .checked_add(tokens)
+        .ok_or("attention cache token count overflow")?;
+    let existing_len = state
+        .tokens
+        .checked_mul(row_width)
+        .ok_or("KV existing cache length overflow")?;
+    if state.keys.len() != existing_len || state.values.len() != existing_len {
+        return Err("KV resident cache geometry is inconsistent".to_owned());
+    }
+    let next_len = next_tokens
+        .checked_mul(row_width)
+        .ok_or("KV next cache length overflow")?;
+    if state.keys.len().checked_add(keys.len()) != Some(next_len)
+        || state.values.len().checked_add(values.len()) != Some(next_len)
+    {
+        return Err("KV next cache geometry is inconsistent".to_owned());
+    }
+
+    state.keys.extend_from_slice(keys);
+    state.values.extend_from_slice(values);
+    state.tokens = next_tokens;
+    Ok(())
+}
+
 enum LayerWeights {
     Gdn(CloverGdnWeights),
     Attention(CloverFullAttentionWeights),
@@ -613,13 +678,12 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
             let state = self.gdn[layer]
                 .as_mut()
                 .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
-            state.conv_history = history;
-            state.ssm_state = next_ssm.expect("causal path builds recurrent state");
-            let committed = valid.iter().filter(|&&is_valid| is_valid).count();
-            state.committed_tokens = state
-                .committed_tokens
-                .checked_add(committed)
-                .ok_or("GDN committed token count overflow")?;
+            commit_gdn_state(
+                state,
+                history,
+                next_ssm.expect("causal path builds recurrent state"),
+                valid,
+            )?;
         }
         self.activation(tokens, output)
     }
@@ -691,12 +755,18 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
             let state = self.kv[layer]
                 .as_mut()
                 .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
-            state.keys.extend_from_slice(&stage.block_keys);
-            state.values.extend_from_slice(&stage.block_values);
-            state.tokens = state
-                .tokens
-                .checked_add(tokens)
-                .ok_or("attention cache token count overflow")?;
+            let row_width = self
+                .config
+                .num_key_value_heads
+                .checked_mul(self.config.head_dim)
+                .ok_or("KV row width overflow")?;
+            commit_kv_state(
+                state,
+                &stage.block_keys,
+                &stage.block_values,
+                tokens,
+                row_width,
+            )?;
         }
         self.activation(tokens, output)
     }
@@ -1441,6 +1511,68 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn gdn_commit_rejects_counter_overflow_without_partial_mutation() {
+        let mut state = GdnLayerState {
+            conv_history: vec![1.0, 2.0],
+            ssm_state: vec![3.0],
+            committed_tokens: usize::MAX,
+        };
+        let before = (
+            state.conv_history.clone(),
+            state.ssm_state.clone(),
+            state.committed_tokens,
+        );
+        let result = commit_gdn_state(&mut state, vec![4.0, 5.0], vec![6.0], &[true]);
+        assert_eq!(result, Err("GDN committed token count overflow".to_owned()));
+        assert_eq!(state.conv_history, before.0);
+        assert_eq!(state.ssm_state, before.1);
+        assert_eq!(state.committed_tokens, before.2);
+    }
+
+    #[test]
+    fn kv_commit_rejects_counter_overflow_before_resident_geometry() {
+        let mut state = KvLayerState {
+            keys: Vec::new(),
+            values: Vec::new(),
+            tokens: usize::MAX,
+        };
+        let result = commit_kv_state(&mut state, &[1.0], &[2.0], 1, 1);
+        assert_eq!(
+            result,
+            Err("attention cache token count overflow".to_owned())
+        );
+        assert!(state.keys.is_empty());
+        assert!(state.values.is_empty());
+        assert_eq!(state.tokens, usize::MAX);
+    }
+
+    #[test]
+    fn gdn_commit_updates_state_only_after_all_preconditions_pass() {
+        let mut state = GdnLayerState {
+            conv_history: vec![1.0, 2.0],
+            ssm_state: vec![3.0],
+            committed_tokens: 4,
+        };
+        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true]).unwrap();
+        assert_eq!(state.conv_history, [5.0, 6.0]);
+        assert_eq!(state.ssm_state, [7.0]);
+        assert_eq!(state.committed_tokens, 6);
+    }
+
+    #[test]
+    fn kv_commit_appends_keys_values_and_token_count_atomically() {
+        let mut state = KvLayerState {
+            keys: vec![1.0, 2.0],
+            values: vec![3.0, 4.0],
+            tokens: 1,
+        };
+        commit_kv_state(&mut state, &[5.0, 6.0], &[7.0, 8.0], 1, 2).unwrap();
+        assert_eq!(state.keys, [1.0, 2.0, 5.0, 6.0]);
+        assert_eq!(state.values, [3.0, 4.0, 7.0, 8.0]);
+        assert_eq!(state.tokens, 2);
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(

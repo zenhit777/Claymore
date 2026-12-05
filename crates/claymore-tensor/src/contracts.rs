@@ -81,10 +81,24 @@ pub enum OpKind {
     /// stable order (ties by ascending id), masks by coreset, and never
     /// applies a per-expert scale.
     RouterTopKClover,
+    /// Clover zero-centered RMSNorm: effective scale `1 + weight`, plain FP32
+    /// row sum, one final storage-dtype rounding.
+    RmsNormZeroCentered,
+    /// Clover partial rotary embedding; `rotary_dim` is derived from the
+    /// cosine table width.
+    RotaryEmbedPartial,
+    /// Clover grouped-query attention whose whole score chain stays FP32.
+    AttentionFp32Scores,
+    /// Clover learned attention output gate: `attention * sigmoid(gate)`.
+    AttentionOutputGate,
+    /// Elementwise logistic sigmoid, rounded once to the storage dtype.
+    Sigmoid,
+    /// Elementwise multiplication of two same-shape, same-dtype tensors.
+    Mul,
 }
 
 impl OpKind {
-    pub const ALL: [OpKind; 26] = [
+    pub const ALL: [OpKind; 32] = [
         OpKind::Add,
         OpKind::MatMul,
         OpKind::SoftmaxLastDim,
@@ -111,6 +125,12 @@ impl OpKind {
         OpKind::RmsNormSiluGate,
         OpKind::SiluMulUp,
         OpKind::RouterTopKClover,
+        OpKind::RmsNormZeroCentered,
+        OpKind::RotaryEmbedPartial,
+        OpKind::AttentionFp32Scores,
+        OpKind::AttentionOutputGate,
+        OpKind::Sigmoid,
+        OpKind::Mul,
     ];
 
     pub fn name(self) -> &'static str {
@@ -141,6 +161,12 @@ impl OpKind {
             OpKind::RmsNormSiluGate => "rms_norm_silu_gate",
             OpKind::SiluMulUp => "silu_mul_up",
             OpKind::RouterTopKClover => "router_top_k_clover",
+            OpKind::RmsNormZeroCentered => "rms_norm_zero_centered",
+            OpKind::RotaryEmbedPartial => "rotary_embed_partial",
+            OpKind::AttentionFp32Scores => "attention_fp32_scores",
+            OpKind::AttentionOutputGate => "attention_output_gate",
+            OpKind::Sigmoid => "sigmoid",
+            OpKind::Mul => "mul",
         }
     }
 }
@@ -399,6 +425,41 @@ pub enum TensorOp<'a> {
         coreset_top_p: f32,
         preview: bool,
     },
+    /// Clover zero-centered RMSNorm: effective scale `1 + scale`.
+    RmsNormZeroCentered {
+        input: &'a Tensor,
+        scale: &'a Tensor,
+        epsilon: f32,
+    },
+    /// Clover partial rotary embedding. `rotary_dim` is derived from
+    /// `cos.layout().shape()[1]`.
+    RotaryEmbedPartial {
+        input: &'a Tensor,
+        cos: &'a Tensor,
+        sin: &'a Tensor,
+    },
+    /// Clover grouped-query attention with an FP32 score chain.
+    AttentionFp32Scores {
+        query: &'a Tensor,
+        key: &'a Tensor,
+        value: &'a Tensor,
+        mask: Option<&'a Tensor>,
+        scale: f32,
+    },
+    /// Clover learned attention output gate: `attention * sigmoid(gate)`.
+    AttentionOutputGate {
+        attention: &'a Tensor,
+        gate: &'a Tensor,
+    },
+    /// Elementwise logistic sigmoid.
+    Sigmoid {
+        input: &'a Tensor,
+    },
+    /// Elementwise multiplication of two same-shape, same-dtype tensors.
+    Mul {
+        lhs: &'a Tensor,
+        rhs: &'a Tensor,
+    },
 }
 
 fn checked_causal_conv_output_elements(
@@ -486,6 +547,12 @@ impl<'a> TensorOp<'a> {
             TensorOp::RmsNormSiluGate { .. } => OpKind::RmsNormSiluGate,
             TensorOp::SiluMulUp { .. } => OpKind::SiluMulUp,
             TensorOp::RouterTopKClover { .. } => OpKind::RouterTopKClover,
+            TensorOp::RmsNormZeroCentered { .. } => OpKind::RmsNormZeroCentered,
+            TensorOp::RotaryEmbedPartial { .. } => OpKind::RotaryEmbedPartial,
+            TensorOp::AttentionFp32Scores { .. } => OpKind::AttentionFp32Scores,
+            TensorOp::AttentionOutputGate { .. } => OpKind::AttentionOutputGate,
+            TensorOp::Sigmoid { .. } => OpKind::Sigmoid,
+            TensorOp::Mul { .. } => OpKind::Mul,
         }
     }
 
@@ -588,6 +655,24 @@ impl<'a> TensorOp<'a> {
             } => vec![input, scale, gate],
             TensorOp::SiluMulUp { gate, up } => vec![gate, up],
             TensorOp::RouterTopKClover { logits, valid, .. } => vec![logits, valid],
+            TensorOp::RmsNormZeroCentered { input, scale, .. } => vec![input, scale],
+            TensorOp::RotaryEmbedPartial { input, cos, sin } => vec![input, cos, sin],
+            TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask,
+                ..
+            } => {
+                let mut inputs: Vec<&'a Tensor> = vec![query, key, value];
+                if let Some(mask) = *mask {
+                    inputs.push(mask);
+                }
+                inputs
+            }
+            TensorOp::AttentionOutputGate { attention, gate } => vec![attention, gate],
+            TensorOp::Sigmoid { input } => vec![input],
+            TensorOp::Mul { lhs, rhs } => vec![lhs, rhs],
         }
     }
 
@@ -658,6 +743,12 @@ impl<'a> TensorOp<'a> {
             TensorOp::RouterTopKClover { logits, top_k, .. } => {
                 vec![logits.layout().shape()[0], checked_double_width(*top_k)?]
             }
+            TensorOp::RmsNormZeroCentered { input, .. } => input.layout().shape().to_vec(),
+            TensorOp::RotaryEmbedPartial { input, .. } => input.layout().shape().to_vec(),
+            TensorOp::AttentionFp32Scores { query, .. } => query.layout().shape().to_vec(),
+            TensorOp::AttentionOutputGate { attention, .. } => attention.layout().shape().to_vec(),
+            TensorOp::Sigmoid { input } => input.layout().shape().to_vec(),
+            TensorOp::Mul { lhs, .. } => lhs.layout().shape().to_vec(),
         };
         checked_shape_numel(&shape)?;
         Ok(shape)
@@ -684,6 +775,13 @@ impl<'a> TensorOp<'a> {
             // flags; the latter is an explicitly typed scalar/index slot.
             TensorOp::RouterTopKClover { .. } => &[1],
             TensorOp::Attention { mask, .. } => {
+                if mask.is_some() {
+                    &[3]
+                } else {
+                    &[]
+                }
+            }
+            TensorOp::AttentionFp32Scores { mask, .. } => {
                 if mask.is_some() {
                     &[3]
                 } else {
@@ -760,6 +858,9 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidRank);
                 }
                 let width = input.layout().shape().last().copied().unwrap_or(0);
+                if width == 0 || input.layout().numel() == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
                 if scale.layout().shape() != [width] {
                     return Err(OpError::ScaleMismatch);
                 }
@@ -801,10 +902,17 @@ impl<'a> TensorOp<'a> {
                 if query_shape.len() != 3 || key_shape.len() != 3 || value_shape.len() != 3 {
                     return Err(OpError::ShapeMismatch);
                 }
-                if key_shape != value_shape || key_shape[2] != query_shape[2] {
+                if key_shape != value_shape
+                    || query_shape[0] == 0
+                    || key_shape[0] == 0
+                    || query_shape[1] == 0
+                    || key_shape[1] == 0
+                    || query_shape[2] == 0
+                    || key_shape[2] != query_shape[2]
+                {
                     return Err(OpError::ShapeMismatch);
                 }
-                if query_shape[1] == 0 || key_shape[1] == 0 || query_shape[1] % key_shape[1] != 0 {
+                if query_shape[1] % key_shape[1] != 0 {
                     return Err(OpError::InvalidHeadConfiguration(format!(
                         "heads {} must be a non-zero multiple of kv_heads {}",
                         query_shape[1], key_shape[1]
@@ -1090,6 +1198,88 @@ impl<'a> TensorOp<'a> {
                     return Err(OpError::InvalidCoresetTopP);
                 }
             }
+            TensorOp::RmsNormZeroCentered {
+                input,
+                scale,
+                epsilon,
+            } => {
+                if input.layout().shape().is_empty() {
+                    return Err(OpError::InvalidRank);
+                }
+                let width = input.layout().shape().last().copied().unwrap_or(0);
+                if scale.layout().shape() != [width] {
+                    return Err(OpError::ScaleMismatch);
+                }
+                if !epsilon.is_finite() || *epsilon < 0.0 {
+                    return Err(OpError::InvalidEpsilon);
+                }
+            }
+            TensorOp::RotaryEmbedPartial { input, cos, sin } => {
+                let shape = input.layout().shape();
+                if shape.len() != 3 || shape[0] == 0 || shape[1] == 0 || shape[2] == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                let table = cos.layout().shape();
+                if table.len() != 2
+                    || table[0] != shape[0]
+                    || table[1] == 0
+                    || table[1] % 2 != 0
+                    || table[1] > shape[2]
+                    || sin.layout().shape() != table
+                {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask,
+                scale,
+            } => {
+                let query_shape = query.layout().shape();
+                let key_shape = key.layout().shape();
+                let value_shape = value.layout().shape();
+                if query_shape.len() != 3 || key_shape.len() != 3 || value_shape.len() != 3 {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if key_shape != value_shape || key_shape[2] != query_shape[2] {
+                    return Err(OpError::ShapeMismatch);
+                }
+                if query_shape[1] == 0 || key_shape[1] == 0 || query_shape[1] % key_shape[1] != 0 {
+                    return Err(OpError::InvalidHeadConfiguration(format!(
+                        "heads {} must be a non-zero multiple of kv_heads {}",
+                        query_shape[1], key_shape[1]
+                    )));
+                }
+                if !scale.is_finite() || *scale == 0.0 {
+                    return Err(OpError::InvalidAttentionScale);
+                }
+                if let Some(mask) = *mask {
+                    if mask.layout().shape() != [query_shape[0], key_shape[0]] {
+                        return Err(OpError::ShapeMismatch);
+                    }
+                }
+            }
+            TensorOp::AttentionOutputGate { attention, gate } => {
+                if attention.layout().shape() != gate.layout().shape()
+                    || attention.layout().numel() == 0
+                {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::Sigmoid { input } => {
+                // Rank-0 scalar tensors are valid (numel=1), but empty tensors
+                // cannot be launched by the CUDA kernel.
+                if input.layout().numel() == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
+            TensorOp::Mul { lhs, rhs } => {
+                if lhs.layout().shape() != rhs.layout().shape() || lhs.layout().numel() == 0 {
+                    return Err(OpError::ShapeMismatch);
+                }
+            }
         }
         let output_dtype = match self {
             TensorOp::Widen { .. } => DType::F32,
@@ -1323,6 +1513,34 @@ pub enum ShapeSignature {
         coreset_top_p: f32,
         preview: bool,
     },
+    RmsNormZeroCentered {
+        rows: usize,
+        width: usize,
+        epsilon: f32,
+    },
+    RotaryEmbedPartial {
+        tokens: usize,
+        heads: usize,
+        head_dim: usize,
+        rotary_dim: usize,
+    },
+    AttentionFp32Scores {
+        query_tokens: usize,
+        key_tokens: usize,
+        heads: usize,
+        kv_heads: usize,
+        head_dim: usize,
+        masked: bool,
+    },
+    AttentionOutputGate {
+        numel: usize,
+    },
+    Sigmoid {
+        numel: usize,
+    },
+    Mul {
+        numel: usize,
+    },
 }
 
 /// CUDA grid limits for the launch configurations used by the Claymore kernels.
@@ -1490,6 +1708,26 @@ fn cuda_grid_limit(signature: ShapeSignature) -> Option<UnsupportedReason> {
             }
             (batch_size, 1)
         }
+        ShapeSignature::RmsNormZeroCentered { rows, .. } => (rows, 1),
+        ShapeSignature::RotaryEmbedPartial { tokens, heads, .. } => (heads, tokens),
+        ShapeSignature::AttentionFp32Scores {
+            query_tokens,
+            key_tokens,
+            heads,
+            ..
+        } => {
+            if let Some(refusal) = kernel_constraint(
+                "attention_key_tokens",
+                key_tokens,
+                CLOVER_MAX_ATTENTION_KEYS,
+            ) {
+                return Some(refusal);
+            }
+            (heads, query_tokens)
+        }
+        ShapeSignature::AttentionOutputGate { numel } => (numel.div_ceil(256), 1),
+        ShapeSignature::Sigmoid { numel } => (numel.div_ceil(256), 1),
+        ShapeSignature::Mul { numel } => (numel.div_ceil(256), 1),
     };
     if grid_x > CUDA_GRID_X_MAX {
         return Some(UnsupportedReason::LaunchLimit {
@@ -1703,6 +1941,48 @@ impl TensorOp<'_> {
                 coreset: *coreset_enabled,
                 coreset_top_p: *coreset_top_p,
                 preview: *preview,
+            },
+            TensorOp::RmsNormZeroCentered { input, epsilon, .. } => {
+                let width = input.layout().shape().last().copied().unwrap_or(0);
+                ShapeSignature::RmsNormZeroCentered {
+                    rows: input.layout().numel().checked_div(width).unwrap_or(0),
+                    width,
+                    epsilon: *epsilon,
+                }
+            }
+            TensorOp::RotaryEmbedPartial { input, cos, .. } => {
+                let shape = input.layout().shape();
+                ShapeSignature::RotaryEmbedPartial {
+                    tokens: shape[0],
+                    heads: shape[1],
+                    head_dim: shape[2],
+                    rotary_dim: cos.layout().shape()[1],
+                }
+            }
+            TensorOp::AttentionFp32Scores {
+                query, key, mask, ..
+            } => {
+                let query_shape = query.layout().shape();
+                let key_shape = key.layout().shape();
+                ShapeSignature::AttentionFp32Scores {
+                    query_tokens: query_shape[0],
+                    key_tokens: key_shape[0],
+                    heads: query_shape[1],
+                    kv_heads: key_shape[1],
+                    head_dim: query_shape[2],
+                    masked: mask.is_some(),
+                }
+            }
+            TensorOp::AttentionOutputGate { attention, .. } => {
+                ShapeSignature::AttentionOutputGate {
+                    numel: attention.layout().numel(),
+                }
+            }
+            TensorOp::Sigmoid { input } => ShapeSignature::Sigmoid {
+                numel: input.layout().numel(),
+            },
+            TensorOp::Mul { lhs, .. } => ShapeSignature::Mul {
+                numel: lhs.layout().numel(),
             },
         }
     }
@@ -2243,7 +2523,7 @@ impl CpuReferenceBackend {
     }
 }
 
-const CPU_OPS: [OpSupport; 44] = {
+const CPU_OPS: [OpSupport; 56] = {
     const fn entry(kind: OpKind, dtype: DType) -> OpSupport {
         OpSupport {
             kind,
@@ -2310,6 +2590,19 @@ const CPU_OPS: [OpSupport; 44] = {
         entry(OpKind::RmsNormSiluGate, DType::BF16),
         entry(OpKind::SiluMulUp, DType::F32),
         entry(OpKind::SiluMulUp, DType::BF16),
+        // Clover tensor-dtype-preserving primitives.
+        entry(OpKind::RmsNormZeroCentered, DType::F32),
+        entry(OpKind::RmsNormZeroCentered, DType::BF16),
+        entry(OpKind::RotaryEmbedPartial, DType::F32),
+        entry(OpKind::RotaryEmbedPartial, DType::BF16),
+        entry(OpKind::AttentionFp32Scores, DType::F32),
+        entry(OpKind::AttentionFp32Scores, DType::BF16),
+        entry(OpKind::AttentionOutputGate, DType::F32),
+        entry(OpKind::AttentionOutputGate, DType::BF16),
+        entry(OpKind::Sigmoid, DType::F32),
+        entry(OpKind::Sigmoid, DType::BF16),
+        entry(OpKind::Mul, DType::F32),
+        entry(OpKind::Mul, DType::BF16),
     ]
 };
 
@@ -2500,6 +2793,33 @@ impl TensorComputeBackend for CpuReferenceBackend {
                 *coreset_top_p,
                 *preview,
             ),
+            TensorOp::RmsNormZeroCentered {
+                input,
+                scale,
+                epsilon,
+            } => ops::rms_norm_zero_centered(&self.device, input, scale, *epsilon),
+            TensorOp::RotaryEmbedPartial { input, cos, sin } => {
+                crate::diffusion::rotary_embed_partial(&self.device, input, cos, sin)
+            }
+            TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask,
+                scale,
+            } => crate::diffusion::attention_fp32_scores(
+                &self.device,
+                query,
+                key,
+                value,
+                *mask,
+                *scale,
+            ),
+            TensorOp::AttentionOutputGate { attention, gate } => {
+                crate::diffusion::attention_output_gate(&self.device, attention, gate)
+            }
+            TensorOp::Sigmoid { input } => crate::activations::sigmoid(&self.device, input),
+            TensorOp::Mul { lhs, rhs } => ops::mul(&self.device, lhs, rhs),
         }
     }
 }
@@ -3442,6 +3762,260 @@ mod tests {
     }
 
     #[test]
+    fn clover_new_operations_expose_signatures_and_typed_refusals() {
+        let device = CpuDevice::new();
+        let f32_tensor = |shape: Vec<usize>, values: &[f32]| {
+            let mut bytes = Vec::new();
+            for value in values {
+                bytes.extend_from_slice(&value.to_ne_bytes());
+            }
+            let mut storage = device
+                .allocate(MemoryTier::Host, bytes.len() as u64)
+                .unwrap();
+            device.write(storage.as_mut(), 0, &bytes).unwrap();
+            Tensor::new(storage, shape, DType::F32).unwrap()
+        };
+
+        // RmsNormZeroCentered: signature and scale/epsilon refusals.
+        let input = f32_tensor(vec![2, 3], &[1.0; 6]);
+        let scale = f32_tensor(vec![3], &[0.5; 3]);
+        let op = TensorOp::RmsNormZeroCentered {
+            input: &input,
+            scale: &scale,
+            epsilon: 1e-6,
+        };
+        assert_eq!(op.kind(), OpKind::RmsNormZeroCentered);
+        assert_eq!(op.kind().name(), "rms_norm_zero_centered");
+        assert_eq!(op.output_shape(), Ok(vec![2, 3]));
+        assert_eq!(
+            op.shape_signature(),
+            ShapeSignature::RmsNormZeroCentered {
+                rows: 2,
+                width: 3,
+                epsilon: 1e-6,
+            }
+        );
+        let bad_scale = f32_tensor(vec![2], &[0.5; 2]);
+        assert_eq!(
+            TensorOp::RmsNormZeroCentered {
+                input: &input,
+                scale: &bad_scale,
+                epsilon: 1e-6,
+            }
+            .validate(),
+            Err(OpError::ScaleMismatch)
+        );
+        assert_eq!(
+            TensorOp::RmsNormZeroCentered {
+                input: &input,
+                scale: &scale,
+                epsilon: f32::NAN,
+            }
+            .validate(),
+            Err(OpError::InvalidEpsilon)
+        );
+
+        // RotaryEmbedPartial: the rotary width comes from the cosine table.
+        let rope = f32_tensor(vec![2, 2, 4], &[0.0; 16]);
+        let cos = f32_tensor(vec![2, 2], &[0.0; 4]);
+        let sin = f32_tensor(vec![2, 2], &[0.0; 4]);
+        let op = TensorOp::RotaryEmbedPartial {
+            input: &rope,
+            cos: &cos,
+            sin: &sin,
+        };
+        assert_eq!(op.kind(), OpKind::RotaryEmbedPartial);
+        assert_eq!(
+            op.shape_signature(),
+            ShapeSignature::RotaryEmbedPartial {
+                tokens: 2,
+                heads: 2,
+                head_dim: 4,
+                rotary_dim: 2,
+            }
+        );
+        // Odd rotary width is refused.
+        let odd_cos = f32_tensor(vec![2, 3], &[0.0; 6]);
+        let odd_sin = f32_tensor(vec![2, 3], &[0.0; 6]);
+        assert_eq!(
+            TensorOp::RotaryEmbedPartial {
+                input: &rope,
+                cos: &odd_cos,
+                sin: &odd_sin,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+        // A rotary width wider than the head is refused.
+        let wide_cos = f32_tensor(vec![2, 6], &[0.0; 12]);
+        let wide_sin = f32_tensor(vec![2, 6], &[0.0; 12]);
+        assert_eq!(
+            TensorOp::RotaryEmbedPartial {
+                input: &rope,
+                cos: &wide_cos,
+                sin: &wide_sin,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+
+        // AttentionFp32Scores: shape signature and head/scale refusals.
+        let query = f32_tensor(vec![2, 4, 8], &[0.0; 64]);
+        let key = f32_tensor(vec![3, 2, 8], &[0.0; 48]);
+        let value = f32_tensor(vec![3, 2, 8], &[0.0; 48]);
+        let op = TensorOp::AttentionFp32Scores {
+            query: &query,
+            key: &key,
+            value: &value,
+            mask: None,
+            scale: 0.125,
+        };
+        assert_eq!(op.kind(), OpKind::AttentionFp32Scores);
+        assert_eq!(
+            op.shape_signature(),
+            ShapeSignature::AttentionFp32Scores {
+                query_tokens: 2,
+                key_tokens: 3,
+                heads: 4,
+                kv_heads: 2,
+                head_dim: 8,
+                masked: false,
+            }
+        );
+        // heads must be a multiple of kv_heads.
+        let odd_heads = f32_tensor(vec![2, 3, 8], &[0.0; 48]);
+        assert!(matches!(
+            TensorOp::AttentionFp32Scores {
+                query: &odd_heads,
+                key: &key,
+                value: &value,
+                mask: None,
+                scale: 0.125,
+            }
+            .validate(),
+            Err(OpError::InvalidHeadConfiguration(_))
+        ));
+        // A non-finite scale is refused.
+        assert_eq!(
+            TensorOp::AttentionFp32Scores {
+                query: &query,
+                key: &key,
+                value: &value,
+                mask: None,
+                scale: f32::NAN,
+            }
+            .validate(),
+            Err(OpError::InvalidAttentionScale)
+        );
+        // The mask slot stays explicitly F32.
+        let mask = f32_tensor(vec![2, 3], &[0.0; 6]);
+        assert!(TensorOp::AttentionFp32Scores {
+            query: &query,
+            key: &key,
+            value: &value,
+            mask: Some(&mask),
+            scale: 0.125,
+        }
+        .validate()
+        .is_ok());
+        let bf16_mask = bf16_host_tensor(&device, vec![2, 3], &[0; 6]);
+        assert_eq!(
+            TensorOp::AttentionFp32Scores {
+                query: &query,
+                key: &key,
+                value: &value,
+                mask: Some(&bf16_mask),
+                scale: 0.125,
+            }
+            .validate(),
+            Err(OpError::IndexDTypeMismatch)
+        );
+
+        // The CUDA grid rules bound the Clover attention windows.
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::AttentionFp32Scores {
+                query_tokens: 1,
+                key_tokens: CLOVER_MAX_ATTENTION_KEYS,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            None
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::AttentionFp32Scores {
+                query_tokens: 1,
+                key_tokens: CLOVER_MAX_ATTENTION_KEYS + 1,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            Some(UnsupportedReason::KernelConstraint {
+                constraint: "attention_key_tokens",
+                value: CLOVER_MAX_ATTENTION_KEYS + 1,
+                maximum: CLOVER_MAX_ATTENTION_KEYS,
+            })
+        );
+        assert_eq!(
+            cuda_grid_limit(ShapeSignature::AttentionFp32Scores {
+                query_tokens: CUDA_GRID_Y_MAX + 1,
+                key_tokens: 1,
+                heads: 1,
+                kv_heads: 1,
+                head_dim: 64,
+                masked: false,
+            }),
+            Some(UnsupportedReason::LaunchLimit {
+                axis: "y",
+                blocks: CUDA_GRID_Y_MAX + 1,
+                maximum: CUDA_GRID_Y_MAX,
+            })
+        );
+
+        // AttentionOutputGate, Sigmoid and Mul.
+        let gate = f32_tensor(vec![2, 3], &[0.0; 6]);
+        let op = TensorOp::AttentionOutputGate {
+            attention: &input,
+            gate: &gate,
+        };
+        assert_eq!(op.kind(), OpKind::AttentionOutputGate);
+        assert_eq!(
+            op.shape_signature(),
+            ShapeSignature::AttentionOutputGate { numel: 6 }
+        );
+        assert_eq!(
+            TensorOp::AttentionOutputGate {
+                attention: &input,
+                gate: &scale,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+
+        let op = TensorOp::Sigmoid { input: &input };
+        assert_eq!(op.kind(), OpKind::Sigmoid);
+        assert_eq!(op.shape_signature(), ShapeSignature::Sigmoid { numel: 6 });
+        assert_eq!(op.output_shape(), Ok(vec![2, 3]));
+
+        let op = TensorOp::Mul {
+            lhs: &input,
+            rhs: &input,
+        };
+        assert_eq!(op.kind(), OpKind::Mul);
+        assert_eq!(op.shape_signature(), ShapeSignature::Mul { numel: 6 });
+        assert_eq!(
+            TensorOp::Mul {
+                lhs: &input,
+                rhs: &scale,
+            }
+            .validate(),
+            Err(OpError::ShapeMismatch)
+        );
+    }
+
+    #[test]
     fn contract_rejects_non_contiguous_and_mixed_devices() {
         let first = CpuDevice::new();
         let second = CpuDevice::new();
@@ -3468,5 +4042,72 @@ mod tests {
             dispatcher().0.plan(&request).unwrap_err(),
             DispatchError::Contract(OpError::MixedDevices)
         );
+    }
+
+    #[test]
+    fn m11_6_forward_ops_match_their_cpu_reference_values() {
+        let (dispatcher, device) = dispatcher();
+
+        let input = host_tensor(&device, vec![1, 2], &[3.0, 4.0]);
+        let scale = host_tensor(&device, vec![2], &[0.5, -0.5]);
+        let normalized = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::RmsNormZeroCentered {
+                input: &input,
+                scale: &scale,
+                epsilon: 0.0,
+            }))
+            .unwrap();
+        let normalized = f32_values(&device, &normalized);
+        let inv_rms = 1.0f32 / (12.5f32).sqrt();
+        assert!((normalized[0] - 3.0 * inv_rms * 1.5).abs() < 1e-6);
+        assert!((normalized[1] - 4.0 * inv_rms * 0.5).abs() < 1e-6);
+
+        let attention = host_tensor(&device, vec![2], &[2.0, -4.0]);
+        let gate = host_tensor(&device, vec![2], &[0.0, 3.0f32.ln()]);
+        let gated = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::AttentionOutputGate {
+                attention: &attention,
+                gate: &gate,
+            }))
+            .unwrap();
+        let gated = f32_values(&device, &gated);
+        assert!((gated[0] - 1.0).abs() < 1e-6);
+        assert!((gated[1] + 3.0).abs() < 1e-6);
+
+        let sigmoid = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::Sigmoid { input: &gate }))
+            .unwrap();
+        let sigmoid = f32_values(&device, &sigmoid);
+        assert!((sigmoid[0] - 0.5).abs() < 1e-6);
+        assert!((sigmoid[1] - 0.75).abs() < 1e-6);
+
+        let rhs = host_tensor(&device, vec![2], &[3.0, 0.5]);
+        let product = dispatcher
+            .execute(&ExecutionRequest::new(TensorOp::Mul {
+                lhs: &attention,
+                rhs: &rhs,
+            }))
+            .unwrap();
+        assert_eq!(f32_values(&device, &product), [6.0, -2.0]);
+    }
+
+    #[test]
+    fn m11_6_tensor_contract_prevents_empty_launch_dimensions_but_allows_scalars() {
+        let device = CpuDevice::new();
+        let mut storage = device.allocate(MemoryTier::Host, 4).unwrap();
+        device.write(storage.as_mut(), 0, &[0; 4]).unwrap();
+        assert!(
+            Tensor::new(storage, vec![1, 0], DType::F32).is_err(),
+            "zero-sized dimensions must be rejected before tensor ops reach dispatch"
+        );
+
+        let scalar = host_tensor(&device, vec![], &[0.0]);
+        assert!(TensorOp::Sigmoid { input: &scalar }.validate().is_ok());
+        assert!(TensorOp::Mul {
+            lhs: &scalar,
+            rhs: &scalar,
+        }
+        .validate()
+        .is_ok());
     }
 }

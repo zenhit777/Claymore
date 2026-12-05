@@ -1,4 +1,4 @@
-//! Hardware differential validation of the M11.5 Clover primitives.
+//! Hardware differential validation of the M11.5 and M11.6 Clover operations.
 //!
 //! These tests require a real NVIDIA driver and device. They are ignored by
 //! default so CI stays hardware-independent. Run them with:
@@ -10,7 +10,7 @@
 //!   --test hardware_m11_5_clover_primitives -- --ignored --test-threads=1 --nocapture
 //! ```
 //!
-//! M11.5 declares the differential tolerance BEFORE the campaign: every Clover
+//! M11.5 and M11.6 declare the differential tolerance BEFORE the campaign: every Clover
 //! op must match the CPU reference bit-exact (0 ULP) for every FP32 output
 //! word that is not NaN; where both sides are NaN the comparison requires
 //! NaN-on-both-sides and discloses the count (payload/sign not compared —
@@ -33,8 +33,10 @@
 //! `common::assert_bits_eq` (strict word equality except NaN-on-both-sides,
 //! with the count disclosed on stdout per comparison); BF16-dtype output
 //! regions go through `common::assert_bf16_words_eq`, which is strict with no
-//! exception. Only `RmsNormSiluGate` and `SiluMulUp` carry a BF16 tensor
-//! dtype; the GDN and router outputs are FP32 tensors by contract (a GDN
+//! exception. Storage-dtype-preserving operations (`RmsNormSiluGate`, `SiluMulUp`, partial
+//! RoPE, FP32-score attention, zero-centered RMSNorm, attention output gate,
+//! sigmoid and multiplication) support BF16 as well as F32 where declared;
+//! the GDN and router outputs are FP32 tensors by contract (a GDN
 //! `GdnOutputDType::BF16` rounding is materialized as an exact-widened FP32
 //! word) and are compared as 32-bit words.
 //!
@@ -55,10 +57,11 @@ mod cuda {
     use claymore_device::{CpuDevice, DType, Device};
     use claymore_memory::CUDA_BACKEND_NAME;
     use claymore_tensor::{
-        block_conv_silu, block_preview, causal_conv_silu, gdn_gates, recurrent_commit,
-        rms_norm_silu_gate, router_top_k_clover, silu_mul_up, Bf16, CpuReferenceBackend,
-        ExecutionRequest, GdnDimensions, GdnOutputDType, Tensor, TensorDispatcher, TensorLayout,
-        TensorOp,
+        attention_fp32_scores, attention_output_gate, block_conv_silu, block_preview,
+        causal_conv_silu, gdn_gates, mul, recurrent_commit, rms_norm_silu_gate,
+        rms_norm_zero_centered, rotary_embed_partial, router_top_k_clover, sigmoid, silu_mul_up,
+        Bf16, CpuReferenceBackend, ExecutionRequest, GdnDimensions, GdnOutputDType, Tensor,
+        TensorDispatcher, TensorLayout, TensorOp,
     };
 
     /// Epsilon for every `RmsNormSiluGate` case: the contract's reference
@@ -1137,6 +1140,513 @@ mod cuda {
         }
     }
 
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    fn hw_m11_6_01_rotary_embed_partial() {
+        let _serial = common::serial();
+        let cpu = common::cpu();
+        let memory = common::memory();
+        let dispatcher = common::dispatcher(&memory);
+
+        // The rotary prefix is even and strictly smaller than the head width,
+        // so the unrotated tail is exercised too.
+        for &(tokens, heads, head_dim, rotary_dim) in &[
+            (1usize, 1usize, 8usize, 2usize),
+            (5usize, 3usize, 16usize, 8usize),
+        ] {
+            let input: Vec<f32> = (0..tokens * heads * head_dim)
+                .map(|index| ramp(index + 3, 17, 0.375) + 0.0625)
+                .collect();
+            let cos: Vec<f32> = (0..tokens * rotary_dim)
+                .map(|index| ramp(index + 1, 7, 0.25) + 0.5)
+                .collect();
+            let sin: Vec<f32> = (0..tokens * rotary_dim)
+                .map(|index| ramp(index + 5, 11, 0.25) - 0.5)
+                .collect();
+
+            let f32_expected = common::values(
+                &cpu,
+                &rotary_embed_partial(
+                    &cpu,
+                    &common::f32_tensor(&cpu, vec![tokens, heads, head_dim], &input),
+                    &common::f32_tensor(&cpu, vec![tokens, rotary_dim], &cos),
+                    &common::f32_tensor(&cpu, vec![tokens, rotary_dim], &sin),
+                )
+                .unwrap(),
+            );
+            let f32_words_got = common::run_f32(
+                &memory,
+                &dispatcher,
+                TensorOp::RotaryEmbedPartial {
+                    input: &memory
+                        .upload_f32(vec![tokens, heads, head_dim], &input)
+                        .unwrap(),
+                    cos: &memory.upload_f32(vec![tokens, rotary_dim], &cos).unwrap(),
+                    sin: &memory.upload_f32(vec![tokens, rotary_dim], &sin).unwrap(),
+                },
+            );
+            common::assert_bits_eq(
+                &f32_words_got,
+                &f32_words(&f32_expected),
+                &format!("rotary_embed_partial tokens={tokens} heads={heads} head_dim={head_dim} rotary_dim={rotary_dim} dtype=F32"),
+            );
+
+            let input_bf16: Vec<Bf16> = input.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let cos_bf16: Vec<Bf16> = cos.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let sin_bf16: Vec<Bf16> = sin.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let bf16_expected = common::bf16_values(
+                &cpu,
+                &rotary_embed_partial(
+                    &cpu,
+                    &common::bf16_tensor(&cpu, vec![tokens, heads, head_dim], &input_bf16),
+                    &common::bf16_tensor(&cpu, vec![tokens, rotary_dim], &cos_bf16),
+                    &common::bf16_tensor(&cpu, vec![tokens, rotary_dim], &sin_bf16),
+                )
+                .unwrap(),
+            );
+            let bf16_words_got = common::run_bf16(
+                &memory,
+                &dispatcher,
+                TensorOp::RotaryEmbedPartial {
+                    input: &memory
+                        .upload_bf16(vec![tokens, heads, head_dim], &input_bf16)
+                        .unwrap(),
+                    cos: &memory
+                        .upload_bf16(vec![tokens, rotary_dim], &cos_bf16)
+                        .unwrap(),
+                    sin: &memory
+                        .upload_bf16(vec![tokens, rotary_dim], &sin_bf16)
+                        .unwrap(),
+                },
+            );
+            common::assert_bf16_words_eq(
+                &bf16_words_got,
+                &common::bf16_words(&bf16_expected),
+                &format!("rotary_embed_partial tokens={tokens} heads={heads} head_dim={head_dim} rotary_dim={rotary_dim} dtype=BF16"),
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    fn hw_m11_6_02_attention_fp32_scores() {
+        let _serial = common::serial();
+        let cpu = common::cpu();
+        let memory = common::memory();
+        let dispatcher = common::dispatcher(&memory);
+
+        // Grouped-query attention: heads must be a multiple of kv_heads.
+        for &(query_tokens, key_tokens, heads, kv_heads, head_dim, masked) in &[
+            (1usize, 4usize, 2usize, 1usize, 8usize, false),
+            (3usize, 5usize, 4usize, 2usize, 16usize, true),
+        ] {
+            let query: Vec<f32> = (0..query_tokens * heads * head_dim)
+                .map(|index| ramp(index + 3, 17, 0.375) + 0.0625)
+                .collect();
+            let key: Vec<f32> = (0..key_tokens * kv_heads * head_dim)
+                .map(|index| ramp(index + 7, 13, 0.25) - 0.125)
+                .collect();
+            let value: Vec<f32> = (0..key_tokens * kv_heads * head_dim)
+                .map(|index| ramp(index + 11, 19, 0.375) + 0.25)
+                .collect();
+            let mask: Vec<f32> = (0..query_tokens * key_tokens)
+                .map(|index| match index % 4 {
+                    0 => f32::NEG_INFINITY,
+                    _ => 0.0,
+                })
+                .collect();
+            let scale = 0.125f32;
+
+            let cpu_mask = if masked {
+                Some(common::f32_tensor(
+                    &cpu,
+                    vec![query_tokens, key_tokens],
+                    &mask,
+                ))
+            } else {
+                None
+            };
+            let f32_expected = common::values(
+                &cpu,
+                &attention_fp32_scores(
+                    &cpu,
+                    &common::f32_tensor(&cpu, vec![query_tokens, heads, head_dim], &query),
+                    &common::f32_tensor(&cpu, vec![key_tokens, kv_heads, head_dim], &key),
+                    &common::f32_tensor(&cpu, vec![key_tokens, kv_heads, head_dim], &value),
+                    cpu_mask.as_ref(),
+                    scale,
+                )
+                .unwrap(),
+            );
+            let device_mask = if masked {
+                Some(
+                    memory
+                        .upload_f32(vec![query_tokens, key_tokens], &mask)
+                        .unwrap(),
+                )
+            } else {
+                None
+            };
+            let f32_words_got = common::run_f32(
+                &memory,
+                &dispatcher,
+                TensorOp::AttentionFp32Scores {
+                    query: &memory
+                        .upload_f32(vec![query_tokens, heads, head_dim], &query)
+                        .unwrap(),
+                    key: &memory
+                        .upload_f32(vec![key_tokens, kv_heads, head_dim], &key)
+                        .unwrap(),
+                    value: &memory
+                        .upload_f32(vec![key_tokens, kv_heads, head_dim], &value)
+                        .unwrap(),
+                    mask: device_mask.as_ref(),
+                    scale,
+                },
+            );
+            common::assert_bits_eq(
+                &f32_words_got,
+                &f32_words(&f32_expected),
+                &format!("attention_fp32_scores masked={masked} dtype=F32"),
+            );
+
+            let query_bf16: Vec<Bf16> = query.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let key_bf16: Vec<Bf16> = key.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let value_bf16: Vec<Bf16> = value.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let cpu_mask_bf16 = if masked {
+                Some(common::f32_tensor(
+                    &cpu,
+                    vec![query_tokens, key_tokens],
+                    &mask,
+                ))
+            } else {
+                None
+            };
+            let bf16_expected = common::bf16_values(
+                &cpu,
+                &attention_fp32_scores(
+                    &cpu,
+                    &common::bf16_tensor(&cpu, vec![query_tokens, heads, head_dim], &query_bf16),
+                    &common::bf16_tensor(&cpu, vec![key_tokens, kv_heads, head_dim], &key_bf16),
+                    &common::bf16_tensor(&cpu, vec![key_tokens, kv_heads, head_dim], &value_bf16),
+                    cpu_mask_bf16.as_ref(),
+                    scale,
+                )
+                .unwrap(),
+            );
+            let device_mask_bf16 = if masked {
+                Some(
+                    memory
+                        .upload_f32(vec![query_tokens, key_tokens], &mask)
+                        .unwrap(),
+                )
+            } else {
+                None
+            };
+            let bf16_words_got = common::run_bf16(
+                &memory,
+                &dispatcher,
+                TensorOp::AttentionFp32Scores {
+                    query: &memory
+                        .upload_bf16(vec![query_tokens, heads, head_dim], &query_bf16)
+                        .unwrap(),
+                    key: &memory
+                        .upload_bf16(vec![key_tokens, kv_heads, head_dim], &key_bf16)
+                        .unwrap(),
+                    value: &memory
+                        .upload_bf16(vec![key_tokens, kv_heads, head_dim], &value_bf16)
+                        .unwrap(),
+                    mask: device_mask_bf16.as_ref(),
+                    scale,
+                },
+            );
+            common::assert_bf16_words_eq(
+                &bf16_words_got,
+                &common::bf16_words(&bf16_expected),
+                &format!("attention_fp32_scores masked={masked} dtype=BF16"),
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    // M11.6-only forward operations; kept in the shared Clover hardware suite.
+    fn hw_m11_6_03_rms_norm_zero_centered() {
+        let _serial = common::serial();
+        let cpu = common::cpu();
+        let memory = common::memory();
+        let dispatcher = common::dispatcher(&memory);
+
+        for shape in [vec![3usize, 5usize], vec![1usize, 1usize]] {
+            let numel = shape[0] * shape[1];
+            let width = shape[1];
+            let input: Vec<f32> = (0..numel)
+                .map(|index| ramp(index + 3, 17, 0.375) + 0.0625)
+                .collect();
+            let weight: Vec<f32> = (0..width)
+                .map(|index| ramp(index, 11, 0.25) - 0.5)
+                .collect();
+
+            let f32_expected = common::values(
+                &cpu,
+                &rms_norm_zero_centered(
+                    &cpu,
+                    &common::f32_tensor(&cpu, shape.clone(), &input),
+                    &common::f32_tensor(&cpu, vec![width], &weight),
+                    RMS_EPSILON,
+                )
+                .unwrap(),
+            );
+            let f32_words_got = common::run_f32(
+                &memory,
+                &dispatcher,
+                TensorOp::RmsNormZeroCentered {
+                    input: &memory.upload_f32(shape.clone(), &input).unwrap(),
+                    scale: &memory.upload_f32(vec![width], &weight).unwrap(),
+                    epsilon: RMS_EPSILON,
+                },
+            );
+            common::assert_bits_eq(
+                &f32_words_got,
+                &f32_words(&f32_expected),
+                &format!("rms_norm_zero_centered shape={shape:?} dtype=F32"),
+            );
+
+            let input_bf16: Vec<Bf16> = input.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let weight_bf16: Vec<Bf16> =
+                weight.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let bf16_expected = common::bf16_values(
+                &cpu,
+                &rms_norm_zero_centered(
+                    &cpu,
+                    &common::bf16_tensor(&cpu, shape.clone(), &input_bf16),
+                    &common::bf16_tensor(&cpu, vec![width], &weight_bf16),
+                    RMS_EPSILON,
+                )
+                .unwrap(),
+            );
+            let bf16_words_got = common::run_bf16(
+                &memory,
+                &dispatcher,
+                TensorOp::RmsNormZeroCentered {
+                    input: &memory.upload_bf16(shape.clone(), &input_bf16).unwrap(),
+                    scale: &memory.upload_bf16(vec![width], &weight_bf16).unwrap(),
+                    epsilon: RMS_EPSILON,
+                },
+            );
+            common::assert_bf16_words_eq(
+                &bf16_words_got,
+                &common::bf16_words(&bf16_expected),
+                &format!("rms_norm_zero_centered shape={shape:?} dtype=BF16"),
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    fn hw_m11_6_04_attention_output_gate() {
+        let _serial = common::serial();
+        let cpu = common::cpu();
+        let memory = common::memory();
+        let dispatcher = common::dispatcher(&memory);
+
+        for shape in [vec![1usize, 1usize], vec![4usize, 6usize]] {
+            let numel = shape[0] * shape[1];
+            let attention: Vec<f32> = (0..numel)
+                .map(|index| ramp(index + 2, 19, 0.25) + 0.375)
+                .collect();
+            let gate: Vec<f32> = (0..numel)
+                .map(|index| match index % 9 {
+                    0 => f32::INFINITY,
+                    1 => f32::NEG_INFINITY,
+                    2 => f32::NAN,
+                    3 => -1.0e4,
+                    _ => ramp(index + 5, 23, 0.5) - 0.125,
+                })
+                .collect();
+
+            let f32_expected = common::values(
+                &cpu,
+                &attention_output_gate(
+                    &cpu,
+                    &common::f32_tensor(&cpu, shape.clone(), &attention),
+                    &common::f32_tensor(&cpu, shape.clone(), &gate),
+                )
+                .unwrap(),
+            );
+            let f32_words_got = common::run_f32(
+                &memory,
+                &dispatcher,
+                TensorOp::AttentionOutputGate {
+                    attention: &memory.upload_f32(shape.clone(), &attention).unwrap(),
+                    gate: &memory.upload_f32(shape.clone(), &gate).unwrap(),
+                },
+            );
+            common::assert_bits_eq(
+                &f32_words_got,
+                &f32_words(&f32_expected),
+                &format!("attention_output_gate shape={shape:?} dtype=F32"),
+            );
+
+            let attention_bf16: Vec<Bf16> = attention
+                .iter()
+                .map(|value| Bf16::from_f32(*value))
+                .collect();
+            let gate_bf16: Vec<Bf16> = gate.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let bf16_expected = common::bf16_values(
+                &cpu,
+                &attention_output_gate(
+                    &cpu,
+                    &common::bf16_tensor(&cpu, shape.clone(), &attention_bf16),
+                    &common::bf16_tensor(&cpu, shape.clone(), &gate_bf16),
+                )
+                .unwrap(),
+            );
+            let bf16_words_got = common::run_bf16(
+                &memory,
+                &dispatcher,
+                TensorOp::AttentionOutputGate {
+                    attention: &memory.upload_bf16(shape.clone(), &attention_bf16).unwrap(),
+                    gate: &memory.upload_bf16(shape.clone(), &gate_bf16).unwrap(),
+                },
+            );
+            common::assert_bf16_words_eq(
+                &bf16_words_got,
+                &common::bf16_words(&bf16_expected),
+                &format!("attention_output_gate shape={shape:?} dtype=BF16"),
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    fn hw_m11_6_05_sigmoid() {
+        let _serial = common::serial();
+        let cpu = common::cpu();
+        let memory = common::memory();
+        let dispatcher = common::dispatcher(&memory);
+
+        for shape in [vec![1usize, 1usize], vec![8usize, 125usize]] {
+            let numel = shape[0] * shape[1];
+            let input: Vec<f32> = (0..numel)
+                .map(|index| match index % 9 {
+                    0 => f32::INFINITY,
+                    1 => f32::NEG_INFINITY,
+                    2 => f32::NAN,
+                    3 => -1.0e4,
+                    _ => ramp(index + 5, 23, 0.5) - 0.125,
+                })
+                .collect();
+
+            let f32_expected = common::values(
+                &cpu,
+                &sigmoid(&cpu, &common::f32_tensor(&cpu, shape.clone(), &input)).unwrap(),
+            );
+            let f32_words_got = common::run_f32(
+                &memory,
+                &dispatcher,
+                TensorOp::Sigmoid {
+                    input: &memory.upload_f32(shape.clone(), &input).unwrap(),
+                },
+            );
+            common::assert_bits_eq(
+                &f32_words_got,
+                &f32_words(&f32_expected),
+                &format!("sigmoid shape={shape:?} dtype=F32"),
+            );
+
+            let input_bf16: Vec<Bf16> = input.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let bf16_expected = common::bf16_values(
+                &cpu,
+                &sigmoid(&cpu, &common::bf16_tensor(&cpu, shape.clone(), &input_bf16)).unwrap(),
+            );
+            let bf16_words_got = common::run_bf16(
+                &memory,
+                &dispatcher,
+                TensorOp::Sigmoid {
+                    input: &memory.upload_bf16(shape.clone(), &input_bf16).unwrap(),
+                },
+            );
+            common::assert_bf16_words_eq(
+                &bf16_words_got,
+                &common::bf16_words(&bf16_expected),
+                &format!("sigmoid shape={shape:?} dtype=BF16"),
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    fn hw_m11_6_06_mul() {
+        let _serial = common::serial();
+        let cpu = common::cpu();
+        let memory = common::memory();
+        let dispatcher = common::dispatcher(&memory);
+
+        for shape in [vec![1usize, 1usize], vec![4usize, 6usize]] {
+            let numel = shape[0] * shape[1];
+            let lhs: Vec<f32> = (0..numel)
+                .map(|index| match index % 7 {
+                    0 => f32::MAX,
+                    1 => f32::MIN,
+                    2 => f32::NAN,
+                    _ => ramp(index + 2, 19, 0.25) + 0.375,
+                })
+                .collect();
+            let rhs: Vec<f32> = (0..numel)
+                .map(|index| ramp(index + 11, 13, 0.375) - 0.125)
+                .collect();
+
+            let f32_expected = common::values(
+                &cpu,
+                &mul(
+                    &cpu,
+                    &common::f32_tensor(&cpu, shape.clone(), &lhs),
+                    &common::f32_tensor(&cpu, shape.clone(), &rhs),
+                )
+                .unwrap(),
+            );
+            let f32_words_got = common::run_f32(
+                &memory,
+                &dispatcher,
+                TensorOp::Mul {
+                    lhs: &memory.upload_f32(shape.clone(), &lhs).unwrap(),
+                    rhs: &memory.upload_f32(shape.clone(), &rhs).unwrap(),
+                },
+            );
+            common::assert_bits_eq(
+                &f32_words_got,
+                &f32_words(&f32_expected),
+                &format!("mul shape={shape:?} dtype=F32"),
+            );
+
+            let lhs_bf16: Vec<Bf16> = lhs.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let rhs_bf16: Vec<Bf16> = rhs.iter().map(|value| Bf16::from_f32(*value)).collect();
+            let bf16_expected = common::bf16_values(
+                &cpu,
+                &mul(
+                    &cpu,
+                    &common::bf16_tensor(&cpu, shape.clone(), &lhs_bf16),
+                    &common::bf16_tensor(&cpu, shape.clone(), &rhs_bf16),
+                )
+                .unwrap(),
+            );
+            let bf16_words_got = common::run_bf16(
+                &memory,
+                &dispatcher,
+                TensorOp::Mul {
+                    lhs: &memory.upload_bf16(shape.clone(), &lhs_bf16).unwrap(),
+                    rhs: &memory.upload_bf16(shape.clone(), &rhs_bf16).unwrap(),
+                },
+            );
+            common::assert_bf16_words_eq(
+                &bf16_words_got,
+                &common::bf16_words(&bf16_expected),
+                &format!("mul shape={shape:?} dtype=BF16"),
+            );
+        }
+    }
+
     /// Deterministic Clover router logits with deliberate ties: the pattern
     /// repeats modulo 5 over the expert axis, so whole rows (and the selected
     /// top-k set inside them) are exact duplicates. All logits are finite: the
@@ -1553,8 +2063,8 @@ mod dispatch_refusals {
         AliasRule, BackendCapabilities, DispatchError, ExecutionRequest, GdnDimensions,
         GdnOutputDType, LayoutRequirement, OpError, OpKind, OpSupport, Tensor,
         TensorComputeBackend, TensorDispatcher, TensorLayout, TensorOp, UnsupportedReason,
-        CLOVER_MAX_EXPERTS, CLOVER_MAX_HEAD_DIM, CLOVER_MAX_KERNEL_WIDTH,
-        CLOVER_MAX_PREVIEW_TOKENS, CLOVER_MAX_TOP_K,
+        CLOVER_MAX_ATTENTION_KEYS, CLOVER_MAX_EXPERTS, CLOVER_MAX_HEAD_DIM,
+        CLOVER_MAX_KERNEL_WIDTH, CLOVER_MAX_PREVIEW_TOKENS, CLOVER_MAX_TOP_K,
     };
 
     /// Deterministic ramp with no RNG, matching the CUDA half of the file.
@@ -1590,7 +2100,7 @@ mod dispatch_refusals {
     /// Host tiers on purpose: a shape that satisfies every constraint must
     /// then refuse with `OperationNotImplemented`, which proves the
     /// `KernelConstraint` refusal is shape-specific rather than tier noise.
-    const FAKE_CUDA_CLOVER_OPS: [OpSupport; 8] = {
+    const FAKE_CUDA_CLOVER_OPS: [OpSupport; 14] = {
         const fn entry(kind: OpKind) -> OpSupport {
             OpSupport {
                 kind,
@@ -1610,6 +2120,12 @@ mod dispatch_refusals {
             entry(OpKind::RmsNormSiluGate),
             entry(OpKind::SiluMulUp),
             entry(OpKind::RouterTopKClover),
+            entry(OpKind::RmsNormZeroCentered),
+            entry(OpKind::RotaryEmbedPartial),
+            entry(OpKind::AttentionFp32Scores),
+            entry(OpKind::AttentionOutputGate),
+            entry(OpKind::Sigmoid),
+            entry(OpKind::Mul),
         ]
     };
 
@@ -1880,6 +2396,35 @@ mod dispatch_refusals {
                 }),
                 expectation(over, "clover_top_k", top_k, CLOVER_MAX_TOP_K),
                 &format!("router_top_k_clover top_k={top_k}"),
+            );
+        }
+
+        // --- AttentionFp32Scores: key-token window ---
+        for over in [false, true] {
+            let key_tokens = if over {
+                CLOVER_MAX_ATTENTION_KEYS + 1
+            } else {
+                CLOVER_MAX_ATTENTION_KEYS
+            };
+            let q_tensor = host_f32(&device, vec![1, 1, 1], &[0.25]);
+            let k_tensor = host_f32(&device, vec![key_tokens, 1, 1], &vec![0.25; key_tokens]);
+            let v_tensor = host_f32(&device, vec![key_tokens, 1, 1], &vec![0.5; key_tokens]);
+            assert_outcome(
+                &dispatcher,
+                &ExecutionRequest::new(TensorOp::AttentionFp32Scores {
+                    query: &q_tensor,
+                    key: &k_tensor,
+                    value: &v_tensor,
+                    mask: None,
+                    scale: 0.125,
+                }),
+                expectation(
+                    over,
+                    "attention_key_tokens",
+                    key_tokens,
+                    CLOVER_MAX_ATTENTION_KEYS,
+                ),
+                &format!("attention_fp32_scores key_tokens={key_tokens}"),
             );
         }
     }

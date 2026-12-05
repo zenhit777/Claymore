@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+cuda-driver = ["claymore-memory/cuda-driver"]
+
 [dependencies]
 claymore-checkpoint = { path = "../claymore-checkpoint" }
 claymore-core = { path = "../claymore-core" }

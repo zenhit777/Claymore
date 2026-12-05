@@ -100,6 +100,8 @@ pub enum CudaTensorError {
     UnsupportedDType,
     #[error("tensor storage is not a CUDA-managed buffer")]
     ForeignBuffer,
+    #[error("CUDA tensor release failed: {0}")]
+    ReleaseFailed(String),
     #[error("tensor inputs belong to a different CUDA memory owner")]
     ForeignOwner,
     #[error("CUDA tensor transfers require a contiguous layout")]
@@ -121,6 +123,18 @@ fn map_backend_error(error: CudaTensorError) -> OpError {
             reason: other.to_string(),
         },
     }
+}
+
+fn release_owned_buffer(
+    released: &mut bool,
+    release: impl FnOnce() -> Result<(), DeviceError>,
+) -> Result<(), DeviceError> {
+    if *released {
+        return Ok(());
+    }
+    release()?;
+    *released = true;
+    Ok(())
 }
 
 struct CudaTensorInner {
@@ -211,6 +225,21 @@ impl CudaTensorMemory {
         &self.inner.device_info
     }
 
+    /// Explicitly release a managed tensor while retaining its owner handle.
+    ///
+    /// Unlike relying on Drop, this method reports CUDA release failures and
+    /// leaves the tensor storage available for a later retry.
+    pub fn release_tensor(&self, tensor: &mut Tensor) -> Result<(), CudaTensorError> {
+        let buffer = managed_mut(tensor)?;
+        validate_tensor_owner(&buffer.inner, &self.inner)?;
+        if buffer.released {
+            return Ok(());
+        }
+        buffer
+            .release()
+            .map_err(|error| CudaTensorError::ReleaseFailed(error.to_string()))
+    }
+
     /// Identity of the policy/backend allocation backing a managed tensor.
     pub fn buffer_id(&self, tensor: &Tensor) -> Result<String, CudaTensorError> {
         let buffer = managed(tensor)?;
@@ -259,6 +288,12 @@ impl CudaTensorMemory {
         let id = self.inner.id("vram");
         let mut manager = self.inner.manager.borrow_mut();
         manager.allocate_device(id.clone(), bytes, self.inner.tick(), false)?;
+        // A live Tensor owns its VRAM allocation. Admission eviction must not
+        // invalidate that handle while it is still used by a later operation.
+        if let Err(error) = manager.pin_allocation(&id) {
+            let _ = manager.release(&id, self.inner.tick());
+            return Err(error.into());
+        }
         let storage = ManagedCudaBuffer {
             inner: Rc::clone(&self.inner),
             id,
@@ -268,6 +303,93 @@ impl CudaTensorMemory {
             released: false,
         };
         Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
+    }
+
+    /// Allocate an expert-cache tensor through the shared manager. Unlike a
+    /// transient tensor, its allocation is pinned against automatic eviction
+    /// for the entire lifetime of the returned Tensor owner.
+    pub fn allocate_expert_tensor(
+        &self,
+        shape: Vec<usize>,
+        dtype: DType,
+    ) -> Result<Tensor, CudaTensorError> {
+        if !matches!(dtype, DType::F32 | DType::BF16) {
+            return Err(CudaTensorError::UnsupportedDType);
+        }
+        let layout = TensorLayout::contiguous(shape, dtype)?;
+        let bytes =
+            u64::try_from(layout.span_bytes()).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
+        let id = self.inner.id("expert");
+        let mut manager = self.inner.manager.borrow_mut();
+        manager.allocate_device(id.clone(), bytes, self.inner.tick(), true)?;
+        if let Err(error) = manager.pin_allocation(&id) {
+            let _ = manager.release(&id, self.inner.tick());
+            return Err(error.into());
+        }
+        let storage = ManagedCudaBuffer {
+            inner: Rc::clone(&self.inner),
+            id,
+            len: layout.span_bytes(),
+            device_id: self.inner.device_id.clone(),
+            instance_id: self.inner.instance_id,
+            released: false,
+        };
+        Ok(Tensor::with_layout(Box::new(storage), layout, 0)?)
+    }
+
+    /// Allocate a BF16 expert matrix in the shared, pinned VRAM cache.
+    pub fn allocate_expert_bf16_tensor(
+        &self,
+        shape: Vec<usize>,
+    ) -> Result<Tensor, CudaTensorError> {
+        self.allocate_expert_tensor(shape, DType::BF16)
+    }
+
+    /// Upload resident BF16 expert weights. The returned tensor owns a pinned
+    /// expert allocation and must be retained by the CUDA expert cache.
+    pub fn upload_expert_bf16(
+        &self,
+        shape: Vec<usize>,
+        values: &[Bf16],
+    ) -> Result<Tensor, CudaTensorError> {
+        let tensor = self.allocate_expert_tensor(shape, DType::BF16)?;
+        if values.len() != tensor.layout().numel() {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        self.upload_bytes(&tensor, &bytes)?;
+        Ok(tensor)
+    }
+
+    /// Upload one BF16 range into an existing expert allocation. This keeps
+    /// checkpoint-to-VRAM transfers bounded instead of materializing an entire
+    /// expert in a second host-side staging vector.
+    pub fn upload_expert_bf16_chunk(
+        &self,
+        tensor: &Tensor,
+        element_offset: usize,
+        values: &[Bf16],
+    ) -> Result<(), CudaTensorError> {
+        if tensor.layout().dtype() != DType::BF16 {
+            return Err(CudaTensorError::UnsupportedDType);
+        }
+        let end = element_offset
+            .checked_add(values.len())
+            .ok_or(CudaTensorError::ValueCountMismatch)?;
+        if end > tensor.layout().numel() {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        let byte_offset = element_offset
+            .checked_mul(2)
+            .ok_or(CudaTensorError::ValueCountMismatch)?;
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        self.upload_bytes_range(tensor, byte_offset, &bytes)
     }
 
     /// Upload explicit F32 values through pinned staging and a real H2D event.
@@ -332,18 +454,27 @@ impl CudaTensorMemory {
     }
 
     fn upload_bytes(&self, tensor: &Tensor, bytes: &[u8]) -> Result<(), CudaTensorError> {
+        if bytes.len() != tensor.layout().span_bytes() {
+            return Err(CudaTensorError::ValueCountMismatch);
+        }
+        self.upload_bytes_range(tensor, 0, bytes)
+    }
+
+    fn upload_bytes_range(
+        &self,
+        tensor: &Tensor,
+        relative_offset: usize,
+        bytes: &[u8],
+    ) -> Result<(), CudaTensorError> {
         validate_contiguous_transfer_layout(tensor.layout())?;
         let buffer = managed(tensor)?;
         validate_tensor_owner(&buffer.inner, &self.inner)?;
-        let (offset, end) = checked_tensor_window(
-            tensor.offset_bytes(),
-            tensor.layout().span_bytes(),
-            buffer.len(),
-        )?;
+        let absolute_offset = tensor
+            .offset_bytes()
+            .checked_add(relative_offset)
+            .ok_or(CudaMemoryError::ZeroSizedAllocation)?;
+        let (offset, end) = checked_tensor_window(absolute_offset, bytes.len(), buffer.len())?;
         let byte_len = end - offset;
-        if bytes.len() != byte_len {
-            return Err(CudaTensorError::ValueCountMismatch);
-        }
         let device_id = buffer.id.clone();
         let host_id = self.inner.id("h2d");
         let pinned_bytes =
@@ -363,9 +494,6 @@ impl CudaTensorMemory {
             Ok::<(), CudaTensorError>(())
         })();
         cleanup_staging_on_error(operation, || {
-            // If a transfer is still in flight or the manager is poisoned,
-            // release refuses to free the staging allocation and keeps it
-            // tracked for safe manager shutdown.
             manager.release(&host_id, self.inner.tick()).map(|_| ())
         })?;
         manager.release(&host_id, self.inner.tick())?;
@@ -446,17 +574,19 @@ impl DeviceBuffer for ManagedCudaBuffer {
     }
 
     fn release(&mut self) -> Result<(), DeviceError> {
-        if self.released {
-            return Err(DeviceError::BufferReleased);
-        }
-        let tick = self.inner.tick();
-        self.inner
-            .manager
-            .borrow_mut()
-            .release(&self.id, tick)
-            .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))?;
-        self.released = true;
-        Ok(())
+        let inner = &self.inner;
+        let id = &self.id;
+        release_owned_buffer(&mut self.released, || {
+            let tick = inner.tick();
+            // Keep owner protection installed until physical deallocation is confirmed.
+            // confirm_owner_release removes the pin only with allocation removal.
+            inner
+                .manager
+                .borrow_mut()
+                .release(id, tick)
+                .map(|_| ())
+                .map_err(|error| DeviceError::ReleaseFailed(error.to_string()))
+        })
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -470,11 +600,21 @@ impl DeviceBuffer for ManagedCudaBuffer {
 
 impl Drop for ManagedCudaBuffer {
     fn drop(&mut self) {
-        // Best effort only. If the manager reports the allocation still busy,
-        // it keeps ownership and the guard; the manager's own Drop path handles
-        // final synchronization without ever freeing in-flight memory.
-        let _ = self.release();
+        // Explicit owners (notably the expert cache) release fallibly before
+        // dropping. Keep this best-effort fallback for ordinary temporary
+        // tensors, but never issue a second release after success.
+        if !self.released {
+            let _ = self.release();
+        }
     }
+}
+
+fn managed_mut(tensor: &mut Tensor) -> Result<&mut ManagedCudaBuffer, CudaTensorError> {
+    tensor
+        .storage_mut()
+        .as_any_mut()
+        .downcast_mut::<ManagedCudaBuffer>()
+        .ok_or(CudaTensorError::ForeignBuffer)
 }
 
 fn managed(tensor: &Tensor) -> Result<&ManagedCudaBuffer, CudaTensorError> {
@@ -485,7 +625,7 @@ fn managed(tensor: &Tensor) -> Result<&ManagedCudaBuffer, CudaTensorError> {
         .ok_or(CudaTensorError::ForeignBuffer)
 }
 
-const CUDA_OPS: [OpSupport; 44] = {
+const CUDA_OPS: [OpSupport; 56] = {
     const fn entry(kind: OpKind, dtype: DType) -> OpSupport {
         OpSupport {
             kind,
@@ -545,6 +685,19 @@ const CUDA_OPS: [OpSupport; 44] = {
         entry(OpKind::SiluMulUp, DType::F32),
         entry(OpKind::SiluMulUp, DType::BF16),
         entry(OpKind::RouterTopKClover, DType::F32),
+        // Clover tensor-dtype-preserving primitives.
+        entry(OpKind::RmsNormZeroCentered, DType::F32),
+        entry(OpKind::RmsNormZeroCentered, DType::BF16),
+        entry(OpKind::RotaryEmbedPartial, DType::F32),
+        entry(OpKind::RotaryEmbedPartial, DType::BF16),
+        entry(OpKind::AttentionFp32Scores, DType::F32),
+        entry(OpKind::AttentionFp32Scores, DType::BF16),
+        entry(OpKind::AttentionOutputGate, DType::F32),
+        entry(OpKind::AttentionOutputGate, DType::BF16),
+        entry(OpKind::Sigmoid, DType::F32),
+        entry(OpKind::Sigmoid, DType::BF16),
+        entry(OpKind::Mul, DType::F32),
+        entry(OpKind::Mul, DType::BF16),
     ]
 };
 
@@ -655,6 +808,34 @@ pub enum CudaTensorTask {
         input: Tensor,
         factor: f32,
     },
+    RmsNormZeroCentered {
+        input: Tensor,
+        scale: Tensor,
+        epsilon: f32,
+    },
+    RotaryEmbedPartial {
+        input: Tensor,
+        cos: Tensor,
+        sin: Tensor,
+    },
+    AttentionFp32Scores {
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        mask: Option<Tensor>,
+        scale: f32,
+    },
+    AttentionOutputGate {
+        attention: Tensor,
+        gate: Tensor,
+    },
+    Sigmoid {
+        input: Tensor,
+    },
+    Mul {
+        lhs: Tensor,
+        rhs: Tensor,
+    },
 }
 
 impl CudaTensorTask {
@@ -695,6 +876,36 @@ impl CudaTensorTask {
                 input,
                 factor: *factor,
             },
+            CudaTensorTask::RmsNormZeroCentered {
+                input,
+                scale,
+                epsilon,
+            } => TensorOp::RmsNormZeroCentered {
+                input,
+                scale,
+                epsilon: *epsilon,
+            },
+            CudaTensorTask::RotaryEmbedPartial { input, cos, sin } => {
+                TensorOp::RotaryEmbedPartial { input, cos, sin }
+            }
+            CudaTensorTask::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask,
+                scale,
+            } => TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                value,
+                mask: mask.as_ref(),
+                scale: *scale,
+            },
+            CudaTensorTask::AttentionOutputGate { attention, gate } => {
+                TensorOp::AttentionOutputGate { attention, gate }
+            }
+            CudaTensorTask::Sigmoid { input } => TensorOp::Sigmoid { input },
+            CudaTensorTask::Mul { lhs, rhs } => TensorOp::Mul { lhs, rhs },
         }
     }
 }
@@ -769,6 +980,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn release_owner_state_changes_only_after_physical_release_succeeds() {
+        let mut released = false;
+        let failure = release_owned_buffer(&mut released, || {
+            Err(DeviceError::ReleaseFailed(
+                "injected CUDA free failure".to_owned(),
+            ))
+        });
+        assert!(matches!(failure, Err(DeviceError::ReleaseFailed(_))));
+        assert!(!released);
+
+        release_owned_buffer(&mut released, || Ok(())).unwrap();
+        assert!(released);
+
+        let mut unexpected_retry = false;
+        release_owned_buffer(&mut released, || {
+            unexpected_retry = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!unexpected_retry);
+    }
+
+    #[test]
     fn tensor_memory_rejects_buffers_from_another_owner() {
         let owner = Rc::new(());
         let same_owner = Rc::clone(&owner);
@@ -779,6 +1013,34 @@ mod tests {
             validate_tensor_owner(&owner, &other_owner),
             Err(CudaTensorError::ForeignOwner)
         ));
+    }
+
+    #[test]
+    #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
+    fn live_tensor_allocation_stays_pinned_until_physical_release() {
+        let memory = CudaTensorMemory::new(
+            0,
+            MemoryBudgets {
+                vram_soft_bytes: 1024,
+                vram_hard_bytes: 2048,
+                host_bytes: 1024,
+                pinned_host_bytes: 1024,
+                expert_cache_target_bytes: 512,
+                expert_cache_max_bytes: 1024,
+            },
+            EvictionPolicy::Lru,
+        )
+        .unwrap();
+        let mut tensor = memory.allocate_tensor(vec![4], DType::BF16).unwrap();
+        let id = memory.buffer_id(&tensor).unwrap();
+
+        assert!(memory.manager().is_pinned(&id));
+        assert!(memory.manager().allocation(&id).is_some());
+
+        memory.release_tensor(&mut tensor).unwrap();
+
+        assert!(!memory.manager().is_pinned(&id));
+        assert!(memory.manager().allocation(&id).is_none());
     }
 
     #[test]
@@ -888,7 +1150,7 @@ mod tests {
         // primitives (GDN stages, SiLU activations, the Clover router) have
         // dedicated kernels; every OpKind in the registry is now dispatchable
         // on this backend.
-        const CUDA_KINDS: [OpKind; 26] = [
+        const CUDA_KINDS: [OpKind; 32] = [
             OpKind::Add,
             OpKind::MatMul,
             OpKind::SoftmaxLastDim,
@@ -915,6 +1177,12 @@ mod tests {
             OpKind::RmsNormSiluGate,
             OpKind::SiluMulUp,
             OpKind::RouterTopKClover,
+            OpKind::RmsNormZeroCentered,
+            OpKind::RotaryEmbedPartial,
+            OpKind::AttentionFp32Scores,
+            OpKind::AttentionOutputGate,
+            OpKind::Sigmoid,
+            OpKind::Mul,
         ];
         assert_eq!(
             CUDA_KINDS.len(),

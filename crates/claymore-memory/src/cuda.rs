@@ -331,9 +331,15 @@ fn synchronize_shutdown_streams<T: CudaStreamOps, C: CudaStreamOps>(
 /// Recover a failed synchronous router preflight without freeing pinned memory
 /// while a possibly-enqueued D2H copy can still reference it.
 ///
+/// The temporary pinned owner stays in the manager's pinned map until its
+/// release is fully confirmed through `release_owned`; this helper never holds
+/// or drops the owner, so a failed driver free cannot lose it.
+///
 /// If stream quiescence cannot be proven, fail closed: poison the manager,
-/// retain the source allocation's in-flight guard, and intentionally leak the
-/// temporary pinned buffer rather than risk a DMA use-after-free.
+/// retain the source allocation's in-flight guard, and leave the staging owner
+/// untouched in the map — neither a driver free nor the buffer's `Drop` may
+/// run while the DMA may still use it, and shutdown leaks retained buffers
+/// whose release was never confirmed.
 struct RouterPreflightRecovery<'a> {
     staging_id: &'a str,
     logits_id: &'a str,
@@ -344,13 +350,13 @@ struct RouterPreflightRecovery<'a> {
 
 fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
     stream: &S,
-    mut staging: B,
+    staging_owners: &mut HashMap<String, B>,
     recovery: RouterPreflightRecovery<'_>,
     original_error: CudaError,
 ) -> CudaMemoryError {
     match synchronize_stream(stream) {
-        Ok(()) => match release_and_confirm(
-            &mut staging,
+        Ok(()) => match release_owned(
+            staging_owners,
             recovery.policy,
             recovery.staging_id,
             recovery.tick,
@@ -370,7 +376,9 @@ fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
                     .policy
                     .mark_in_flight_until(recovery.staging_id, IN_FLIGHT);
             }
-            std::mem::forget(staging);
+            // The DMA may still reference this host allocation. The owner
+            // stays in the pinned map so its `Drop` cannot run; freeing or
+            // dropping it here would permit a DMA use-after-free.
             sync_error.into()
         }
     }
@@ -379,8 +387,15 @@ fn recover_router_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
 /// Recover the temporary D2H staging allocation used by GatherRows preflight.
 ///
 /// The copy may have been enqueued even when submission, event creation,
-/// recording, or synchronization reports an error. Never drop the pinned
-/// buffer until the transfer stream is known to be quiescent.
+/// recording, or synchronization reports an error. The temporary pinned owner
+/// stays in the manager's pinned map until its release is fully confirmed
+/// through `release_owned`; this helper never holds or drops the owner.
+///
+/// If stream quiescence cannot be proven, fail closed: poison the manager,
+/// retain the source allocation's in-flight guard, and leave the staging owner
+/// untouched in the map — neither a driver free nor the buffer's `Drop` may
+/// run while the DMA may still use it, and shutdown leaks retained buffers
+/// whose release was never confirmed.
 struct GatherPreflightRecovery<'a> {
     staging_id: &'a str,
     indices_id: &'a str,
@@ -391,13 +406,13 @@ struct GatherPreflightRecovery<'a> {
 
 fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B: CudaBufferRelease>(
     stream: &S,
-    mut staging: B,
+    staging_owners: &mut HashMap<String, B>,
     recovery: GatherPreflightRecovery<'_>,
     original_error: CudaError,
 ) -> CudaMemoryError {
     match synchronize_stream(stream) {
-        Ok(()) => match release_and_confirm(
-            &mut staging,
+        Ok(()) => match release_owned(
+            staging_owners,
             recovery.policy,
             recovery.staging_id,
             recovery.tick,
@@ -417,9 +432,9 @@ fn recover_gather_indices_preflight_failure<S: CudaStreamOps, B: CudaBufferRelea
                     .policy
                     .mark_in_flight_until(recovery.staging_id, IN_FLIGHT);
             }
-            // The DMA may still reference this host allocation. Leaking it is
-            // intentional: freeing it would permit a DMA use-after-free.
-            std::mem::forget(staging);
+            // The DMA may still reference this host allocation. The owner
+            // stays in the pinned map so its `Drop` cannot run; freeing or
+            // dropping it here would permit a DMA use-after-free.
             sync_error.into()
         }
     }
@@ -606,7 +621,29 @@ fn release_and_confirm<B: CudaBufferRelease>(
     tick: u64,
 ) -> Result<Allocation, CudaMemoryError> {
     buffer.release()?;
-    Ok(policy.confirm_eviction(id, tick)?)
+    Ok(policy.confirm_owner_release(id, tick)?)
+}
+
+/// Release the physical owner recorded in `owners` for `id` and remove it from
+/// the map only after both the driver release and the policy confirmation
+/// succeeded. If either step fails, the owner stays in the map: a policy
+/// accounting entry and its physical owner are never separated, so a retry can
+/// still reach the live buffer and eviction never observes a counted
+/// allocation without an owner. `PinnedHostBuffer::free` and
+/// `CudaDeviceBuffer::free` are idempotent after a successful free, so the
+/// retry converges even when only the confirmation step failed.
+fn release_owned<B: CudaBufferRelease>(
+    owners: &mut HashMap<String, B>,
+    policy: &mut MemoryOrchestrator,
+    id: &str,
+    tick: u64,
+) -> Result<Allocation, CudaMemoryError> {
+    let buffer = owners
+        .get_mut(id)
+        .ok_or_else(|| CudaMemoryError::UnknownAllocation(id.to_owned()))?;
+    let allocation = release_and_confirm(buffer, policy, id, tick)?;
+    owners.remove(id);
+    Ok(allocation)
 }
 
 #[derive(Debug, Clone)]
@@ -766,6 +803,23 @@ impl CudaMemoryManager {
         self.transfers.policy.allocation(id)
     }
 
+    /// Whether an allocation is protected from automatic admission eviction.
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.transfers.policy.is_pinned(id)
+    }
+
+    /// Pin an allocation while a live tensor/cache owner retains its handle.
+    pub fn pin_allocation(&mut self, id: &str) -> Result<(), CudaMemoryError> {
+        self.transfers.policy.pin_allocation(id)?;
+        Ok(())
+    }
+
+    /// Unpin an allocation after its final owning tensor/cache handle is gone.
+    pub fn unpin_allocation(&mut self, id: &str) -> Result<(), CudaMemoryError> {
+        self.transfers.policy.unpin_allocation(id)?;
+        Ok(())
+    }
+
     /// Store an observed/estimated reload cost for adaptive eviction.
     pub fn record_reload_cost(
         &mut self,
@@ -776,6 +830,21 @@ impl CudaMemoryManager {
         self.advance_tick(tick)?;
         self.transfers.policy.record_reload_cost(id, cost_ns)?;
         Ok(())
+    }
+
+    /// Preview expert admission using the same combined VRAM/expert policy
+    /// that allocate_device will enforce. The backend may release one of its
+    /// own LRU cache owners and retry when every policy candidate is pinned.
+    pub fn plan_expert_vram_admission(
+        &mut self,
+        bytes: u64,
+        tick: u64,
+    ) -> Result<AdmissionPlan, CudaMemoryError> {
+        self.poll_completed_transfers(tick)?;
+        Ok(self
+            .transfers
+            .policy
+            .plan_expert_vram_admission(bytes, tick)?)
     }
 
     pub fn allocate_device(
@@ -1275,13 +1344,16 @@ impl CudaMemoryManager {
             allocate_transfer_id()?
         );
         // Temporary readback participates in the same pinned-host admission
-        // budget as every other managed pinned allocation.
+        // budget as every other managed pinned allocation. The staging owner
+        // stays in `self.pinned` until its release is fully confirmed, so a
+        // failed driver free can never separate the accounting entry from its
+        // physical owner.
         self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
-        let mut staging = self
-            .pinned
-            .remove(&staging_id)
-            .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
         {
+            let staging = self
+                .pinned
+                .get_mut(&staging_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
             let buffer = self
                 .device
                 .get(logits_id)
@@ -1291,7 +1363,7 @@ impl CudaMemoryManager {
             // either allocation can be released.
             if let Err(error) = unsafe {
                 buffer.copy_to_pinned_range_async(
-                    &mut staging,
+                    staging,
                     offset_bytes,
                     staging_len,
                     &self.transfer_stream,
@@ -1299,7 +1371,7 @@ impl CudaMemoryManager {
             } {
                 return Err(recover_router_preflight_failure(
                     &self.transfer_stream,
-                    staging,
+                    &mut self.pinned,
                     RouterPreflightRecovery {
                         staging_id: &staging_id,
                         logits_id,
@@ -1316,7 +1388,7 @@ impl CudaMemoryManager {
             Err(error) => {
                 return Err(recover_router_preflight_failure(
                     &self.transfer_stream,
-                    staging,
+                    &mut self.pinned,
                     RouterPreflightRecovery {
                         staging_id: &staging_id,
                         logits_id,
@@ -1331,7 +1403,7 @@ impl CudaMemoryManager {
         if let Err(error) = event.record(&self.transfer_stream) {
             return Err(recover_router_preflight_failure(
                 &self.transfer_stream,
-                staging,
+                &mut self.pinned,
                 RouterPreflightRecovery {
                     staging_id: &staging_id,
                     logits_id,
@@ -1345,7 +1417,7 @@ impl CudaMemoryManager {
         if let Err(error) = event.synchronize() {
             return Err(recover_router_preflight_failure(
                 &self.transfer_stream,
-                staging,
+                &mut self.pinned,
                 RouterPreflightRecovery {
                     staging_id: &staging_id,
                     logits_id,
@@ -1356,10 +1428,23 @@ impl CudaMemoryManager {
                 error,
             ));
         }
-        // SAFETY: the event above completed the bounded D2H transfer.
-        let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), staging_len) };
-        let validation = validate_router_logits_bytes(bytes, 0, rows, experts);
-        release_and_confirm(&mut staging, &mut self.transfers.policy, &staging_id, tick)?;
+        let validation = {
+            let staging = self
+                .pinned
+                .get_mut(&staging_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
+            // SAFETY: the event above completed the bounded D2H transfer, and
+            // the staging owner stays in `self.pinned` until the release below
+            // is confirmed.
+            let bytes = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), staging_len) };
+            validate_router_logits_bytes(bytes, 0, rows, experts)
+        };
+        release_owned(
+            &mut self.pinned,
+            &mut self.transfers.policy,
+            &staging_id,
+            tick,
+        )?;
         validation.map_err(CudaMemoryError::Tensor)
     }
 
@@ -1409,32 +1494,30 @@ impl CudaMemoryManager {
             allocate_transfer_id()?
         );
         // Temporary readback participates in the pinned-host admission budget.
+        // The staging owner stays in `self.pinned` until its release is fully
+        // confirmed, so a failed driver free can never separate the accounting
+        // entry from its physical owner.
         self.allocate_pinned(staging_id.clone(), staging_bytes, tick)?;
-        let mut staging = self
-            .pinned
-            .remove(&staging_id)
-            .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
         // SAFETY: both allocations are owned by this manager. Every failure
         // after submission passes through recovery, which synchronizes the
-        // transfer stream before staging can be released or forgotten.
+        // transfer stream before staging can be released.
         let copy_result = {
+            let staging = self
+                .pinned
+                .get_mut(&staging_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
             let indices = self
                 .device
                 .get(indices_id)
                 .ok_or_else(|| CudaMemoryError::UnknownAllocation(indices_id.to_owned()))?;
             unsafe {
-                indices.copy_to_pinned_range_async(
-                    &mut staging,
-                    offset,
-                    window,
-                    &self.transfer_stream,
-                )
+                indices.copy_to_pinned_range_async(staging, offset, window, &self.transfer_stream)
             }
         };
         if let Err(error) = copy_result {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
-                staging,
+                &mut self.pinned,
                 GatherPreflightRecovery {
                     staging_id: &staging_id,
                     indices_id,
@@ -1450,7 +1533,7 @@ impl CudaMemoryManager {
             Err(error) => {
                 return Err(recover_gather_indices_preflight_failure(
                     &self.transfer_stream,
-                    staging,
+                    &mut self.pinned,
                     GatherPreflightRecovery {
                         staging_id: &staging_id,
                         indices_id,
@@ -1465,7 +1548,7 @@ impl CudaMemoryManager {
         if let Err(error) = event.record(&self.transfer_stream) {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
-                staging,
+                &mut self.pinned,
                 GatherPreflightRecovery {
                     staging_id: &staging_id,
                     indices_id,
@@ -1479,7 +1562,7 @@ impl CudaMemoryManager {
         if let Err(error) = event.synchronize() {
             return Err(recover_gather_indices_preflight_failure(
                 &self.transfer_stream,
-                staging,
+                &mut self.pinned,
                 GatherPreflightRecovery {
                     staging_id: &staging_id,
                     indices_id,
@@ -1490,21 +1573,34 @@ impl CudaMemoryManager {
                 error,
             ));
         }
-        // SAFETY: the event above completed the bounded D2H transfer.
-        let raw = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), window) };
-        let validation = raw.chunks_exact(4).try_for_each(|chunk| {
-            let value = f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            if !value.is_finite()
-                || value < 0.0
-                || value >= input_rows as f32
-                || (value as usize) as f32 != value
-            {
-                Err(CudaMemoryError::Tensor(OpError::InvalidIndex))
-            } else {
-                Ok(())
-            }
-        });
-        release_and_confirm(&mut staging, &mut self.transfers.policy, &staging_id, tick)?;
+        let validation = {
+            let staging = self
+                .pinned
+                .get_mut(&staging_id)
+                .ok_or_else(|| CudaMemoryError::UnknownAllocation(staging_id.clone()))?;
+            // SAFETY: the event above completed the bounded D2H transfer, and
+            // the staging owner stays in `self.pinned` until the release below
+            // is confirmed.
+            let raw = unsafe { std::slice::from_raw_parts(staging.as_mut_ptr(), window) };
+            raw.chunks_exact(4).try_for_each(|chunk| {
+                let value = f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                if !value.is_finite()
+                    || value < 0.0
+                    || value >= input_rows as f32
+                    || (value as usize) as f32 != value
+                {
+                    Err(CudaMemoryError::Tensor(OpError::InvalidIndex))
+                } else {
+                    Ok(())
+                }
+            })
+        };
+        release_owned(
+            &mut self.pinned,
+            &mut self.transfers.policy,
+            &staging_id,
+            tick,
+        )?;
         validation
     }
 
@@ -2488,6 +2584,119 @@ impl CudaMemoryManager {
                 self.honor_launch_fault(launch)?;
                 true
             }
+            TensorOp::RmsNormZeroCentered { input, epsilon, .. } => {
+                let (rows, width) =
+                    rowwise_launch_dimensions(input.layout().shape(), input.layout().numel())?;
+                let launch = unsafe {
+                    self.compute_engine.rms_norm_zero_centered(
+                        pointers[0],
+                        pointers[1],
+                        pointers[pointers.len() - 1],
+                        rows,
+                        width,
+                        *epsilon,
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::RotaryEmbedPartial { input, cos, .. } => {
+                let shape = input.layout().shape();
+                let rotary_dim = cos.layout().shape()[1];
+                let launch = unsafe {
+                    self.compute_engine.rotary_embed_partial(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        pointers[pointers.len() - 1],
+                        shape[0],
+                        shape[1],
+                        shape[2],
+                        rotary_dim,
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::AttentionFp32Scores {
+                query,
+                key,
+                mask,
+                scale,
+                ..
+            } => {
+                let query_shape = query.layout().shape();
+                let key_shape = key.layout().shape();
+                let masked = mask.is_some();
+                // With a mask the kernel reads the mask from pointer slot 3.
+                let mask_pointer = if masked { pointers[3] } else { 0 };
+                let output = pointers[pointers.len() - 1];
+                let launch = unsafe {
+                    self.compute_engine.attention_fp32_scores(
+                        pointers[0],
+                        pointers[1],
+                        pointers[2],
+                        mask_pointer,
+                        output,
+                        *scale,
+                        query_shape[0],
+                        key_shape[0],
+                        query_shape[1],
+                        key_shape[1],
+                        query_shape[2],
+                        masked,
+                        query.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::AttentionOutputGate { attention, .. } => {
+                let launch = unsafe {
+                    self.compute_engine.attention_output_gate(
+                        pointers[0],
+                        pointers[1],
+                        pointers[pointers.len() - 1],
+                        attention.layout().numel(),
+                        attention.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::Sigmoid { input } => {
+                let launch = unsafe {
+                    self.compute_engine.sigmoid(
+                        pointers[0],
+                        pointers[pointers.len() - 1],
+                        input.layout().numel(),
+                        input.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
+            TensorOp::Mul { lhs, .. } => {
+                let launch = unsafe {
+                    self.compute_engine.mul(
+                        pointers[0],
+                        pointers[1],
+                        pointers[pointers.len() - 1],
+                        lhs.layout().numel(),
+                        lhs.layout().dtype() == DType::BF16,
+                        &self.compute_stream,
+                    )
+                };
+                self.honor_launch_fault(launch)?;
+                true
+            }
             _ => false,
         };
         Ok(if handled { Some(()) } else { None })
@@ -2585,22 +2794,16 @@ impl CudaMemoryManager {
         let tier = allocation.tier;
         match tier {
             MemoryTier::Vram => {
-                let buffer = self
-                    .device
-                    .get_mut(id)
-                    .ok_or_else(|| CudaMemoryError::WrongTier(id.to_owned()))?;
-                let released = release_and_confirm(buffer, &mut self.transfers.policy, id, tick)?;
-                self.device.remove(id);
-                Ok(released)
+                if !self.device.contains_key(id) {
+                    return Err(CudaMemoryError::WrongTier(id.to_owned()));
+                }
+                release_owned(&mut self.device, &mut self.transfers.policy, id, tick)
             }
             MemoryTier::PinnedHost => {
-                let buffer = self
-                    .pinned
-                    .get_mut(id)
-                    .ok_or_else(|| CudaMemoryError::WrongTier(id.to_owned()))?;
-                let released = release_and_confirm(buffer, &mut self.transfers.policy, id, tick)?;
-                self.pinned.remove(id);
-                Ok(released)
+                if !self.pinned.contains_key(id) {
+                    return Err(CudaMemoryError::WrongTier(id.to_owned()));
+                }
+                release_owned(&mut self.pinned, &mut self.transfers.policy, id, tick)
             }
             MemoryTier::Host => Err(CudaMemoryError::WrongTier(id.to_owned())),
         }
@@ -2733,15 +2936,43 @@ mod tests {
         }
     }
 
-    struct DropObserved(Arc<AtomicBool>);
-    impl Drop for DropObserved {
-        fn drop(&mut self) {
-            self.0.store(true, Ordering::Release);
+    /// Staging owner recorded in a pinned-owner map shared with the recovery
+    /// helpers: deterministic, driver-free `cuMemFreeHost` failure injection
+    /// plus release-count and drop tracking. The owner object is the sole
+    /// handle to the physical allocation, exactly like `PinnedHostBuffer`.
+    struct FailingStaging {
+        fail_free: Arc<AtomicBool>,
+        releases: Arc<AtomicU64>,
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl FailingStaging {
+        fn new(
+            fail_free: Arc<AtomicBool>,
+            releases: Arc<AtomicU64>,
+            dropped: Arc<AtomicBool>,
+        ) -> Self {
+            Self {
+                fail_free,
+                releases,
+                dropped,
+            }
         }
     }
-    impl CudaBufferRelease for DropObserved {
+
+    impl CudaBufferRelease for FailingStaging {
         fn release(&mut self) -> Result<(), CudaError> {
+            self.releases.fetch_add(1, Ordering::Relaxed);
+            if self.fail_free.load(Ordering::Relaxed) {
+                return Err(injected_driver_error("cuMemFreeHost", 12));
+            }
             Ok(())
+        }
+    }
+
+    impl Drop for FailingStaging {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::Release);
         }
     }
 
@@ -2759,17 +2990,36 @@ mod tests {
             .unwrap();
     }
 
+    fn staging_owner_map(
+        fail_free: Arc<AtomicBool>,
+        releases: Arc<AtomicU64>,
+        dropped: Arc<AtomicBool>,
+    ) -> HashMap<String, FailingStaging> {
+        let mut pinned: HashMap<String, FailingStaging> = HashMap::new();
+        pinned.insert(
+            "staging".to_owned(),
+            FailingStaging::new(fail_free, releases, dropped),
+        );
+        pinned
+    }
+
     #[test]
-    fn gather_preflight_recovery_drops_staging_after_stream_quiescence() {
+    fn gather_preflight_recovery_removes_staging_after_stream_quiescence() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "indices");
         tracked_staging(&mut policy, "staging");
+        let releases = Arc::new(AtomicU64::new(0));
         let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
         let mut poisoned = false;
 
         let error = recover_gather_indices_preflight_failure(
             &FakeStream(None),
-            DropObserved(Arc::clone(&dropped)),
+            &mut pinned,
             GatherPreflightRecovery {
                 staging_id: "staging",
                 indices_id: "indices",
@@ -2790,6 +3040,10 @@ mod tests {
                 code: 719
             })
         ));
+        assert_eq!(releases.load(Ordering::Relaxed), 1);
+        // The owner leaves the map and is dropped only after the confirmed
+        // release: map entry and accounting disappear together.
+        assert!(pinned.is_empty());
         assert!(dropped.load(Ordering::Acquire));
         assert!(!poisoned);
         assert_eq!(
@@ -2800,16 +3054,22 @@ mod tests {
     }
 
     #[test]
-    fn gather_preflight_recovery_leaks_staging_and_pins_indices_when_stream_is_uncertain() {
+    fn gather_preflight_recovery_retains_staging_owner_when_stream_is_uncertain() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "indices");
         tracked_staging(&mut policy, "staging");
+        let releases = Arc::new(AtomicU64::new(0));
         let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
         let mut poisoned = false;
 
         let error = recover_gather_indices_preflight_failure(
             &FakeStream(Some(901)),
-            DropObserved(Arc::clone(&dropped)),
+            &mut pinned,
             GatherPreflightRecovery {
                 staging_id: "staging",
                 indices_id: "indices",
@@ -2830,6 +3090,13 @@ mod tests {
                 code: 901
             })
         ));
+        // Fail closed: the DMA may still reference the staging buffer, so it
+        // is never freed and its owner stays reachable in the pinned map.
+        assert_eq!(releases.load(Ordering::Relaxed), 0);
+        assert!(
+            pinned.contains_key("staging"),
+            "uncertain DMA must keep the staging owner reachable in the pinned map"
+        );
         assert!(!dropped.load(Ordering::Acquire));
         assert!(poisoned);
         assert_eq!(
@@ -2843,16 +3110,22 @@ mod tests {
     }
 
     #[test]
-    fn router_preflight_recovery_drops_staging_only_after_stream_quiescence() {
+    fn router_preflight_recovery_removes_staging_after_stream_quiescence() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "logits");
         policy.mark_in_flight_until("logits", 0).unwrap();
         tracked_staging(&mut policy, "staging");
+        let releases = Arc::new(AtomicU64::new(0));
         let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
         let mut poisoned = false;
         let error = recover_router_preflight_failure(
             &FakeStream(None),
-            DropObserved(Arc::clone(&dropped)),
+            &mut pinned,
             RouterPreflightRecovery {
                 staging_id: "staging",
                 logits_id: "logits",
@@ -2872,6 +3145,8 @@ mod tests {
                 code: 700
             })
         ));
+        assert_eq!(releases.load(Ordering::Relaxed), 1);
+        assert!(pinned.is_empty());
         assert!(dropped.load(Ordering::Acquire));
         assert!(!poisoned);
         assert_eq!(policy.allocation("logits").unwrap().safe_after_tick, 0);
@@ -2879,15 +3154,21 @@ mod tests {
     }
 
     #[test]
-    fn router_preflight_recovery_poison_retains_staging_when_stream_is_uncertain() {
+    fn router_preflight_recovery_retains_staging_owner_when_stream_is_uncertain() {
         let mut policy = fake_policy();
         guarded_allocation(&mut policy, "logits");
         tracked_staging(&mut policy, "staging");
+        let releases = Arc::new(AtomicU64::new(0));
         let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
         let mut poisoned = false;
         let error = recover_router_preflight_failure(
             &FakeStream(Some(719)),
-            DropObserved(Arc::clone(&dropped)),
+            &mut pinned,
             RouterPreflightRecovery {
                 staging_id: "staging",
                 logits_id: "logits",
@@ -2907,6 +3188,13 @@ mod tests {
                 code: 719
             })
         ));
+        // Fail closed: the DMA may still reference the staging buffer, so it
+        // is never freed and its owner stays reachable in the pinned map.
+        assert_eq!(releases.load(Ordering::Relaxed), 0);
+        assert!(
+            pinned.contains_key("staging"),
+            "uncertain DMA must keep the staging owner reachable in the pinned map"
+        );
         assert!(!dropped.load(Ordering::Acquire));
         assert!(poisoned);
         assert_eq!(
@@ -2917,6 +3205,214 @@ mod tests {
             policy.allocation("staging").unwrap().safe_after_tick,
             IN_FLIGHT
         );
+    }
+
+    #[test]
+    fn router_preflight_release_failure_retains_staging_owner_and_retry_clears_both() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "logits");
+        tracked_staging(&mut policy, "staging");
+        let fail_free = Arc::new(AtomicBool::new(true));
+        let releases = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::clone(&fail_free),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
+        let mut poisoned = false;
+
+        // Router preflight passed synchronization, then `cuMemFreeHost` fails.
+        let error = recover_router_preflight_failure(
+            &FakeStream(None),
+            &mut pinned,
+            RouterPreflightRecovery {
+                staging_id: "staging",
+                logits_id: "logits",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 10,
+            },
+            CudaError::Driver {
+                operation: "cuEventRecord",
+                code: 700,
+            },
+        );
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuMemFreeHost",
+                code: 12
+            })
+        ));
+        assert_eq!(releases.load(Ordering::Relaxed), 1);
+        // The sole physical owner stays reachable in the pinned map, and the
+        // policy accounting still matches the map exactly.
+        assert!(pinned.contains_key("staging"));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(policy.allocation("staging").is_some());
+        assert_eq!(policy.usage_bytes(MemoryTier::PinnedHost), 4);
+        assert!(!poisoned);
+
+        // Retry with a recovered driver: owner and accounting entry disappear
+        // together, so a later admission or eviction release never observes a
+        // counted staging allocation without an owner.
+        fail_free.store(false, Ordering::Relaxed);
+        let released = release_owned(&mut pinned, &mut policy, "staging", 11).unwrap();
+        assert_eq!(released.bytes, 4);
+        assert_eq!(releases.load(Ordering::Relaxed), 2);
+        assert!(pinned.is_empty());
+        assert!(policy.allocation("staging").is_none());
+        assert_eq!(policy.usage_bytes(MemoryTier::PinnedHost), 0);
+    }
+
+    #[test]
+    fn gather_preflight_release_failure_retains_staging_owner_and_retry_clears_both() {
+        let mut policy = fake_policy();
+        guarded_allocation(&mut policy, "indices");
+        tracked_staging(&mut policy, "staging");
+        let fail_free = Arc::new(AtomicBool::new(true));
+        let releases = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::clone(&fail_free),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
+        let mut poisoned = false;
+
+        // Gather preflight passed synchronization, then `cuMemFreeHost` fails.
+        let error = recover_gather_indices_preflight_failure(
+            &FakeStream(None),
+            &mut pinned,
+            GatherPreflightRecovery {
+                staging_id: "staging",
+                indices_id: "indices",
+                policy: &mut policy,
+                poisoned: &mut poisoned,
+                tick: 10,
+            },
+            CudaError::Driver {
+                operation: "cuEventSynchronize",
+                code: 722,
+            },
+        );
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuMemFreeHost",
+                code: 12
+            })
+        ));
+        assert_eq!(releases.load(Ordering::Relaxed), 1);
+        // The sole physical owner stays reachable in the pinned map, and the
+        // policy accounting still matches the map exactly.
+        assert!(pinned.contains_key("staging"));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(policy.allocation("staging").is_some());
+        assert_eq!(policy.usage_bytes(MemoryTier::PinnedHost), 4);
+        assert!(!poisoned);
+
+        // Retry with a recovered driver: owner and accounting entry disappear
+        // together, so a later admission or eviction release never observes a
+        // counted staging allocation without an owner.
+        fail_free.store(false, Ordering::Relaxed);
+        let released = release_owned(&mut pinned, &mut policy, "staging", 11).unwrap();
+        assert_eq!(released.bytes, 4);
+        assert_eq!(releases.load(Ordering::Relaxed), 2);
+        assert!(pinned.is_empty());
+        assert!(policy.allocation("staging").is_none());
+        assert_eq!(policy.usage_bytes(MemoryTier::PinnedHost), 0);
+    }
+
+    #[test]
+    fn failed_staging_release_retry_never_exposes_counted_allocation_without_owner() {
+        // Drives `release_owned`, the shared tail of `validate_router_logits`,
+        // `validate_gather_indices`, and `CudaMemoryManager::release`.
+        let mut policy = fake_policy();
+        tracked_staging(&mut policy, "staging");
+        let fail_free = Arc::new(AtomicBool::new(true));
+        let releases = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::clone(&fail_free),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
+
+        let error = release_owned(&mut pinned, &mut policy, "staging", 10)
+            .expect_err("injected cuMemFreeHost failure must propagate");
+        assert!(matches!(
+            error,
+            CudaMemoryError::Cuda(CudaError::Driver {
+                operation: "cuMemFreeHost",
+                code: 12
+            })
+        ));
+        // The invariant `release()` and eviction rely on: a counted staging
+        // allocation always has its owner in the map, so a retry reaches the
+        // live buffer and never reports `WrongTier`.
+        assert_eq!(
+            policy.allocation("staging").is_some(),
+            pinned.contains_key("staging")
+        );
+        assert!(pinned.contains_key("staging"));
+        assert!(!dropped.load(Ordering::Acquire));
+
+        fail_free.store(false, Ordering::Relaxed);
+        release_owned(&mut pinned, &mut policy, "staging", 11).unwrap();
+        assert_eq!(releases.load(Ordering::Relaxed), 2);
+        // Both views empty together: no accounting entry without an owner and
+        // no owner without an accounting entry.
+        assert!(policy.allocation("staging").is_none());
+        assert!(!pinned.contains_key("staging"));
+        assert!(matches!(
+            release_owned(&mut pinned, &mut policy, "staging", 12),
+            Err(CudaMemoryError::UnknownAllocation(_))
+        ));
+    }
+
+    #[test]
+    fn confirm_owner_release_failure_retains_owner_for_retry() {
+        let mut policy = fake_policy();
+        policy
+            .record_allocation(Allocation {
+                id: "staging".to_owned(),
+                tier: MemoryTier::PinnedHost,
+                bytes: 4,
+                last_used_tick: 0,
+                hit_count: 0,
+                safe_after_tick: 5,
+                expert: false,
+            })
+            .unwrap();
+        let releases = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut pinned = staging_owner_map(
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&releases),
+            Arc::clone(&dropped),
+        );
+
+        // The driver free succeeds but the policy refuses confirmation: the
+        // owner must stay in the map so the accounting entry never loses it.
+        let error = release_owned(&mut pinned, &mut policy, "staging", 3)
+            .expect_err("safe horizon not reached");
+        assert!(matches!(
+            error,
+            CudaMemoryError::Policy(MemoryError::AllocationBusy(id)) if id == "staging"
+        ));
+        assert_eq!(releases.load(Ordering::Relaxed), 1);
+        assert!(pinned.contains_key("staging"));
+        assert!(!dropped.load(Ordering::Acquire));
+        assert!(policy.allocation("staging").is_some());
+
+        // Retry after the safe horizon: `PinnedHostBuffer::free` is idempotent
+        // after a successful free, so the retry confirms and removes both.
+        release_owned(&mut pinned, &mut policy, "staging", 7).unwrap();
+        assert_eq!(releases.load(Ordering::Relaxed), 2);
+        assert!(pinned.is_empty());
+        assert!(policy.allocation("staging").is_none());
     }
 
     #[test]
