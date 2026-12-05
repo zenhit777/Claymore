@@ -355,6 +355,22 @@ pub struct CloverCudaExpertCacheMetrics {
     pub resident_experts: usize,
 }
 
+fn checked_expert_cache_bytes(
+    hidden: usize,
+    intermediate: usize,
+    shared: bool,
+) -> Result<u64, String> {
+    let elements = intermediate
+        .checked_mul(hidden)
+        .and_then(|value| value.checked_mul(3))
+        .and_then(|value| if shared { value.checked_add(hidden) } else { Some(value) })
+        .ok_or_else(|| "expert cache size overflow".to_owned())?;
+    u64::try_from(elements)
+        .ok()
+        .and_then(|value| value.checked_mul(2))
+        .ok_or_else(|| "expert cache byte size overflow".to_owned())
+}
+
 fn lru_victim<K: Ord + Clone>(
     entries: impl Iterator<Item = (K, u64)>,
 ) -> Option<K> {
@@ -546,27 +562,12 @@ impl CloverCudaBackend {
     }
 
     fn expert_resident_bytes(&self, expert: Option<usize>) -> Result<u64, String> {
-        let hidden = self.config.hidden_size;
         let intermediate = if expert.is_some() {
             self.config.moe_intermediate_size
         } else {
             self.config.shared_expert_intermediate_size
         };
-        let elements = intermediate
-            .checked_mul(hidden)
-            .and_then(|value| value.checked_mul(3))
-            .and_then(|value| {
-                if expert.is_none() {
-                    value.checked_add(hidden)
-                } else {
-                    Some(value)
-                }
-            })
-            .ok_or("expert cache size overflow")?;
-        u64::try_from(elements)
-            .ok()
-            .and_then(|value| value.checked_mul(2))
-            .ok_or_else(|| "expert cache byte size overflow".to_owned())
+        checked_expert_cache_bytes(self.config.hidden_size, intermediate, expert.is_none())
     }
 
     fn load_resident_matrix(
@@ -1858,6 +1859,11 @@ impl CloverGraphBackend for CloverCudaBackend {
             state.values.clear();
             state.tokens = 0;
         }
+        // Expert weights are session-resident in this backend contract. Drop
+        // their Tensor owners so every allocation is released through the
+        // shared CUDA manager before the next session starts.
+        self.expert_cache.clear();
+        self.expert_cache_bytes = 0;
         Ok(())
     }
 }
@@ -1865,12 +1871,40 @@ impl CloverGraphBackend for CloverCudaBackend {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
+        apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset, checked_gdn_state_geometry,
         checked_projection_output_len, commit_gdn_state, commit_kv_state,
         linear_projection_tile_rows, projection_tile_rows, scatter_projection_tile,
-        validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
+        lru_victim, validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
         MATRIX_TILE_ROWS,
     };
+
+    #[test]
+    fn expert_cache_byte_accounting_includes_every_projection() {
+        assert_eq!(checked_expert_cache_bytes(8, 4, false), Ok(192));
+        // Shared expert has gate/up/down matrices plus its scalar gate vector.
+        assert_eq!(checked_expert_cache_bytes(8, 4, true), Ok(208));
+        assert!(checked_expert_cache_bytes(usize::MAX, 2, true).is_err());
+    }
+
+    #[test]
+    fn expert_cache_lru_is_deterministic_for_equal_access_ticks() {
+        let entries = [
+            ((2usize, Some(4usize)), 10u64),
+            ((1usize, Some(8usize)), 10u64),
+            ((0usize, None), 11u64),
+        ];
+        assert_eq!(lru_victim(entries.into_iter()), Some((1, Some(8))));
+    }
+
+    #[test]
+    fn expert_cache_lru_prefers_the_least_recently_used_entry() {
+        let entries = [
+            ((0usize, Some(0usize)), 8u64),
+            ((0usize, Some(1usize)), 3u64),
+            ((1usize, None), 5u64),
+        ];
+        assert_eq!(lru_victim(entries.into_iter()), Some((0, Some(1))));
+    }
 
     #[test]
     fn gdn_state_geometry_uses_checked_products_for_all_buffers() {
