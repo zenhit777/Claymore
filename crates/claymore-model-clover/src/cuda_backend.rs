@@ -1830,6 +1830,57 @@ mod tests {
         CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
+    use claymore_core::MemoryTier;
+    use claymore_device::{CpuDevice, DType, Device};
+    use claymore_tensor::Tensor;
+
+    use super::{release_resident_expert_with, ResidentExpertWeights};
+
+    fn test_resident_tensor() -> Tensor {
+        let device = CpuDevice::new();
+        let storage = device.allocate(MemoryTier::Host, 2).unwrap();
+        Tensor::new(storage, vec![1], DType::BF16).unwrap()
+    }
+
+    fn test_resident_expert() -> ResidentExpertWeights {
+        ResidentExpertWeights {
+            gate_up: test_resident_tensor(),
+            up: Some(test_resident_tensor()),
+            down: test_resident_tensor(),
+            shared_gate: Some(test_resident_tensor()),
+            bytes: 8,
+            last_used: 1,
+            release_pending: false,
+        }
+    }
+
+    #[test]
+    fn failed_expert_release_retains_all_tensor_owners_for_retry() {
+        let mut entry = test_resident_expert();
+        let mut calls = 0;
+        let first = release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            if calls == 2 {
+                Err("injected release failure".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(first, Err("injected release failure".to_owned()));
+        assert!(entry.release_pending);
+        assert!(entry.up.is_some());
+        assert!(entry.shared_gate.is_some());
+        assert_eq!(calls, 2);
+
+        release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!entry.release_pending);
+        assert_eq!(calls, 6);
+    }
+
     #[test]
     fn expert_cache_byte_accounting_includes_every_projection() {
         assert_eq!(checked_expert_cache_bytes(8, 4, false), Ok(192));
