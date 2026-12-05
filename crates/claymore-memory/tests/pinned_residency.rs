@@ -49,6 +49,20 @@ fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
 }
 
 #[test]
+fn pinned_resident_cannot_be_confirmed_as_evicted() {
+    let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
+    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory.pin_allocation("expert").unwrap();
+
+    assert_eq!(
+        memory.confirm_eviction("expert", 10),
+        Err(MemoryError::AllocationBusy("expert".to_owned()))
+    );
+    assert!(memory.is_pinned("expert"));
+    assert!(memory.allocation("expert").is_some());
+}
+
+#[test]
 fn unpin_makes_a_resident_eligible_for_eviction_again() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
     memory.record_allocation(allocation("expert", 6, true)).unwrap();
