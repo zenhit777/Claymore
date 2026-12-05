@@ -1879,33 +1879,37 @@ mod tests {
             + config.hidden_size)
             * 2;
         let hard = expert_bytes as u64 * config.num_experts as u64 + shared_bytes as u64;
-        let cpu_inventory = CloverCheckpointInventory::inspect(&root).unwrap();
-        let mut cpu = CloverCpuBackend::new(
-            &config,
-            cpu_inventory,
-            CloverCpuBackendOptions {
-                expert_budgets: MemoryBudgets {
-                    vram_soft_bytes: hard / 2,
-                    vram_hard_bytes: hard,
-                    host_bytes: hard,
-                    pinned_host_bytes: hard,
-                    expert_cache_target_bytes: hard,
-                    expert_cache_max_bytes: hard,
+        let graph = CloverGraph::new(config.clone()).unwrap();
+        for attention_dtype in [CloverAttentionDtype::F32, CloverAttentionDtype::SdpaBf16] {
+            let cpu_inventory = CloverCheckpointInventory::inspect(&root).unwrap();
+            let mut cpu = CloverCpuBackend::new(
+                &config,
+                cpu_inventory,
+                CloverCpuBackendOptions {
+                    expert_budgets: MemoryBudgets {
+                        vram_soft_bytes: hard / 2,
+                        vram_hard_bytes: hard,
+                        host_bytes: hard,
+                        pinned_host_bytes: hard,
+                        expert_cache_target_bytes: hard,
+                        expert_cache_max_bytes: hard,
+                    },
+                    eviction: EvictionPolicy::Lru,
+                    cancellation: None,
+                    attention_dtype,
                 },
-                eviction: EvictionPolicy::Lru,
-                cancellation: None,
-                attention_dtype: CloverAttentionDtype::F32,
-            },
-        )
-        .unwrap();
-        let cuda_inventory = CloverCheckpointInventory::inspect(&root).unwrap();
-        let mut cuda = super::CloverCudaBackend::new(
-            &config,
-            cuda_inventory,
-            super::CloverCudaBackendOptions::default(),
-        )
-        .unwrap();
-        let graph = CloverGraph::new(config).unwrap();
+            )
+            .unwrap();
+            let cuda_inventory = CloverCheckpointInventory::inspect(&root).unwrap();
+            let mut cuda = super::CloverCudaBackend::new(
+                &config,
+                cuda_inventory,
+                super::CloverCudaBackendOptions {
+                    attention_dtype,
+                    ..super::CloverCudaBackendOptions::default()
+                },
+            )
+            .unwrap();
 
         let preview_ids = [1, 2];
         let preview_valid = [true, false];
@@ -2019,8 +2023,9 @@ mod tests {
         assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "continued KV keys");
         assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "continued KV values");
 
-        drop(cuda);
-        drop(cpu);
+            drop(cuda);
+            drop(cpu);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 }
