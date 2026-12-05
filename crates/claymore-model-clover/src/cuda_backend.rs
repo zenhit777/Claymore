@@ -1798,13 +1798,16 @@ mod tests {
     #[test]
     fn kv_commit_rejects_counter_overflow_without_partial_mutation() {
         let mut state = KvState {
-            keys: vec![1.0],
-            values: vec![2.0],
+            keys: Vec::new(),
+            values: Vec::new(),
             tokens: usize::MAX,
         };
         let before = state.clone();
         let result = commit_kv_state(&mut state, &[3.0], &[4.0], 1, 1);
-        assert!(result.is_err());
+        assert_eq!(
+            result,
+            Err("attention cache token count overflow".to_owned())
+        );
         assert_eq!(state.keys, before.keys);
         assert_eq!(state.values, before.values);
         assert_eq!(state.tokens, before.tokens);
