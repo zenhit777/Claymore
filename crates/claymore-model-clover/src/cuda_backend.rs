@@ -1516,13 +1516,41 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile,
-        validate_routing_plan, checked_expert_weight_offset, CloverRoutingPlan, GdnState, KvState,
+        validate_routing_plan, checked_expert_weight_offset, apply_gdn_state, apply_kv_state,
+        CloverRoutingPlan, GdnState, KvState,
         CHECKPOINT_CHUNK_ELEMENTS,
         MATRIX_TILE_ROWS,
     };
 
 
 
+
+
+    #[test]
+    fn gdn_preview_does_not_mutate_recurrent_state() {
+        let mut state = GdnState {
+            conv_history: vec![1.0, 2.0],
+            ssm_state: vec![3.0],
+            committed_tokens: 4,
+        };
+        apply_gdn_state(&mut state, true, None, None, &[true, true]).unwrap();
+        assert_eq!(state.conv_history, [1.0, 2.0]);
+        assert_eq!(state.ssm_state, [3.0]);
+        assert_eq!(state.committed_tokens, 4);
+    }
+
+    #[test]
+    fn attention_preview_does_not_mutate_kv_cache() {
+        let mut state = KvState {
+            keys: vec![1.0, 2.0],
+            values: vec![3.0, 4.0],
+            tokens: 1,
+        };
+        apply_kv_state(&mut state, true, &[5.0, 6.0], &[7.0, 8.0], 1, 2).unwrap();
+        assert_eq!(state.keys, [1.0, 2.0]);
+        assert_eq!(state.values, [3.0, 4.0]);
+        assert_eq!(state.tokens, 1);
+    }
 
     #[test]
     fn expert_weight_offsets_reject_overflow_before_checkpoint_reads() {
