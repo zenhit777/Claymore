@@ -1933,6 +1933,97 @@ mod tests {
     }
 
     #[test]
+    fn failed_release_of_the_first_tensor_keeps_every_owner_for_retry() {
+        let mut entry = test_resident_expert();
+        let mut calls = 0;
+        let first = release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            Err("injected first-tensor release failure".to_owned())
+        });
+        assert_eq!(
+            first,
+            Err("injected first-tensor release failure".to_owned())
+        );
+        assert!(entry.release_pending);
+        // The failed attempt must not have advanced past the first tensor.
+        assert_eq!(calls, 1);
+        assert!(entry.up.is_some());
+        assert!(entry.shared_gate.is_some());
+
+        release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!entry.release_pending);
+        assert_eq!(calls, 5);
+    }
+
+    #[test]
+    fn failed_release_of_the_last_tensor_still_requires_full_retry() {
+        let mut entry = test_resident_expert();
+        let mut calls = 0;
+        let first = release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            if calls == 4 {
+                Err("injected last-tensor release failure".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(
+            first,
+            Err("injected last-tensor release failure".to_owned())
+        );
+        assert!(entry.release_pending);
+        assert!(entry.up.is_some());
+        assert!(entry.shared_gate.is_some());
+
+        release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!entry.release_pending);
+        assert_eq!(calls, 8);
+    }
+
+    #[test]
+    fn repeated_release_failures_never_clear_the_retry_marker() {
+        let mut entry = test_resident_expert();
+        for attempt in 0..3 {
+            let mut calls = 0;
+            let failure = release_resident_expert_with(&mut entry, |_tensor| {
+                calls += 1;
+                // Each attempt fails once, then the entry is retained whole.
+                if calls == attempt + 1 {
+                    Err("injected repeated release failure".to_owned())
+                } else {
+                    Ok(())
+                }
+            });
+            assert_eq!(
+                failure,
+                Err("injected repeated release failure".to_owned()),
+                "attempt {attempt} must report the injected failure"
+            );
+            assert!(
+                entry.release_pending,
+                "attempt {attempt} must keep the entry resumable"
+            );
+        }
+
+        let mut calls = 0;
+        release_resident_expert_with(&mut entry, |_tensor| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!entry.release_pending);
+        assert_eq!(calls, 4);
+    }
+
+    #[test]
     fn expert_cache_byte_accounting_includes_every_projection() {
         assert_eq!(checked_expert_cache_bytes(8, 4, false), Ok(192));
         // Shared expert has gate/up/down matrices plus its scalar gate vector.
