@@ -1549,10 +1549,25 @@ impl CloverGraphBackend for CloverCudaBackend {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_gdn_state, apply_kv_state, checked_expert_weight_offset, commit_gdn_state,
+        apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
+        commit_gdn_state,
         commit_kv_state, projection_tile_rows, scatter_projection_tile, validate_routing_plan,
         CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
+
+
+    #[test]
+    fn gdn_state_geometry_uses_checked_products_for_all_buffers() {
+        assert_eq!(
+            checked_gdn_state_geometry(2, 3, 4, 5, 3),
+            Ok((6, 20, 32, 64, 60))
+        );
+        assert!(checked_gdn_state_geometry(usize::MAX, 2, 1, 1, 3).is_err());
+        assert!(checked_gdn_state_geometry(1, 1, usize::MAX, 2, 3).is_err());
+        assert!(checked_gdn_state_geometry(usize::MAX / 2, 1, 2, 1, 3).is_err());
+        assert!(checked_gdn_state_geometry(1, 1, 1, 1, usize::MAX).is_err());
+        assert!(checked_gdn_state_geometry(1, 1, 1, 1, 1).is_err());
+    }
 
     #[test]
     fn gdn_preview_does_not_mutate_recurrent_state() {
