@@ -790,6 +790,18 @@ impl CudaMemoryManager {
         Ok(())
     }
 
+    /// Preview expert admission using the same combined VRAM/expert policy
+    /// that allocate_device will enforce. The backend may release one of its
+    /// own LRU cache owners and retry when every policy candidate is pinned.
+    pub fn plan_expert_vram_admission(
+        &mut self,
+        bytes: u64,
+        tick: u64,
+    ) -> Result<AdmissionPlan, CudaMemoryError> {
+        self.poll_completed_transfers(tick)?;
+        Ok(self.transfers.policy.plan_expert_vram_admission(bytes, tick)?)
+    }
+
     pub fn allocate_device(
         &mut self,
         id: impl Into<String>,
