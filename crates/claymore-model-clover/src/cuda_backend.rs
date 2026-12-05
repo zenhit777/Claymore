@@ -342,6 +342,32 @@ fn commit_kv_state(
     Ok(())
 }
 
+/// Retryable cleanup for allocations created while loading an expert but not
+/// yet published in the resident cache. Successful releases are dropped;
+/// failed owners remain in the vector so the backend can retry during reset.
+fn cleanup_partial_load_owners(
+    owners: &mut Vec<Tensor>,
+    mut release: impl FnMut(&mut Tensor) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut retained = Vec::new();
+    let mut failures = Vec::new();
+    for mut tensor in owners.drain(..) {
+        match release(&mut tensor) {
+            Ok(()) => {}
+            Err(error) => {
+                retained.push(tensor);
+                failures.push(error);
+            }
+        }
+    }
+    *owners = retained;
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
+}
+
 /// CUDA-resident weights for one routed or shared expert.
 struct ResidentExpertWeights {
     gate_up: Tensor,
@@ -431,6 +457,9 @@ pub struct CloverCudaBackend {
     eps: f32,
     attention_dtype: CloverAttentionDtype,
     expert_cache: BTreeMap<(usize, Option<usize>), ResidentExpertWeights>,
+    /// Tensor owners retained when cleanup of a pre-insertion load failed.
+    /// No new expert may be admitted until reset successfully releases them.
+    orphaned_expert_tensors: Vec<Tensor>,
     expert_cache_bytes: u64,
     expert_cache_tick: u64,
     expert_cache_metrics: CloverCudaExpertCacheMetrics,
@@ -554,6 +583,7 @@ impl CloverCudaBackend {
             eps: config.rms_norm_eps as f32,
             attention_dtype: options.attention_dtype,
             expert_cache: BTreeMap::new(),
+            orphaned_expert_tensors: Vec::new(),
             expert_cache_bytes: 0,
             expert_cache_tick: 0,
             expert_cache_metrics: CloverCudaExpertCacheMetrics::default(),
@@ -625,7 +655,7 @@ impl CloverCudaBackend {
     }
 
     fn load_resident_matrix(
-        &self,
+        &mut self,
         name: &str,
         element_offset: u64,
         rows: usize,
@@ -638,40 +668,135 @@ impl CloverCudaBackend {
             .memory
             .allocate_expert_bf16_tensor(vec![rows, columns])
             .map_err(|error| error.to_string())?;
-        let mut loaded = 0usize;
-        while loaded < count {
-            let chunk = CHECKPOINT_CHUNK_ELEMENTS.min(count - loaded);
-            let offset = element_offset
-                .checked_add(u64::try_from(loaded).map_err(|_| "expert offset overflow")?)
-                .ok_or("expert checkpoint offset overflow")?;
-            let values = self.read_range(name, offset, chunk)?;
-            self.memory
-                .upload_expert_bf16_chunk(&tensor, loaded, &values)
-                .map_err(|error| error.to_string())?;
-            loaded += chunk;
+        let load_result = (|| {
+            let mut loaded = 0usize;
+            while loaded < count {
+                let chunk = CHECKPOINT_CHUNK_ELEMENTS.min(count - loaded);
+                let offset = element_offset
+                    .checked_add(u64::try_from(loaded).map_err(|_| "expert offset overflow")?)
+                    .ok_or("expert checkpoint offset overflow")?;
+                let values = self.read_range(name, offset, chunk)?;
+                self.memory
+                    .upload_expert_bf16_chunk(&tensor, loaded, &values)
+                    .map_err(|error| error.to_string())?;
+                loaded += chunk;
+            }
+            Ok::<(), String>(())
+        })();
+
+        match load_result {
+            Ok(()) => Ok(tensor),
+            Err(load_error) => {
+                let mut owners = vec![tensor];
+                let cleanup = cleanup_partial_load_owners(&mut owners, |tensor| {
+                    self.memory
+                        .release_tensor(tensor)
+                        .map_err(|error| error.to_string())
+                });
+                if !owners.is_empty() {
+                    self.orphaned_expert_tensors.extend(owners);
+                }
+                match cleanup {
+                    Ok(()) => Err(load_error),
+                    Err(cleanup_error) => Err(format!(
+                        "{load_error}; partial matrix cleanup failed and was retained for reset: {cleanup_error}"
+                    )),
+                }
+            }
         }
-        Ok(tensor)
     }
 
     fn load_resident_expert(
-        &self,
+        &mut self,
         layer: usize,
         expert: Option<usize>,
         bytes: u64,
         last_used: u64,
     ) -> Result<ResidentExpertWeights, String> {
         let hidden = self.config.hidden_size;
-        if let Some(expert) = expert {
-            let intermediate = self.config.moe_intermediate_size;
-            let gate_rows = intermediate
-                .checked_mul(2)
-                .ok_or("expert gate/up row count overflow")?;
-            let gate_name = format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
-            let down_name = format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
-            let gate_offset = checked_expert_weight_offset(expert, gate_rows, hidden)?;
-            let down_offset = checked_expert_weight_offset(expert, hidden, intermediate)?;
-            let gate_up = self.load_resident_matrix(&gate_name, gate_offset, gate_rows, hidden)?;
-            let down = self.load_resident_matrix(&down_name, down_offset, hidden, intermediate)?;
+        let mut owners = Vec::new();
+        let load_result = (|| -> Result<(), String> {
+            if let Some(expert) = expert {
+                let intermediate = self.config.moe_intermediate_size;
+                let gate_rows = intermediate
+                    .checked_mul(2)
+                    .ok_or("expert gate/up row count overflow")?;
+                let gate_name =
+                    format!("{}.mlp.experts.gate_up_proj", Self::layer_prefix(layer));
+                let down_name =
+                    format!("{}.mlp.experts.down_proj", Self::layer_prefix(layer));
+                let gate_offset = checked_expert_weight_offset(expert, gate_rows, hidden)?;
+                let down_offset = checked_expert_weight_offset(expert, hidden, intermediate)?;
+                owners.push(self.load_resident_matrix(
+                    &gate_name,
+                    gate_offset,
+                    gate_rows,
+                    hidden,
+                )?);
+                owners.push(self.load_resident_matrix(
+                    &down_name,
+                    down_offset,
+                    hidden,
+                    intermediate,
+                )?);
+            } else {
+                let intermediate = self.config.shared_expert_intermediate_size;
+                let prefix = format!("{}.mlp.shared_expert", Self::layer_prefix(layer));
+                owners.push(self.load_resident_matrix(
+                    &format!("{prefix}.gate_proj.weight"),
+                    0,
+                    intermediate,
+                    hidden,
+                )?);
+                owners.push(self.load_resident_matrix(
+                    &format!("{prefix}.up_proj.weight"),
+                    0,
+                    intermediate,
+                    hidden,
+                )?);
+                owners.push(self.load_resident_matrix(
+                    &format!("{prefix}.down_proj.weight"),
+                    0,
+                    hidden,
+                    intermediate,
+                )?);
+                owners.push(self.load_resident_matrix(
+                    &format!(
+                        "{}.mlp.shared_expert_gate.weight",
+                        Self::layer_prefix(layer)
+                    ),
+                    0,
+                    1,
+                    hidden,
+                )?);
+            }
+            Ok(())
+        })();
+
+        if let Err(load_error) = load_result {
+            let cleanup = cleanup_partial_load_owners(&mut owners, |tensor| {
+                self.memory
+                    .release_tensor(tensor)
+                    .map_err(|error| error.to_string())
+            });
+            if !owners.is_empty() {
+                self.orphaned_expert_tensors.extend(owners);
+            }
+            return match cleanup {
+                Ok(()) => Err(load_error),
+                Err(cleanup_error) => Err(format!(
+                    "{load_error}; earlier expert matrices could not all be released and were retained for reset: {cleanup_error}"
+                )),
+            };
+        }
+
+        let mut owners = owners.into_iter();
+        if expert.is_some() {
+            let gate_up = owners.next().ok_or("expert load lost its gate/up owner")?;
+            let down = owners.next().ok_or("expert load lost its down owner")?;
+            if owners.next().is_some() {
+                return Err("expert load produced unexpected matrix owners".to_owned());
+            }
             Ok(ResidentExpertWeights {
                 gate_up,
                 up: None,
@@ -682,35 +807,15 @@ impl CloverCudaBackend {
                 release_pending: false,
             })
         } else {
-            let intermediate = self.config.shared_expert_intermediate_size;
-            let prefix = format!("{}.mlp.shared_expert", Self::layer_prefix(layer));
-            let gate = self.load_resident_matrix(
-                &format!("{prefix}.gate_proj.weight"),
-                0,
-                intermediate,
-                hidden,
-            )?;
-            let up = self.load_resident_matrix(
-                &format!("{prefix}.up_proj.weight"),
-                0,
-                intermediate,
-                hidden,
-            )?;
-            let down = self.load_resident_matrix(
-                &format!("{prefix}.down_proj.weight"),
-                0,
-                hidden,
-                intermediate,
-            )?;
-            let shared_gate = self.load_resident_matrix(
-                &format!(
-                    "{}.mlp.shared_expert_gate.weight",
-                    Self::layer_prefix(layer)
-                ),
-                0,
-                1,
-                hidden,
-            )?;
+            let gate = owners.next().ok_or("shared expert load lost its gate owner")?;
+            let up = owners.next().ok_or("shared expert load lost its up owner")?;
+            let down = owners.next().ok_or("shared expert load lost its down owner")?;
+            let shared_gate = owners
+                .next()
+                .ok_or("shared expert load lost its scalar gate owner")?;
+            if owners.next().is_some() {
+                return Err("shared expert load produced unexpected matrix owners".to_owned());
+            }
             Ok(ResidentExpertWeights {
                 gate_up: gate,
                 up: Some(up),
@@ -728,6 +833,12 @@ impl CloverCudaBackend {
         layer: usize,
         expert: Option<usize>,
     ) -> Result<(), String> {
+        if !self.orphaned_expert_tensors.is_empty() {
+            return Err(format!(
+                "{} partially loaded expert allocation(s) still require reset cleanup",
+                self.orphaned_expert_tensors.len()
+            ));
+        }
         let key = (layer, expert);
         let tick = self.next_expert_cache_tick();
         if let Some(entry) = self.expert_cache.get_mut(&key) {
@@ -1901,6 +2012,15 @@ impl CloverGraphBackend for CloverCudaBackend {
             self.release_expert_entry(&key, false)?;
         }
         self.expert_cache_bytes = 0;
+
+        let mut orphaned = std::mem::take(&mut self.orphaned_expert_tensors);
+        let cleanup = cleanup_partial_load_owners(&mut orphaned, |tensor| {
+            self.memory
+                .release_tensor(tensor)
+                .map_err(|error| error.to_string())
+        });
+        self.orphaned_expert_tensors = orphaned;
+        cleanup?;
         Ok(())
     }
 }
@@ -1911,7 +2031,8 @@ mod tests {
         apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
         checked_gdn_state_geometry, checked_projection_output_len, commit_gdn_state,
         commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
-        route_weighted_down_projection, scatter_projection_tile, validate_routing_plan,
+        cleanup_partial_load_owners, route_weighted_down_projection, scatter_projection_tile,
+        validate_routing_plan,
         CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
@@ -1937,6 +2058,33 @@ mod tests {
             last_used: 1,
             release_pending: false,
         }
+    }
+
+    #[test]
+    fn partial_expert_load_cleanup_retains_failed_owners_for_reset_retry() {
+        let mut owners = vec![
+            test_resident_tensor(),
+            test_resident_tensor(),
+            test_resident_tensor(),
+        ];
+        let mut calls = 0;
+        let first = cleanup_partial_load_owners(&mut owners, |_tensor| {
+            calls += 1;
+            if calls == 2 {
+                Err("injected partial-load cleanup failure".to_owned())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(
+            first,
+            Err("injected partial-load cleanup failure".to_owned())
+        );
+        assert_eq!(calls, 3);
+        assert_eq!(owners.len(), 1, "only the failed owner must be retained");
+
+        cleanup_partial_load_owners(&mut owners, |_tensor| Ok(())).unwrap();
+        assert!(owners.is_empty(), "successful reset retry releases the owner");
     }
 
     #[test]
