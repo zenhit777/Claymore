@@ -1602,8 +1602,8 @@ mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
         checked_projection_output_len, commit_gdn_state, commit_kv_state,
-        linear_projection_tile_rows, projection_tile_rows,
-        scatter_projection_tile, validate_routing_plan, CloverRoutingPlan, GdnState, KvState,
+        linear_projection_tile_rows, projection_tile_rows, scatter_projection_tile,
+        validate_routing_plan, CloverRoutingPlan, GdnState, KvState,
         CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
