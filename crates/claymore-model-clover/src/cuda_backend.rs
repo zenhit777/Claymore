@@ -1680,7 +1680,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| {
-            let mut dispatch = BTreeMap::new();
+            let mut dispatch: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
             for (slot, &expert) in expert_ids.iter().enumerate() {
                 dispatch.entry(expert).or_default().push((0, slot));
             }
