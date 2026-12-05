@@ -1905,6 +1905,14 @@ mod tests {
                 &config,
                 cuda_inventory,
                 super::CloverCudaBackendOptions {
+                    budgets: MemoryBudgets {
+                        vram_soft_bytes: 32 * 1024 * 1024,
+                        vram_hard_bytes: 64 * 1024 * 1024,
+                        host_bytes: 64 * 1024 * 1024,
+                        pinned_host_bytes: 16 * 1024 * 1024,
+                        expert_cache_target_bytes: 16 * 1024 * 1024,
+                        expert_cache_max_bytes: 32 * 1024 * 1024,
+                    },
                     attention_dtype,
                     ..super::CloverCudaBackendOptions::default()
                 },
