@@ -1445,7 +1445,18 @@ impl CloverGraphBackend for CloverCudaBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_gdn_state, commit_kv_state, scatter_projection_tile, GdnState, KvState};
+    use super::{commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS};
+
+
+    #[test]
+    fn projection_tile_rows_never_returns_zero_for_nonempty_work() {
+        assert_eq!(projection_tile_rows(0, 0), Ok(0));
+        assert_eq!(projection_tile_rows(17, 1024), Ok(17));
+        assert_eq!(projection_tile_rows(MATRIX_TILE_ROWS + 1, 1), Ok(MATRIX_TILE_ROWS));
+        assert_eq!(projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS), Ok(1));
+        assert!(projection_tile_rows(1, 0).is_err());
+        assert!(projection_tile_rows(1, CHECKPOINT_CHUNK_ELEMENTS + 1).is_err());
+    }
 
     #[test]
     fn tiled_projection_scatter_preserves_token_major_output() {
