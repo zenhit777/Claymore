@@ -35,7 +35,10 @@
 use std::collections::BTreeMap;
 
 use claymore_checkpoint::safetensors::MAX_CHUNK_BYTES;
-use claymore_memory::{CudaMemoryError, CudaTensorBackend, CudaTensorMemory, EvictionPolicy, MemoryBudgets, MemoryError};
+use claymore_memory::{
+    CudaMemoryError, CudaTensorBackend, CudaTensorMemory, EvictionPolicy, MemoryBudgets,
+    MemoryError,
+};
 use claymore_tensor::{
     full_attention_mask, rope_tables_partial, Bf16, ExecutionRequest, GdnDimensions,
     GdnOutputDType, Tensor, TensorDispatcher, TensorOp,
@@ -368,7 +371,13 @@ fn checked_expert_cache_bytes(
     let elements = intermediate
         .checked_mul(hidden)
         .and_then(|value| value.checked_mul(3))
-        .and_then(|value| if shared { value.checked_add(hidden) } else { Some(value) })
+        .and_then(|value| {
+            if shared {
+                value.checked_add(hidden)
+            } else {
+                Some(value)
+            }
+        })
         .ok_or_else(|| "expert cache size overflow".to_owned())?;
     u64::try_from(elements)
         .ok()
@@ -376,12 +385,12 @@ fn checked_expert_cache_bytes(
         .ok_or_else(|| "expert cache byte size overflow".to_owned())
 }
 
-fn lru_victim<K: Ord + Clone>(
-    entries: impl Iterator<Item = (K, u64)>,
-) -> Option<K> {
+fn lru_victim<K: Ord + Clone>(entries: impl Iterator<Item = (K, u64)>) -> Option<K> {
     entries
         .min_by(|(left_key, left_tick), (right_key, right_tick)| {
-            left_tick.cmp(right_tick).then_with(|| left_key.cmp(right_key))
+            left_tick
+                .cmp(right_tick)
+                .then_with(|| left_key.cmp(right_key))
         })
         .map(|(key, _)| key)
 }
@@ -653,7 +662,10 @@ impl CloverCudaBackend {
                 intermediate,
             )?;
             let shared_gate = self.load_resident_matrix(
-                &format!("{}.mlp.shared_expert_gate.weight", Self::layer_prefix(layer)),
+                &format!(
+                    "{}.mlp.shared_expert_gate.weight",
+                    Self::layer_prefix(layer)
+                ),
                 0,
                 1,
                 hidden,
@@ -678,12 +690,10 @@ impl CloverCudaBackend {
         let tick = self.next_expert_cache_tick();
         if let Some(entry) = self.expert_cache.get_mut(&key) {
             entry.last_used = tick;
-            self.expert_cache_metrics.hits =
-                self.expert_cache_metrics.hits.saturating_add(1);
+            self.expert_cache_metrics.hits = self.expert_cache_metrics.hits.saturating_add(1);
             return Ok(());
         }
-        self.expert_cache_metrics.misses =
-            self.expert_cache_metrics.misses.saturating_add(1);
+        self.expert_cache_metrics.misses = self.expert_cache_metrics.misses.saturating_add(1);
         let bytes = self.expert_resident_bytes(expert)?;
         let budgets = self.memory.manager().budgets();
         if bytes > budgets.expert_cache_max_bytes {
@@ -712,7 +722,9 @@ impl CloverCudaBackend {
                 Ok(_) => break,
                 Err(CudaMemoryError::Policy(MemoryError::InsufficientReclaimable { .. })) => {
                     if !self.evict_lru_expert() {
-                        return Err("CUDA expert admission has insufficient reclaimable VRAM".to_owned());
+                        return Err(
+                            "CUDA expert admission has insufficient reclaimable VRAM".to_owned()
+                        );
                     }
                 }
                 Err(error) => return Err(error.to_string()),
@@ -1485,12 +1497,7 @@ impl CloverCudaBackend {
             .ok_or("expert cache entry disappeared after admission")?;
         // BF16 Linear accumulates in FP32 and rounds once to BF16, matching
         // the pinned CPU dot-product contract while reusing resident weights.
-        let gate_up = self.linear_resident_bf16(
-            &resident.gate_up,
-            &rows,
-            tokens.len(),
-            hidden,
-        )?;
+        let gate_up = self.linear_resident_bf16(&resident.gate_up, &rows, tokens.len(), hidden)?;
         if gate_up.len() != tokens.len() * gate_rows {
             return Err("resident gate/up projection returned an invalid shape".to_owned());
         }
@@ -1507,12 +1514,8 @@ impl CloverCudaBackend {
             up: &up_tensor,
         })?;
         let hidden_values = self.download_bf16(&hidden_values)?;
-        let output = self.linear_resident_bf16(
-            &resident.down,
-            &hidden_values,
-            tokens.len(),
-            intermediate,
-        )?;
+        let output =
+            self.linear_resident_bf16(&resident.down, &hidden_values, tokens.len(), intermediate)?;
         Ok(widen(&output))
     }
 
@@ -1544,12 +1547,7 @@ impl CloverCudaBackend {
             .as_ref()
             .ok_or("shared expert cache is missing its scalar gate")?;
 
-        let gate = self.linear_resident_bf16(
-            &resident.gate_up,
-            &rows,
-            tokens.len(),
-            hidden,
-        )?;
+        let gate = self.linear_resident_bf16(&resident.gate_up, &rows, tokens.len(), hidden)?;
         let up = self.linear_resident_bf16(up_weight, &rows, tokens.len(), hidden)?;
         let gate_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &gate)?;
         let up_tensor = self.upload_bf16(vec![tokens.len(), intermediate], &up)?;
@@ -1558,24 +1556,18 @@ impl CloverCudaBackend {
             up: &up_tensor,
         })?;
         let hidden_values = self.download_bf16(&hidden_values)?;
-        let output = self.linear_resident_bf16(
-            &resident.down,
-            &hidden_values,
-            tokens.len(),
-            intermediate,
-        )?;
+        let output =
+            self.linear_resident_bf16(&resident.down, &hidden_values, tokens.len(), intermediate)?;
 
         // Preserve the CPU shared-expert scalar gate contract: BF16 dot,
         // FP32 sigmoid, then BF16 multiplication of each output element.
-        let gate_dot = self.linear_resident_bf16(
-            shared_gate_weight,
-            &rows,
-            tokens.len(),
-            hidden,
-        )?;
+        let gate_dot =
+            self.linear_resident_bf16(shared_gate_weight, &rows, tokens.len(), hidden)?;
         let gate_f32: Vec<f32> = gate_dot.iter().map(|value| value.to_f32()).collect();
         let gate_tensor = self.upload_f32(vec![tokens.len(), 1], &gate_f32)?;
-        let gate_tensor = self.exec(TensorOp::Sigmoid { input: &gate_tensor })?;
+        let gate_tensor = self.exec(TensorOp::Sigmoid {
+            input: &gate_tensor,
+        })?;
         let gate_tensor = self.download_f32(&gate_tensor)?;
         let gate_values: Vec<Bf16> = gate_tensor
             .iter()
@@ -1593,7 +1585,6 @@ impl CloverCudaBackend {
         })?;
         Ok(widen(&self.download_bf16(&gated)?))
     }
-
 }
 
 fn widen(values: &[Bf16]) -> Vec<f32> {
@@ -1832,11 +1823,11 @@ impl CloverGraphBackend for CloverCudaBackend {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset, checked_gdn_state_geometry,
-        checked_projection_output_len, commit_gdn_state, commit_kv_state,
-        linear_projection_tile_rows, projection_tile_rows, scatter_projection_tile,
-        lru_victim, validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
-        MATRIX_TILE_ROWS,
+        apply_gdn_state, apply_kv_state, checked_expert_cache_bytes, checked_expert_weight_offset,
+        checked_gdn_state_geometry, checked_projection_output_len, commit_gdn_state,
+        commit_kv_state, linear_projection_tile_rows, lru_victim, projection_tile_rows,
+        scatter_projection_tile, validate_routing_plan, CloverRoutingPlan, GdnState, KvState,
+        CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
     #[test]
@@ -2252,7 +2243,10 @@ mod tests {
             let repeated_cache_metrics = cuda.expert_cache_metrics();
             assert!(repeated_cache_metrics.hits > first_cache_metrics.hits);
             assert_eq!(repeated_cache_metrics.loads, first_cache_metrics.loads);
-            assert_eq!(repeated_cache_metrics.resident_bytes, first_cache_metrics.resident_bytes);
+            assert_eq!(
+                repeated_cache_metrics.resident_bytes,
+                first_cache_metrics.resident_bytes
+            );
             assert_eq!(cuda.gdn_committed_tokens(0), 0);
             assert_eq!(cpu.gdn_committed_tokens(0), 0);
             assert_eq!(cuda.cached_kv_tokens(1), 0);
