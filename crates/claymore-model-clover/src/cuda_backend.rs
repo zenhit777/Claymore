@@ -68,10 +68,7 @@ fn projection_tile_rows(remaining_rows: usize, in_cols: usize) -> Result<usize, 
 /// Select a positive row tile for the BF16 Linear projection path. Keep this
 /// guard shared with the FP32 offset-projection path so oversized rows fail
 /// instead of producing a zero-row tile and a non-terminating loop.
-fn linear_projection_tile_rows(
-    remaining_rows: usize,
-    in_features: usize,
-) -> Result<usize, String> {
+fn linear_projection_tile_rows(remaining_rows: usize, in_features: usize) -> Result<usize, String> {
     projection_tile_rows(remaining_rows, in_features)
 }
 
@@ -1599,9 +1596,8 @@ mod tests {
     use super::{
         apply_gdn_state, apply_kv_state, checked_expert_weight_offset, checked_gdn_state_geometry,
         commit_gdn_state, commit_kv_state, linear_projection_tile_rows, projection_tile_rows,
-        scatter_projection_tile,
-        validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
-        MATRIX_TILE_ROWS,
+        scatter_projection_tile, validate_routing_plan, CloverRoutingPlan, GdnState, KvState,
+        CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
     };
 
     #[test]
