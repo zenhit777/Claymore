@@ -1822,14 +1822,20 @@ mod tests {
         assert_eq!(actual.len(), expected.len(), "{label} length");
         for (index, (&actual, &expected)) in actual.iter().zip(expected).enumerate() {
             assert!(
-                actual.is_finite() && expected.is_finite() && (actual - expected).abs() <= tolerance,
+                actual.is_finite()
+                    && expected.is_finite()
+                    && (actual - expected).abs() <= tolerance,
                 "{label}[{index}] differs: CUDA={actual}, CPU={expected}, tolerance={tolerance}"
             );
         }
     }
 
     fn activation_values(activation: &crate::CloverActivation) -> Vec<f32> {
-        activation.values().iter().map(|value| value.to_f32()).collect()
+        activation
+            .values()
+            .iter()
+            .map(|value| value.to_f32())
+            .collect()
     }
 
     /// End-to-end differential for the integrated backend. This is deliberately
@@ -1898,10 +1904,22 @@ mod tests {
         let preview_valid = [true, false];
         let preview_positions = [0, 1];
         let cpu_preview = graph
-            .forward_preview(&mut cpu, &preview_ids, &preview_valid, &[], &preview_positions)
+            .forward_preview(
+                &mut cpu,
+                &preview_ids,
+                &preview_valid,
+                &[],
+                &preview_positions,
+            )
             .unwrap();
         let cuda_preview = graph
-            .forward_preview(&mut cuda, &preview_ids, &preview_valid, &[], &preview_positions)
+            .forward_preview(
+                &mut cuda,
+                &preview_ids,
+                &preview_valid,
+                &[],
+                &preview_positions,
+            )
             .unwrap();
         assert_backend_values_close(
             &activation_values(&cuda_preview.hidden),
