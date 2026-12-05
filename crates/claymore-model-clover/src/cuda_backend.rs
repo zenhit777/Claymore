@@ -72,6 +72,14 @@ fn linear_projection_tile_rows(remaining_rows: usize, in_features: usize) -> Res
     projection_tile_rows(remaining_rows, in_features)
 }
 
+/// Calculate a dense projection output length without allowing dimension
+/// multiplication to wrap before the host output buffer is allocated.
+fn checked_projection_output_len(tokens: usize, out_features: usize) -> Result<usize, String> {
+    tokens
+        .checked_mul(out_features)
+        .ok_or_else(|| "dense projection output size overflow".to_owned())
+}
+
 /// Calculate every GDN state buffer width with checked arithmetic before
 /// creating a CUDA context or allocating host state.
 fn checked_gdn_state_geometry(
@@ -640,9 +648,7 @@ impl CloverCudaBackend {
         if input.len() != input_len {
             return Err(format!("input for {name} has the wrong shape"));
         }
-        let output_len = tokens
-            .checked_mul(out_features)
-            .ok_or("dense projection output size overflow")?;
+        let output_len = checked_projection_output_len(tokens, out_features)?;
         // The activation is uploaded once: every row tile consumes the same
         // input rows, so re-uploading it per tile would multiply the transfer
         // volume by the number of tiles for no numerical effect.
