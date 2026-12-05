@@ -1525,10 +1525,7 @@ mod tests {
             state.committed_tokens,
         );
         let result = commit_gdn_state(&mut state, vec![4.0, 5.0], vec![6.0], &[true]);
-        assert_eq!(
-            result,
-            Err("GDN committed token count overflow".to_owned())
-        );
+        assert_eq!(result, Err("GDN committed token count overflow".to_owned()));
         assert_eq!(state.conv_history, before.0);
         assert_eq!(state.ssm_state, before.1);
         assert_eq!(state.committed_tokens, before.2);
@@ -1558,8 +1555,7 @@ mod tests {
             ssm_state: vec![3.0],
             committed_tokens: 4,
         };
-        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true])
-            .unwrap();
+        commit_gdn_state(&mut state, vec![5.0, 6.0], vec![7.0], &[true, false, true]).unwrap();
         assert_eq!(state.conv_history, [5.0, 6.0]);
         assert_eq!(state.ssm_state, [7.0]);
         assert_eq!(state.committed_tokens, 6);
