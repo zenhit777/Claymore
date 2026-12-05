@@ -962,6 +962,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn release_owner_state_changes_only_after_physical_release_succeeds() {
+        let mut released = false;
+        let failure = release_owned_buffer(&mut released, || {
+            Err(DeviceError::ReleaseFailed("injected CUDA free failure".to_owned()))
+        });
+        assert!(matches!(failure, Err(DeviceError::ReleaseFailed(_))));
+        assert!(!released);
+
+        release_owned_buffer(&mut released, || Ok(())).unwrap();
+        assert!(released);
+
+        let mut unexpected_retry = false;
+        release_owned_buffer(&mut released, || {
+            unexpected_retry = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!unexpected_retry);
+    }
+
+    #[test]
     fn tensor_memory_rejects_buffers_from_another_owner() {
         let owner = Rc::new(());
         let same_owner = Rc::clone(&owner);
