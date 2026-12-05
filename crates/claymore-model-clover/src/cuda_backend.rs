@@ -548,7 +548,7 @@ impl CloverCudaBackend {
         let key = lru_victim(
             self.expert_cache
                 .iter()
-                .map(|(key, entry)| (key.clone(), entry.last_used)),
+                .map(|(key, entry)| (*key, entry.last_used)),
         );
         let Some(key) = key else {
             return false;

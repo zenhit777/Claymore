@@ -799,7 +799,10 @@ impl CudaMemoryManager {
         tick: u64,
     ) -> Result<AdmissionPlan, CudaMemoryError> {
         self.poll_completed_transfers(tick)?;
-        Ok(self.transfers.policy.plan_expert_vram_admission(bytes, tick)?)
+        Ok(self
+            .transfers
+            .policy
+            .plan_expert_vram_admission(bytes, tick)?)
     }
 
     pub fn allocate_device(

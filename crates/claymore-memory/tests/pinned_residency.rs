@@ -1,7 +1,5 @@
 use claymore_core::MemoryTier;
-use claymore_memory::{
-    Allocation, EvictionPolicy, MemoryBudgets, MemoryError, MemoryOrchestrator,
-};
+use claymore_memory::{Allocation, EvictionPolicy, MemoryBudgets, MemoryError, MemoryOrchestrator};
 
 fn budgets() -> MemoryBudgets {
     MemoryBudgets {
@@ -29,8 +27,12 @@ fn allocation(id: &str, bytes: u64, expert: bool) -> Allocation {
 #[test]
 fn pinned_resident_is_never_selected_for_general_vram_eviction() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
-    memory.record_allocation(allocation("expert", 6, true)).unwrap();
-    memory.record_allocation(allocation("activation", 4, false)).unwrap();
+    memory
+        .record_allocation(allocation("expert", 6, true))
+        .unwrap();
+    memory
+        .record_allocation(allocation("activation", 4, false))
+        .unwrap();
     memory.pin_allocation("expert").unwrap();
 
     let plan = memory.plan_admission(MemoryTier::Vram, 4, 10).unwrap();
@@ -40,8 +42,12 @@ fn pinned_resident_is_never_selected_for_general_vram_eviction() {
 #[test]
 fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
-    memory.record_allocation(allocation("expert-a", 6, true)).unwrap();
-    memory.record_allocation(allocation("expert-b", 4, true)).unwrap();
+    memory
+        .record_allocation(allocation("expert-a", 6, true))
+        .unwrap();
+    memory
+        .record_allocation(allocation("expert-b", 4, true))
+        .unwrap();
     memory.pin_allocation("expert-a").unwrap();
 
     let plan = memory.plan_expert_vram_admission(4, 10).unwrap();
@@ -51,7 +57,9 @@ fn pinned_resident_is_never_selected_for_expert_cache_eviction() {
 #[test]
 fn pinned_resident_cannot_be_confirmed_as_evicted() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
-    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory
+        .record_allocation(allocation("expert", 6, true))
+        .unwrap();
     memory.pin_allocation("expert").unwrap();
 
     assert_eq!(
@@ -65,7 +73,9 @@ fn pinned_resident_cannot_be_confirmed_as_evicted() {
 #[test]
 fn explicit_owner_release_clears_pin_only_after_release_confirmation() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
-    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory
+        .record_allocation(allocation("expert", 6, true))
+        .unwrap();
     memory.pin_allocation("expert").unwrap();
 
     let released = memory.confirm_owner_release("expert", 10).unwrap();
@@ -77,7 +87,9 @@ fn explicit_owner_release_clears_pin_only_after_release_confirmation() {
 #[test]
 fn unpin_makes_a_resident_eligible_for_eviction_again() {
     let mut memory = MemoryOrchestrator::new(budgets(), EvictionPolicy::Lru).unwrap();
-    memory.record_allocation(allocation("expert", 6, true)).unwrap();
+    memory
+        .record_allocation(allocation("expert", 6, true))
+        .unwrap();
     memory.pin_allocation("expert").unwrap();
     memory.unpin_allocation("expert").unwrap();
 

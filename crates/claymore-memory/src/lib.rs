@@ -303,7 +303,11 @@ impl MemoryOrchestrator {
         let mut candidates: Vec<&Allocation> = self
             .allocations
             .values()
-            .filter(|a| a.tier == tier && a.safe_after_tick <= now_tick && !self.pinned_allocations.contains(&a.id))
+            .filter(|a| {
+                a.tier == tier
+                    && a.safe_after_tick <= now_tick
+                    && !self.pinned_allocations.contains(&a.id)
+            })
             .collect();
         candidates.sort_by(|a, b| {
             self.eviction_key(a, now_tick)
@@ -380,7 +384,9 @@ impl MemoryOrchestrator {
             .allocations
             .values()
             .filter(|allocation| {
-                allocation.tier == MemoryTier::Vram && allocation.safe_after_tick <= now_tick && !self.pinned_allocations.contains(&allocation.id)
+                allocation.tier == MemoryTier::Vram
+                    && allocation.safe_after_tick <= now_tick
+                    && !self.pinned_allocations.contains(&allocation.id)
             })
             .collect();
         candidates.sort_by(|a, b| {
@@ -479,7 +485,12 @@ impl MemoryOrchestrator {
         let mut candidates: Vec<&Allocation> = self
             .allocations
             .values()
-            .filter(|a| a.expert && a.tier == MemoryTier::Vram && a.safe_after_tick <= now_tick && !self.pinned_allocations.contains(&a.id))
+            .filter(|a| {
+                a.expert
+                    && a.tier == MemoryTier::Vram
+                    && a.safe_after_tick <= now_tick
+                    && !self.pinned_allocations.contains(&a.id)
+            })
             .collect();
         candidates.sort_by(|a, b| {
             self.eviction_key(a, now_tick)

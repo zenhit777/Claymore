@@ -282,8 +282,8 @@ impl CudaTensorMemory {
             return Err(CudaTensorError::UnsupportedDType);
         }
         let layout = TensorLayout::contiguous(shape, dtype)?;
-        let bytes = u64::try_from(layout.span_bytes())
-            .map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
+        let bytes =
+            u64::try_from(layout.span_bytes()).map_err(|_| CudaMemoryError::ZeroSizedAllocation)?;
         let id = self.inner.id("expert");
         let mut manager = self.inner.manager.borrow_mut();
         manager.allocate_device(id.clone(), bytes, self.inner.tick(), true)?;
@@ -438,11 +438,7 @@ impl CudaTensorMemory {
             .offset_bytes()
             .checked_add(relative_offset)
             .ok_or(CudaMemoryError::ZeroSizedAllocation)?;
-        let (offset, end) = checked_tensor_window(
-            absolute_offset,
-            bytes.len(),
-            buffer.len(),
-        )?;
+        let (offset, end) = checked_tensor_window(absolute_offset, bytes.len(), buffer.len())?;
         let byte_len = end - offset;
         let device_id = buffer.id.clone();
         let host_id = self.inner.id("h2d");
