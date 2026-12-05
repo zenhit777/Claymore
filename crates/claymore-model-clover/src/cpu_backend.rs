@@ -755,12 +755,17 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
             let state = self.kv[layer]
                 .as_mut()
                 .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
+            let row_width = self
+                .config
+                .num_key_value_heads
+                .checked_mul(self.config.head_dim)
+                .ok_or("KV row width overflow")?;
             commit_kv_state(
                 state,
                 &stage.block_keys,
                 &stage.block_values,
                 tokens,
-                self.config.num_key_value_heads * self.config.head_dim,
+                row_width,
             )?;
         }
         self.activation(tokens, output)
