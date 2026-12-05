@@ -1665,13 +1665,19 @@ mod tests {
         use crate::moe::TokenRoute;
         use std::collections::BTreeMap;
 
-        let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| CloverRoutingPlan {
-            routes: vec![TokenRoute {
-                expert_ids,
-                weights,
-            }],
-            coreset: None,
-            dispatch: BTreeMap::new(),
+        let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| {
+            let mut dispatch = BTreeMap::new();
+            for (slot, &expert) in expert_ids.iter().enumerate() {
+                dispatch.entry(expert).or_insert_with(Vec::new).push((0, slot));
+            }
+            CloverRoutingPlan {
+                routes: vec![TokenRoute {
+                    expert_ids,
+                    weights,
+                }],
+                coreset: None,
+                dispatch,
+            }
         };
 
         assert!(validate_routing_plan(&plan(vec![0, 1], vec![1.0]), 1, 2, 2).is_err());
@@ -1681,6 +1687,18 @@ mod tests {
         assert!(validate_routing_plan(&plan(vec![0, 0], vec![0.5, 0.5]), 1, 2, 2).is_err());
         assert!(validate_routing_plan(&plan(vec![0, 1, 0], vec![0.3, 0.3, 0.4]), 1, 2, 2).is_err());
         assert!(validate_routing_plan(&plan(vec![0, 1], vec![0.4, 0.6]), 1, 2, 2).is_ok());
+
+        let mut missing_dispatch = plan(vec![0, 1], vec![0.4, 0.6]);
+        missing_dispatch.dispatch.clear();
+        assert!(validate_routing_plan(&missing_dispatch, 1, 2, 2).is_err());
+
+        let mut wrong_slots = plan(vec![0, 1], vec![0.4, 0.6]);
+        wrong_slots.dispatch.insert(0, vec![(0, 1)]);
+        assert!(validate_routing_plan(&wrong_slots, 1, 2, 2).is_err());
+
+        let mut extraneous_dispatch = plan(vec![0, 1], vec![0.4, 0.6]);
+        extraneous_dispatch.dispatch.insert(2, vec![(0, 0)]);
+        assert!(validate_routing_plan(&extraneous_dispatch, 1, 2, 2).is_err());
 
         let wrong_token_count = CloverRoutingPlan {
             routes: Vec::new(),
