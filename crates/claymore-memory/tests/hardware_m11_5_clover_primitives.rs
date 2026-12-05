@@ -1368,7 +1368,8 @@ mod cuda {
 
     #[test]
     #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
-    fn hw_m11_5_14_rms_norm_zero_centered() {
+    // M11.6-only forward operations; kept in the shared Clover hardware suite.
+    fn hw_m11_6_01_rms_norm_zero_centered() {
         let _serial = common::serial();
         let cpu = common::cpu();
         let memory = common::memory();
@@ -1441,7 +1442,7 @@ mod cuda {
 
     #[test]
     #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
-    fn hw_m11_5_15_attention_output_gate() {
+    fn hw_m11_6_02_attention_output_gate() {
         let _serial = common::serial();
         let cpu = common::cpu();
         let memory = common::memory();
@@ -1517,7 +1518,7 @@ mod cuda {
 
     #[test]
     #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
-    fn hw_m11_5_16_sigmoid() {
+    fn hw_m11_6_03_sigmoid() {
         let _serial = common::serial();
         let cpu = common::cpu();
         let memory = common::memory();
@@ -1574,7 +1575,7 @@ mod cuda {
 
     #[test]
     #[ignore = "requires a CUDA driver and a usable NVIDIA device"]
-    fn hw_m11_5_17_mul() {
+    fn hw_m11_6_04_mul() {
         let _serial = common::serial();
         let cpu = common::cpu();
         let memory = common::memory();
