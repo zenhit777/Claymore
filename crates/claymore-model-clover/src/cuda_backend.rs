@@ -1817,4 +1817,185 @@ mod tests {
         assert_eq!(state.values, [3.0, 4.0, 7.0, 8.0]);
         assert_eq!(state.tokens, 2);
     }
+
+    fn assert_backend_values_close(actual: &[f32], expected: &[f32], tolerance: f32, label: &str) {
+        assert_eq!(actual.len(), expected.len(), "{label} length");
+        for (index, (&actual, &expected)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                actual.is_finite() && expected.is_finite() && (actual - expected).abs() <= tolerance,
+                "{label}[{index}] differs: CUDA={actual}, CPU={expected}, tolerance={tolerance}"
+            );
+        }
+    }
+
+    fn activation_values(activation: &crate::CloverActivation) -> Vec<f32> {
+        activation.values().iter().map(|value| value.to_f32()).collect()
+    }
+
+    /// End-to-end differential for the integrated backend. This is deliberately
+    /// ignored by ordinary CI: it requires a real CUDA device and exercises the
+    /// GDN, full-attention/GQA, MoE, preview, causal commit, and prefix-cache path.
+    #[test]
+    #[ignore = "requires an explicitly provisioned CUDA device"]
+    fn cuda_forward_preview_and_causal_match_cpu_on_synthetic_checkpoint() {
+        use crate::synth_checkpoint::{tiny_clover_config, SynthCloverCheckpoint};
+        use crate::{
+            CloverAttentionDtype, CloverCheckpointInventory, CloverCpuBackend,
+            CloverCpuBackendOptions, CloverGraph,
+        };
+        use claymore_memory::{EvictionPolicy, MemoryBudgets};
+        use std::fs;
+        use std::path::PathBuf;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+        let root: PathBuf = std::env::temp_dir().join(format!(
+            "claymore-m11-6-cuda-forward-{}-{}",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&root).unwrap();
+
+        let config = tiny_clover_config();
+        SynthCloverCheckpoint::new(&config).write(&root);
+
+        let expert_bytes = (config.moe_intermediate_size * 2 * config.hidden_size
+            + config.hidden_size * config.moe_intermediate_size)
+            * 2;
+        let shared_bytes = (3 * config.shared_expert_intermediate_size * config.hidden_size
+            + config.hidden_size)
+            * 2;
+        let hard = expert_bytes as u64 * config.num_experts as u64 + shared_bytes as u64;
+        let cpu_inventory = CloverCheckpointInventory::inspect(&root).unwrap();
+        let mut cpu = CloverCpuBackend::new(
+            &config,
+            cpu_inventory,
+            CloverCpuBackendOptions {
+                expert_budgets: MemoryBudgets {
+                    vram_soft_bytes: hard / 2,
+                    vram_hard_bytes: hard,
+                    host_bytes: hard,
+                    pinned_host_bytes: hard,
+                    expert_cache_target_bytes: hard,
+                    expert_cache_max_bytes: hard,
+                },
+                eviction: EvictionPolicy::Lru,
+                cancellation: None,
+                attention_dtype: CloverAttentionDtype::F32,
+            },
+        )
+        .unwrap();
+        let cuda_inventory = CloverCheckpointInventory::inspect(&root).unwrap();
+        let mut cuda = super::CloverCudaBackend::new(
+            &config,
+            cuda_inventory,
+            super::CloverCudaBackendOptions::default(),
+        )
+        .unwrap();
+        let graph = CloverGraph::new(config).unwrap();
+
+        let preview_ids = [1, 2];
+        let preview_valid = [true, false];
+        let preview_positions = [0, 1];
+        let cpu_preview = graph
+            .forward_preview(&mut cpu, &preview_ids, &preview_valid, &[], &preview_positions)
+            .unwrap();
+        let cuda_preview = graph
+            .forward_preview(&mut cuda, &preview_ids, &preview_valid, &[], &preview_positions)
+            .unwrap();
+        assert_backend_values_close(
+            &activation_values(&cuda_preview.hidden),
+            &activation_values(&cpu_preview.hidden),
+            2.0e-2,
+            "preview hidden",
+        );
+        assert_backend_values_close(
+            cuda_preview.logits.as_deref().unwrap(),
+            cpu_preview.logits.as_deref().unwrap(),
+            2.0e-2,
+            "preview logits",
+        );
+        assert_eq!(cuda_preview.routing, cpu_preview.routing);
+        assert_eq!(cuda.gdn_committed_tokens(0), 0);
+        assert_eq!(cpu.gdn_committed_tokens(0), 0);
+        assert_eq!(cuda.cached_kv_tokens(1), 0);
+        assert_eq!(cpu.cached_kv_tokens(1), 0);
+
+        let first_ids = [1, 2];
+        let first_valid = [true, false];
+        let first_positions = [0, 1];
+        let cpu_first = graph
+            .forward_causal(&mut cpu, &first_ids, &first_valid, &[], &first_positions)
+            .unwrap();
+        let cuda_first = graph
+            .forward_causal(&mut cuda, &first_ids, &first_valid, &[], &first_positions)
+            .unwrap();
+        assert_backend_values_close(
+            &activation_values(&cuda_first.hidden),
+            &activation_values(&cpu_first.hidden),
+            2.0e-2,
+            "first causal hidden",
+        );
+        assert_eq!(cuda.gdn_committed_tokens(0), 1);
+        assert_eq!(cuda.gdn_committed_tokens(0), cpu.gdn_committed_tokens(0));
+        assert_eq!(cuda.cached_kv_tokens(1), 2);
+        assert_eq!(cuda.cached_kv_tokens(1), cpu.cached_kv_tokens(1));
+        assert_backend_values_close(
+            cuda.gdn_conv_history(0),
+            cpu.gdn_conv_history(0),
+            2.0e-2,
+            "GDN convolution history",
+        );
+        assert_backend_values_close(
+            cuda.gdn_ssm_state(0),
+            cpu.gdn_ssm_state(0),
+            2.0e-2,
+            "GDN recurrent state",
+        );
+        let (cuda_keys, cuda_values) = cuda.kv_cache(1);
+        let (cpu_keys, cpu_values) = cpu.kv_cache(1);
+        assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "KV keys");
+        assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "KV values");
+
+        let next_ids = [3];
+        let next_valid = [true];
+        let next_prefix_valid = [true, false];
+        let next_positions = [2];
+        let cpu_next = graph
+            .forward_causal(
+                &mut cpu,
+                &next_ids,
+                &next_valid,
+                &next_prefix_valid,
+                &next_positions,
+            )
+            .unwrap();
+        let cuda_next = graph
+            .forward_causal(
+                &mut cuda,
+                &next_ids,
+                &next_valid,
+                &next_prefix_valid,
+                &next_positions,
+            )
+            .unwrap();
+        assert_backend_values_close(
+            &activation_values(&cuda_next.hidden),
+            &activation_values(&cpu_next.hidden),
+            2.0e-2,
+            "continued causal hidden",
+        );
+        assert_eq!(cuda.gdn_committed_tokens(0), 2);
+        assert_eq!(cuda.gdn_committed_tokens(0), cpu.gdn_committed_tokens(0));
+        assert_eq!(cuda.cached_kv_tokens(1), 3);
+        assert_eq!(cuda.cached_kv_tokens(1), cpu.cached_kv_tokens(1));
+        let (cuda_keys, cuda_values) = cuda.kv_cache(1);
+        let (cpu_keys, cpu_values) = cpu.kv_cache(1);
+        assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "continued KV keys");
+        assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "continued KV values");
+
+        drop(cuda);
+        drop(cpu);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
