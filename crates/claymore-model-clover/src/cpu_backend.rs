@@ -96,6 +96,71 @@ struct KvLayerState {
     tokens: usize,
 }
 
+fn commit_gdn_state(
+    state: &mut GdnLayerState,
+    next_conv_history: Vec<f32>,
+    next_ssm_state: Vec<f32>,
+    valid: &[bool],
+) -> Result<(), String> {
+    if next_conv_history.len() != state.conv_history.len()
+        || next_ssm_state.len() != state.ssm_state.len()
+    {
+        return Err("GDN next-state geometry does not match the resident state".to_owned());
+    }
+    let committed = valid.iter().filter(|&&is_valid| is_valid).count();
+    let next_committed_tokens = state
+        .committed_tokens
+        .checked_add(committed)
+        .ok_or("GDN committed token count overflow")?;
+
+    state.conv_history = next_conv_history;
+    state.ssm_state = next_ssm_state;
+    state.committed_tokens = next_committed_tokens;
+    Ok(())
+}
+
+fn commit_kv_state(
+    state: &mut KvLayerState,
+    keys: &[f32],
+    values: &[f32],
+    tokens: usize,
+    row_width: usize,
+) -> Result<(), String> {
+    if row_width == 0 {
+        return Err("KV row width must be non-zero".to_owned());
+    }
+    let append_len = tokens
+        .checked_mul(row_width)
+        .ok_or("KV append length overflow")?;
+    if keys.len() != append_len || values.len() != append_len {
+        return Err("KV append geometry does not match token count".to_owned());
+    }
+    let next_tokens = state
+        .tokens
+        .checked_add(tokens)
+        .ok_or("attention cache token count overflow")?;
+    let existing_len = state
+        .tokens
+        .checked_mul(row_width)
+        .ok_or("KV existing cache length overflow")?;
+    if state.keys.len() != existing_len || state.values.len() != existing_len {
+        return Err("KV resident cache geometry is inconsistent".to_owned());
+    }
+    let next_len = next_tokens
+        .checked_mul(row_width)
+        .ok_or("KV next cache length overflow")?;
+    if state.keys.len().checked_add(keys.len()) != Some(next_len)
+        || state.values.len().checked_add(values.len()) != Some(next_len)
+    {
+        return Err("KV next cache geometry is inconsistent".to_owned());
+    }
+
+    state.keys.extend_from_slice(keys);
+    state.values.extend_from_slice(values);
+    state.tokens = next_tokens;
+    Ok(())
+}
+
 enum LayerWeights {
     Gdn(CloverGdnWeights),
     Attention(CloverFullAttentionWeights),
@@ -613,13 +678,12 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
             let state = self.gdn[layer]
                 .as_mut()
                 .ok_or_else(|| format!("layer {layer} is not a GDN layer"))?;
-            state.conv_history = history;
-            state.ssm_state = next_ssm.expect("causal path builds recurrent state");
-            let committed = valid.iter().filter(|&&is_valid| is_valid).count();
-            state.committed_tokens = state
-                .committed_tokens
-                .checked_add(committed)
-                .ok_or("GDN committed token count overflow")?;
+            commit_gdn_state(
+                state,
+                history,
+                next_ssm.expect("causal path builds recurrent state"),
+                valid,
+            )?;
         }
         self.activation(tokens, output)
     }
@@ -691,12 +755,13 @@ impl<D: Device> CloverGraphBackend for CloverCpuBackend<D> {
             let state = self.kv[layer]
                 .as_mut()
                 .ok_or_else(|| format!("layer {layer} is not a full-attention layer"))?;
-            state.keys.extend_from_slice(&stage.block_keys);
-            state.values.extend_from_slice(&stage.block_values);
-            state.tokens = state
-                .tokens
-                .checked_add(tokens)
-                .ok_or("attention cache token count overflow")?;
+            commit_kv_state(
+                state,
+                &stage.block_keys,
+                &stage.block_values,
+                tokens,
+                self.config.num_key_value_heads * self.config.head_dim,
+            )?;
         }
         self.activation(tokens, output)
     }
