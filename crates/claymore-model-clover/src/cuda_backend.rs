@@ -302,6 +302,13 @@ fn commit_kv_state(
     if keys.len() != append_len || values.len() != append_len {
         return Err("KV append geometry does not match token count".to_owned());
     }
+    // Check the monotonic token counter before validating resident lengths:
+    // this keeps the overflow guard directly testable without constructing an
+    // impossible host vector whose length approaches usize::MAX.
+    let next_tokens = state
+        .tokens
+        .checked_add(tokens)
+        .ok_or("attention cache token count overflow")?;
     let existing_len = state
         .tokens
         .checked_mul(row_width)
@@ -309,10 +316,6 @@ fn commit_kv_state(
     if state.keys.len() != existing_len || state.values.len() != existing_len {
         return Err("KV resident cache geometry is inconsistent".to_owned());
     }
-    let next_tokens = state
-        .tokens
-        .checked_add(tokens)
-        .ok_or("attention cache token count overflow")?;
     let next_len = next_tokens
         .checked_mul(row_width)
         .ok_or("KV next cache length overflow")?;
