@@ -1549,6 +1549,7 @@ mod tests {
         assert!(validate_routing_plan(&plan(vec![2], vec![1.0]), 1, 2, 2).is_err());
         assert!(validate_routing_plan(&plan(vec![0], vec![f32::NAN]), 1, 2, 2).is_err());
         assert!(validate_routing_plan(&plan(vec![0], vec![-0.1]), 1, 2, 2).is_err());
+        assert!(validate_routing_plan(&plan(vec![0, 0], vec![0.5, 0.5]), 1, 2, 2).is_err());
         assert!(validate_routing_plan(&plan(vec![0, 1, 0], vec![0.3, 0.3, 0.4]), 1, 2, 2).is_err());
         assert!(validate_routing_plan(&plan(vec![0, 1], vec![0.4, 0.6]), 1, 2, 2).is_ok());
 
