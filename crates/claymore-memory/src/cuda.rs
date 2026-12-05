@@ -2720,6 +2720,11 @@ impl CudaMemoryManager {
             .ok_or_else(|| CudaMemoryError::UnknownAllocation(id.to_owned()))?;
         ensure_release_safe(id, allocation.safe_after_tick, tick)?;
         let tier = allocation.tier;
+        // An explicit owner release is the only operation allowed to remove
+        // its own pin. Automatic admission plans can never select pinned IDs.
+        if tier == MemoryTier::Vram && self.transfers.policy.is_pinned(id) {
+            self.transfers.policy.unpin_allocation(id)?;
+        }
         match tier {
             MemoryTier::Vram => {
                 let buffer = self
