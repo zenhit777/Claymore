@@ -157,9 +157,7 @@ fn validate_routing_plan(
             ));
         }
         let mut seen = BTreeMap::new();
-        for (slot, (&expert, &weight)) in
-            route.expert_ids.iter().zip(&route.weights).enumerate()
-        {
+        for (slot, (&expert, &weight)) in route.expert_ids.iter().zip(&route.weights).enumerate() {
             if expert >= num_experts {
                 return Err(format!(
                     "MoE route {token} references invalid expert {expert}"
@@ -1678,7 +1676,10 @@ mod tests {
         let plan = |expert_ids: Vec<usize>, weights: Vec<f32>| {
             let mut dispatch = BTreeMap::new();
             for (slot, &expert) in expert_ids.iter().enumerate() {
-                dispatch.entry(expert).or_insert_with(Vec::new).push((0, slot));
+                dispatch
+                    .entry(expert)
+                    .or_insert_with(Vec::new)
+                    .push((0, slot));
             }
             CloverRoutingPlan {
                 routes: vec![TokenRoute {
