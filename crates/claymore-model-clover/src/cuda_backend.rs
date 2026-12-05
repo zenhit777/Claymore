@@ -1459,54 +1459,6 @@ impl CloverCudaBackend {
     /// Execute a matrix projection whose checkpoint rows start at
     /// `element_offset`, streaming bounded row tiles. The weights are widened
     /// to FP32 so the accumulation stays exact in FP32.
-    fn linear_offset_f32(
-        &self,
-        name: &str,
-        element_offset: u64,
-        out_rows: usize,
-        in_cols: usize,
-        input: &[f32],
-        tokens: usize,
-    ) -> Result<Vec<f32>, String> {
-        let input_len = tokens
-            .checked_mul(in_cols)
-            .ok_or("offset projection input size overflow")?;
-        if input.len() != input_len {
-            return Err(format!("input for {name} has the wrong shape"));
-        }
-        let output_len = tokens
-            .checked_mul(out_rows)
-            .ok_or("offset projection output size overflow")?;
-        // The activation is uploaded once for every row tile of this
-        // projection.
-        let input_tensor = self.upload_f32(vec![tokens, in_cols], input)?;
-        let mut output = vec![0.0f32; output_len];
-        let mut row = 0usize;
-        while row < out_rows {
-            let rows = projection_tile_rows(out_rows - row, in_cols)?;
-            let row_offset = row
-                .checked_mul(in_cols)
-                .and_then(|value| u64::try_from(value).ok())
-                .ok_or("offset projection row offset overflow")?;
-            let offset = element_offset
-                .checked_add(row_offset)
-                .ok_or("offset projection checkpoint offset overflow")?;
-            let weight_count = rows
-                .checked_mul(in_cols)
-                .ok_or("offset projection weight tile size overflow")?;
-            let weights = self.read_range(name, offset, weight_count)?;
-            let weight_tensor = self.upload_f32(vec![rows, in_cols], &widen(&weights))?;
-            let result = self.exec(TensorOp::Linear {
-                input: &input_tensor,
-                weight: &weight_tensor,
-            })?;
-            let tile = self.download_f32(&result)?;
-            scatter_projection_tile(&mut output, &tile, tokens, out_rows, row, rows)?;
-            row += rows;
-        }
-        Ok(output)
-    }
-
     /// Execute one routed expert for the selected tokens, returning FP32
     /// down-projection rows.
     fn routed_expert_rows(
