@@ -65,6 +65,44 @@ fn projection_tile_rows(remaining_rows: usize, in_cols: usize) -> Result<usize, 
     Ok(MATRIX_TILE_ROWS.min(remaining_rows).min(rows_per_chunk))
 }
 
+/// Validate routing metadata before it is used to gather input rows or
+/// compute checkpoint offsets. The graph normally supplies a router-produced
+/// plan, but the backend trait is public and must not trust arbitrary plans.
+fn validate_routing_plan(
+    routing: &CloverRoutingPlan,
+    tokens: usize,
+    num_experts: usize,
+    max_routes_per_token: usize,
+) -> Result<(), String> {
+    if routing.routes.len() != tokens
+        || num_experts == 0
+        || max_routes_per_token == 0
+        || max_routes_per_token > num_experts
+    {
+        return Err("MoE routing plan dimensions do not match the backend".to_owned());
+    }
+    for (token, route) in routing.routes.iter().enumerate() {
+        if route.expert_ids.len() != route.weights.len()
+            || route.expert_ids.len() > max_routes_per_token
+        {
+            return Err(format!("MoE route {token} has inconsistent expert/weight counts"));
+        }
+        let mut seen = BTreeMap::new();
+        for (&expert, &weight) in route.expert_ids.iter().zip(&route.weights) {
+            if expert >= num_experts {
+                return Err(format!("MoE route {token} references invalid expert {expert}"));
+            }
+            if seen.insert(expert, ()).is_some() {
+                return Err(format!("MoE route {token} contains duplicate expert {expert}"));
+            }
+            if !weight.is_finite() || weight < 0.0 {
+                return Err(format!("MoE route {token} contains invalid route weight"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Options for the CUDA Clover backend.
 #[derive(Debug, Clone)]
 pub struct CloverCudaBackendOptions {
@@ -1338,9 +1376,12 @@ impl CloverGraphBackend for CloverCudaBackend {
     ) -> Result<CloverActivation, String> {
         let hidden = self.config.hidden_size;
         let tokens = input.tokens();
-        if routing.routes.len() != tokens {
-            return Err("routing plan does not match the activation".to_owned());
-        }
+        validate_routing_plan(
+            routing,
+            tokens,
+            self.config.num_experts,
+            self.config.num_experts_per_tok,
+        )?;
         let mut output = vec![0.0f32; tokens * hidden];
 
         // Ascending expert order is the pinned CPU contract. Each down
@@ -1460,7 +1501,8 @@ impl CloverGraphBackend for CloverCudaBackend {
 mod tests {
     use super::{
         commit_gdn_state, commit_kv_state, projection_tile_rows, scatter_projection_tile,
-        validate_routing_plan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS, MATRIX_TILE_ROWS,
+        validate_routing_plan, CloverRoutingPlan, GdnState, KvState, CHECKPOINT_CHUNK_ELEMENTS,
+        MATRIX_TILE_ROWS,
     };
 
 
