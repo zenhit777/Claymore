@@ -4167,5 +4167,4 @@ mod tests {
             Err(OpError::ShapeMismatch)
         );
     }
-
 }
