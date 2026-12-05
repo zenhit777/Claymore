@@ -1354,18 +1354,25 @@ impl CloverCudaBackend {
             input: &gate_tensor,
         })?;
         let gate_tensor = self.download_f32(&gate_tensor)?;
-        let gate_tensor: Vec<Bf16> = gate_tensor
+        let gate_values: Vec<Bf16> = gate_tensor
             .iter()
             .map(|value| Bf16::from_f32(*value))
             .collect();
-
-        let mut gated = Vec::with_capacity(output.len());
-        for (row, &gate) in output.chunks_exact(hidden).zip(&gate_tensor) {
-            for value in row {
-                gated.push(Bf16::from_f32(value.to_f32() * gate.to_f32()));
-            }
+        let mut expanded_gate = Vec::with_capacity(output.len());
+        for &gate in &gate_values {
+            expanded_gate.extend(std::iter::repeat(gate).take(hidden));
         }
-        Ok(gated.iter().map(|value| value.to_f32()).collect())
+
+        // Keep the shared-expert scalar gate multiplication on the selected
+        // device. The explicit expansion matches the no-broadcast Mul
+        // contract and preserves one BF16 rounding after each product.
+        let output_tensor = self.upload_bf16(vec![tokens.len(), hidden], &output)?;
+        let gate_tensor = self.upload_bf16(vec![tokens.len(), hidden], &expanded_gate)?;
+        let gated = self.exec(TensorOp::Mul {
+            lhs: &output_tensor,
+            rhs: &gate_tensor,
+        })?;
+        Ok(widen(&self.download_bf16(&gated)?))
     }
 }
 
