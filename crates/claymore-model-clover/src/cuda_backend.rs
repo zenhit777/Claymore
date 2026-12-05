@@ -2171,7 +2171,7 @@ mod tests {
         use crate::synth_checkpoint::{tiny_clover_config, SynthCloverCheckpoint};
         use crate::{
             CloverAttentionDtype, CloverCheckpointInventory, CloverCpuBackend,
-            CloverCpuBackendOptions, CloverGraph,
+            CloverCpuBackendOptions, CloverGraph, CloverGraphBackend,
         };
         use claymore_memory::{EvictionPolicy, MemoryBudgets};
         use std::fs;
@@ -2270,6 +2270,32 @@ mod tests {
                 "preview logits",
             );
             assert_eq!(cuda_preview.routing, cpu_preview.routing);
+            let first_cache_metrics = cuda.expert_cache_metrics();
+            assert!(first_cache_metrics.loads > 0);
+            assert!(first_cache_metrics.resident_experts > 0);
+            assert!(first_cache_metrics.resident_bytes > 0);
+
+            // Replaying the same preview must reuse routed and shared expert
+            // weights rather than rereading their checkpoint ranges.
+            let repeated_preview = graph
+                .forward_preview(
+                    &mut cuda,
+                    &preview_ids,
+                    &preview_valid,
+                    &[],
+                    &preview_positions,
+                )
+                .unwrap();
+            assert_backend_values_close(
+                &activation_values(&repeated_preview.hidden),
+                &activation_values(&cuda_preview.hidden),
+                2.0e-2,
+                "repeated preview hidden",
+            );
+            let repeated_cache_metrics = cuda.expert_cache_metrics();
+            assert!(repeated_cache_metrics.hits > first_cache_metrics.hits);
+            assert_eq!(repeated_cache_metrics.loads, first_cache_metrics.loads);
+            assert_eq!(repeated_cache_metrics.resident_bytes, first_cache_metrics.resident_bytes);
             assert_eq!(cuda.gdn_committed_tokens(0), 0);
             assert_eq!(cpu.gdn_committed_tokens(0), 0);
             assert_eq!(cuda.cached_kv_tokens(1), 0);
@@ -2355,6 +2381,16 @@ mod tests {
             let (cpu_keys, cpu_values) = cpu.kv_cache(1);
             assert_backend_values_close(cuda_keys, cpu_keys, 2.0e-2, "continued KV keys");
             assert_backend_values_close(cuda_values, cpu_values, 2.0e-2, "continued KV values");
+
+            let before_reset = cuda.expert_cache_metrics();
+            assert!(before_reset.hits > 0);
+            assert!(before_reset.loads > 0);
+            CloverGraphBackend::reset_session(&mut cuda).unwrap();
+            let after_reset = cuda.expert_cache_metrics();
+            assert_eq!(after_reset.resident_experts, 0);
+            assert_eq!(after_reset.resident_bytes, 0);
+            assert_eq!(cuda.gdn_committed_tokens(0), 0);
+            assert_eq!(cuda.cached_kv_tokens(1), 0);
 
             drop(cuda);
             drop(cpu);
